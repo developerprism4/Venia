@@ -802,10 +802,12 @@ async function render({ mantenerScroll = false } = {}) {
 }
 
 // ===================== Acceso =====================
+// Enlace a la web de presentación, visible en todas las pantallas de acceso
+const ENLACE_WEB = `<a class="auth-web" href="https://venia.prism4.io" target="_blank" rel="noopener">${ico('external-link', 'sm')}<span>Conoce Venia</span></a>`;
 function vistaLogin() {
   $('#app').innerHTML = `
     <div class="auth">
-      <div class="auth-empresa">${logoPrism4('auto')}</div>
+      <div class="auth-empresa">${logoPrism4('auto')}</div>${ENLACE_WEB}
       <form class="card auth-card" id="fLogin">
         <div class="auth-logo">${logoVenia('auto')}</div>
         <h1 class="solo-lector">Venia</h1>
@@ -839,7 +841,7 @@ function vistaLogin() {
 // ----- ¿Has olvidado tu contraseña? -----
 const pantallaAcceso = (contenido) => `
   <div class="auth">
-    <div class="auth-empresa">${logoPrism4('auto')}</div>
+    <div class="auth-empresa">${logoPrism4('auto')}</div>${ENLACE_WEB}
     ${contenido}
   </div>`;
 
@@ -933,7 +935,7 @@ async function vistaRegistro(q = {}) {
     } catch (e) {
       $('#app').innerHTML = `
         <div class="auth">
-          <div class="auth-empresa">${logoPrism4('auto')}</div>
+          <div class="auth-empresa">${logoPrism4('auto')}</div>${ENLACE_WEB}
           <div class="card auth-card">
             <div class="auth-logo">${logoVenia('auto')}</div>
             <h1>Invitación no válida</h1>
@@ -946,7 +948,7 @@ async function vistaRegistro(q = {}) {
   }
   $('#app').innerHTML = `
     <div class="auth">
-      <div class="auth-empresa">${logoPrism4('auto')}</div>
+      <div class="auth-empresa">${logoPrism4('auto')}</div>${ENLACE_WEB}
       <form class="card auth-card" id="fReg">
         <div class="auth-logo">${logoVenia('auto')}</div>
         <h1>Crear cuenta</h1>
@@ -1300,6 +1302,8 @@ function abrirLista(select) {
   pop.innerHTML = `${larga ? `<div class="ls-buscar">${ico('search', 'sm')}<input type="search" placeholder="${esc(t('Buscar…'))}" aria-label="${esc(t('Buscar'))}" autocomplete="off" spellcheck="false"></div>` : ''}
     <div class="ls-opciones">${opciones.map((o, i) => (o.hidden ? '' : `<div class="ls-opcion ${o.disabled ? 'deshabilitada' : ''} ${!o.value ? 'vacia' : ''}" role="option" data-i="${i}" aria-selected="${o.selected}">${o.selected ? ico('check', 'sm') : '<span class="ls-hueco"></span>'}<span>${esc(o.textContent.trim() || '—')}</span></div>`)).join('')}</div>`;
   document.body.append(pop);
+  // En la capa superior del navegador: por encima de cualquier ventana (dialog) abierta
+  if (pop.showPopover) { pop.setAttribute('popover', 'manual'); pop.showPopover(); }
   select.classList.add('select-abierto');
   select.setAttribute('aria-expanded', 'true');
   listaAbierta = { pop, select };

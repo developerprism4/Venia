@@ -41,6 +41,15 @@ server {
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy strict-origin-when-cross-origin always;
     add_header X-Frame-Options SAMEORIGIN always;
+    # «Solicitar demo»: la web envía la solicitud a Venia (puerto 3001) sin salir de la página
+    location /api/publico/ {
+        proxy_pass http://127.0.0.1:3001;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        client_max_body_size 64k;
+    }
     location / { try_files \$uri \$uri/ /index.html; }
     location ~* \.(jpg|png|svg|webp)\$ { expires 7d; add_header Cache-Control "public"; }
 }

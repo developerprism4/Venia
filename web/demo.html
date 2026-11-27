@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="es">
+<script>document.documentElement.classList.add('js');</script>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Solicitar una demo · Venia</title>
+<meta name="description" content="Pide una demostración de Venia, la aplicación de gestión para abogados y despachos.">
+<meta name="theme-color" content="#0f172a">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="estilos.css">
+<style>
+.pagina-demo { background: linear-gradient(#fff, var(--fondo)); min-height: calc(100dvh - 68px); padding: 3rem 0 5rem; }
+.volver { display: inline-flex; align-items: center; gap: .4rem; color: var(--texto-2); text-decoration: none; font-weight: 500; font-size: .95rem; margin-bottom: 1.5rem; }
+.volver svg { width: 18px; height: 18px; transform: rotate(180deg); }
+@media (hover: hover) and (pointer: fine) { .volver:hover { color: var(--azul); } }
+.demo-cab h1 { font-size: clamp(1.9rem, 3.6vw, 2.6rem); font-weight: 800; }
+.demo-cab p { color: var(--texto-2); font-size: 1.08rem; margin-top: .6rem; max-width: 40rem; }
+.demo-rejilla { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 1.5rem; margin-top: 2rem; align-items: start; }
+@media (max-width: 900px) { .demo-rejilla { grid-template-columns: 1fr; } }
+.tarjeta { background: var(--blanco); border: 1px solid var(--borde); border-radius: 16px; box-shadow: var(--sombra); padding: 1.5rem; }
+.tarjeta h2 { font-size: 1.05rem; font-weight: 700; margin-bottom: 1rem; letter-spacing: 0; display: flex; align-items: center; gap: .5rem; }
+.tarjeta h2 svg { width: 20px; height: 20px; color: var(--azul); }
+.campo { display: flex; flex-direction: column; gap: .35rem; margin-bottom: 1rem; }
+.campo label { font-weight: 600; font-size: .92rem; color: var(--texto); }
+.campo label small { font-weight: 400; color: var(--suave); }
+.campo input, .campo select, .campo textarea {
+  font: 16px/1.45 var(--fuente); color: var(--texto); background: #fff; width: 100%;
+  border: 1px solid #cbd5e1; border-radius: 10px; padding: .65rem .8rem; min-height: 46px;
+  transition: border-color 160ms var(--curva), box-shadow 160ms var(--curva);
+}
+.campo input:focus, .campo select:focus, .campo textarea:focus { outline: none; border-color: var(--azul); box-shadow: 0 0 0 3px rgba(37, 99, 235, .18); }
+.campo input[aria-invalid="true"], .campo textarea[aria-invalid="true"] { border-color: #dc2626; }
+.dos { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
+@media (max-width: 520px) { .dos { grid-template-columns: 1fr; } }
+.trampa { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+/* El correo tal como se va a enviar */
+.correo-vista { padding: 0; overflow: hidden; }
+.correo-vista .cabeza { padding: 1rem 1.5rem; border-bottom: 1px solid var(--borde); background: var(--fondo); display: grid; gap: .45rem; font-size: .93rem; }
+.correo-vista .cabeza div { display: flex; gap: .6rem; min-width: 0; }
+.correo-vista .cabeza dt { color: var(--suave); width: 6.5rem; flex: none; }
+.correo-vista .cabeza dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.correo-vista .cuerpo { padding: 1.25rem 1.5rem 1.5rem; }
+.correo-vista textarea { min-height: 260px; resize: vertical; }
+.firma { color: var(--texto-2); font-size: .93rem; border-top: 1px dashed var(--borde); padding-top: .85rem; margin-top: .2rem; white-space: pre-line; min-height: 2.5rem; }
+.acciones-demo { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; margin-top: 1.25rem; }
+.acciones-demo .boton { min-width: 210px; }
+.acciones-demo .boton[disabled] { opacity: .65; cursor: progress; }
+.ayuda { color: var(--suave); font-size: .88rem; }
+.error-demo { margin-top: 1rem; padding: .75rem 1rem; border-radius: 10px; background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; font-size: .93rem; }
+.error-demo[hidden] { display: none; }
+/* Enviado */
+.enviado { text-align: center; max-width: 34rem; margin: 2rem auto 0; padding: 2.5rem 1.75rem; }
+.enviado .ok { width: 64px; height: 64px; border-radius: 18px; display: grid; place-items: center; margin: 0 auto 1.25rem; background: #ecfdf5; color: #16a34a; }
+.enviado .ok svg { width: 32px; height: 32px; }
+.enviado h2 { font-size: 1.6rem; font-weight: 800; display: block; }
+.enviado p { color: var(--texto-2); margin-top: .75rem; }
+.enviado .boton { margin-top: 1.75rem; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+    <symbol id="i-mail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.54 21.69a.5.5 0 0 0 .94-.03l6.5-19a.5.5 0 0 0-.64-.64l-19 6.5a.5.5 0 0 0-.03.94l7.93 3.18a2 2 0 0 1 1.11 1.11z"/><path d="m21.85 2.15-10.94 10.93"/></symbol>
+  </defs>
+</svg>
+
+<header class="cabecera con-borde">
+  <div class="envoltura">
+    <a class="marca" href="./" aria-label="Venia, inicio">
+      <img class="simbolo" src="marca/venia-simbolo.svg" alt="">
+      <img class="nombre" src="marca/venia-nombre-oscuro.svg" alt="Venia">
+    </a>
+    <div class="acciones" style="margin-left:auto">
+      <a class="entrar" href="https://venia.erp.prism4.io">Entrar</a>
+    </div>
+  </div>
+</header>
+
+<main class="pagina-demo">
+  <div class="envoltura">
+    <a class="volver" href="./"><svg aria-hidden="true"><use href="#i-arrow"/></svg>Volver a la web</a>
+
+    <section id="paso-form">
+      <div class="demo-cab">
+        <h1>Solicita una demo de Venia</h1>
+        <p>Déjanos tus datos y revisa el mensaje antes de enviarlo. Te escribiremos para quedar en una videollamada y enseñarte Venia con ejemplos de tu despacho.</p>
+      </div>
+
+      <form id="fDemo" novalidate>
+        <div class="demo-rejilla">
+          <div class="tarjeta">
+            <h2><svg aria-hidden="true"><use href="#i-user"/></svg>Tus datos de contacto</h2>
+            <div class="campo"><label for="nombre">Nombre y apellidos</label><input id="nombre" name="nombre" autocomplete="name" maxlength="120" required></div>
+            <div class="campo"><label for="despacho">Despacho <small>(opcional)</small></label><input id="despacho" name="despacho" autocomplete="organization" maxlength="160"></div>
+            <div class="campo"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="160" required></div>
+            <div class="dos">
+              <div class="campo"><label for="telefono">Teléfono <small>(opcional)</small></label><input id="telefono" name="telefono" type="tel" autocomplete="tel" inputmode="tel" maxlength="40"></div>
+              <div class="campo"><label for="abogados">Abogados <small>(opcional)</small></label>
+                <select id="abogados" name="abogados">
+                  <option value="">—</option><option>Solo yo</option><option>2 a 5</option><option>6 a 15</option><option>Más de 15</option>
+                </select>
+              </div>
+            </div>
+            <div class="trampa" aria-hidden="true"><label for="web">No rellenes este campo</label><input id="web" name="web" tabindex="-1" autocomplete="off"></div>
+            <p class="ayuda">Solo usaremos estos datos para responder a tu solicitud.</p>
+          </div>
+
+          <div class="tarjeta correo-vista">
+            <dl class="cabeza">
+              <div><dt>Para</dt><dd>Venia · venia@prism4.io</dd></div>
+              <div><dt>Responder a</dt><dd id="vDe">Tu email</dd></div>
+              <div><dt>Asunto</dt><dd id="vAsunto">Solicitud de demo</dd></div>
+            </dl>
+            <div class="cuerpo">
+              <div class="campo" style="margin-bottom:.75rem"><label for="mensaje">Mensaje <small>(puedes cambiarlo)</small></label><textarea id="mensaje" name="mensaje" maxlength="4000" required></textarea></div>
+              <div class="firma" id="vFirma" aria-live="polite"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="error-demo" id="error" role="alert" hidden></div>
+        <div class="acciones-demo">
+          <button class="boton principal" type="submit" id="enviar"><svg aria-hidden="true"><use href="#i-send"/></svg>Enviar solicitud</button>
+          <span class="ayuda">¿Prefieres tu correo? Escríbenos a <a href="mailto:venia@prism4.io">venia@prism4.io</a></span>
+        </div>
+      </form>
+    </section>
+
+    <section id="paso-enviado" class="tarjeta enviado" hidden tabindex="-1">
+      <div class="ok"><svg aria-hidden="true"><use href="#i-check"/></svg></div>
+      <h2>¡Solicitud enviada!</h2>
+      <p>Gracias, <strong id="eNombre"></strong>. Hemos recibido tu mensaje y te escribiremos a <strong id="eEmail"></strong> para quedar.</p>
+      <a class="boton secundario" href="./">Volver a la web</a>
+    </section>
+  </div>
+</main>
+
+<footer class="pie">
+  <div class="envoltura">
+    <span>© <span id="anio">2026</span> Venia · <a href="mailto:venia@prism4.io">venia@prism4.io</a> · <a href="https://venia.erp.prism4.io">Entrar en Venia</a></span>
+    <span class="prism4">Un producto de <img src="marca/prism4-simbolo-blanco.png" alt=""><img src="marca/prism4-texto-blanco.png" alt="PRISM4"></span>
+  </div>
+</footer>
+
+<script>
+  document.getElementById('anio').textContent = new Date().getFullYear();
+  const f = document.getElementById('fDemo');
+  const $ = (id) => document.getElementById(id);
+  const MENSAJE = 'Hola:\n\nMe gustaría ver una demostración de Venia para conocer cómo puede ayudarme a gestionar el despacho.\n\nEstoy disponible para una videollamada en los próximos días. Podéis contactarme por email o por teléfono.\n\nGracias.';
+  $('mensaje').value = MENSAJE;
+
+  // Vista del correo: se actualiza mientras se escriben los datos
+  const actualizar = () => {
+    const n = $('nombre').value.trim();
+    const d = $('despacho').value.trim();
+    const e = $('email').value.trim();
+    $('vDe').textContent = e ? `${n ? `${n} ` : ''}<${e}>` : 'Tu email';
+    $('vAsunto').textContent = `Solicitud de demo${n ? ` · ${n}` : ''}${d ? ` (${d})` : ''}`;
+    const firma = [n, d, $('telefono').value.trim(), e, $('abogados').value ? `Abogados en el despacho: ${$('abogados').value}` : ''].filter(Boolean);
+    $('vFirma').textContent = firma.length ? firma.join('\n') : 'Aquí aparecerán tus datos de contacto.';
+  };
+  f.addEventListener('input', actualizar);
+  f.addEventListener('change', actualizar);
+  actualizar();
+
+  const errorEn = (id, texto) => {
+    $(id).setAttribute('aria-invalid', 'true');
+    $(id).focus();
+    $('error').textContent = texto;
+    $('error').hidden = false;
+  };
+  f.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    $('error').hidden = true;
+    for (const el of f.querySelectorAll('[aria-invalid]')) el.removeAttribute('aria-invalid');
+    const datos = Object.fromEntries(new FormData(f));
+    if (!datos.nombre.trim()) return errorEn('nombre', 'Escribe tu nombre.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(datos.email.trim())) return errorEn('email', 'Escribe un email válido para poder responderte.');
+    if (datos.mensaje.trim().length < 10) return errorEn('mensaje', 'Escribe un mensaje.');
+    const b = $('enviar');
+    b.disabled = true;
+    b.lastChild.textContent = 'Enviando…';
+    try {
+      const r = await fetch('/api/publico/demo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'No se pudo enviar la solicitud.');
+      $('eNombre').textContent = datos.nombre.trim().split(' ')[0];
+      $('eEmail').textContent = datos.email.trim();
+      $('paso-form').hidden = true;
+      $('paso-enviado').hidden = false;
+      $('paso-enviado').focus();
+      scrollTo({ top: 0 });
+    } catch (err) {
+      $('error').textContent = `${err.message === 'Failed to fetch' ? 'No hay conexión.' : err.message} Si lo prefieres, escríbenos a venia@prism4.io.`;
+      $('error').hidden = false;
+      b.disabled = false;
+      b.lastChild.textContent = 'Enviar solicitud';
+    }
+  });
+</script>
+<script src="desplegable.js"></script>
+</body>
+</html>

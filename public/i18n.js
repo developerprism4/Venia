@@ -218,7 +218,7 @@ export const EN = {
   'Este cliente tiene datos asociados. Si continúas se borrará': 'This client has related records. If you continue you will delete',
   'todo': 'everything', 'Borrar todo': 'Delete everything',
   '¿Has olvidado tu contraseña?': 'Forgot your password?', 'Recuperar contraseña': 'Recover password', 'Enviar enlace': 'Send link',
-  'Volver a entrar': 'Back to sign in', 'Revisa tu correo': 'Check your email', 'Enlace no válido': 'Invalid link', 'Pedir otro enlace': 'Request another link',
+  'Volver a entrar': 'Back to sign in', 'Conoce Venia': 'Discover Venia', 'Revisa tu correo': 'Check your email', 'Enlace no válido': 'Invalid link', 'Pedir otro enlace': 'Request another link',
   'Nueva contraseña': 'New password', 'Nueva contraseña (mínimo 8 caracteres)': 'New password (at least 8 characters)', 'Repite la contraseña': 'Repeat the password',
   'Guardar y entrar': 'Save and sign in', 'Contraseña': 'Password', 'Enlace nueva': 'New-password link', 'Enlace para nueva contraseña': 'New-password link',
   'Genera un enlace para que ponga una contraseña nueva': 'Creates a link for them to set a new password', 'Las dos contraseñas no coinciden': 'The two passwords do not match',

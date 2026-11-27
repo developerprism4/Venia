@@ -424,6 +424,9 @@ label.check { display: flex; align-items: center; gap: .6rem; font-weight: 500; 
 .auth-logo .logo-venia-simbolo { width: 44px; height: 44px; }
 .auth-logo .logo-venia-nombre { height: 28px; }
 .auth { position: relative; }
+.auth-web { position: absolute; top: calc(1rem + env(safe-area-inset-top, 0px)); left: max(1.25rem, env(safe-area-inset-left, 0px)); display: inline-flex; align-items: center; gap: .4rem; padding: .45rem .85rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: .875rem; font-weight: 500; text-decoration: none; transition: background .15s, border-color .15s; }
+@media (hover: hover) and (pointer: fine) { .auth-web:hover { background: var(--surface-2, var(--bg)); border-color: var(--primary); } }
+.auth-web:active { transform: scale(.97); }
 .auth-empresa { position: absolute; top: calc(1rem + env(safe-area-inset-top, 0px)); right: max(1.25rem, env(safe-area-inset-right, 0px)); }
 
 /* Avisos y estados */
@@ -1532,3 +1535,4 @@ button.stat-link:active { transform: scale(.98); }
   .ficha-notas { padding-left: 0; border-left: 0; }
 }
 .ficha-con-notas > .ficha-notas { grid-template-columns: minmax(0, 1fr); }
+.lista-select[popover] { inset: auto; margin: 0; overflow: hidden; }

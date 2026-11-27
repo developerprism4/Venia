@@ -15,6 +15,7 @@ import { adminRouter } from './admin.js';
 import { soporteRouter, iniciarSoporte, iniciarTareasSoporte } from './soporte.js';
 import { notasRouter, iniciarNotas } from './notas.js';
 import { sombreadoRouter } from './sombreado.js';
+import { publicoRouter } from './publico.js';
 import { HttpError } from './util.js';
 import { traducir } from '../public/i18n.js';
 
@@ -41,6 +42,8 @@ app.use('/api', (req, _res, next) => {
 app.use(express.json({ limit: '2mb' }));
 
 app.use('/api/auth', authRouter);
+// Sin sesión: lo que llega desde la web de presentación (Solicitar demo)
+app.use('/api/publico', publicoRouter);
 app.use('/api', requireAuth);
 app.get('/api/schema', (_req, res) => res.json({ entities: ENTITIES, profileFields: PROFILE_FIELDS, avisosFields: AVISOS_FIELDS, apartados: APARTADOS, metaFields: META_FIELDS }));
 app.use('/api', documentosRouter);
