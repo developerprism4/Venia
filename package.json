@@ -1,0 +1,33 @@
+{
+  "name": "erp-abogacia",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Venia: gestión del despacho para abogados (clientes, asuntos, agenda, documentación y facturas)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning server/index.js",
+    "dev": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning --watch server/index.js",
+    "plantillas": "node scripts/crear-plantillas.js",
+    "iconos": "node scripts/generar-iconos.js",
+    "marca": "node scripts/generar-marca.js"
+  },
+  "dependencies": {
+    "docxtemplater": "^3.71.1",
+    "express": "^5.3.0",
+    "ical.js": "^2.2.1",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.0",
+    "pg": "^8.23.1",
+    "pizzip": "^3.3.0"
+  },
+  "devDependencies": {
+    "@fontsource/manrope": "^5.3.0",
+    "docx": "^9.16.0",
+    "lucide-static": "^1.76.0",
+    "opentype.js": "^2.0.0",
+    "pngjs": "^7.0.0"
+  }
+}

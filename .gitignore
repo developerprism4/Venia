@@ -1,0 +1,9 @@
+node_modules/
+data/
+*.log
+*.tgz
+# Claves y contraseñas: nunca al repositorio
+.env
+# Temporales de la herramienta de diseño
+.impeccable/hook.cache.json
+.impeccable/mocks/

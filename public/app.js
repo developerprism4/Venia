@@ -1,0 +1,4668 @@
+// Venia (PRISM4): interfaz de una sola página, sin paso de build.
+// Rutas: #/  #/agenda  #/e/<entidad>  #/e/<entidad>/nuevo  #/e/<entidad>/<id>
+//        #/e/<entidad>/<id>/editar  #/e/facturas/<id>/imprimir  #/plantillas  #/perfil
+
+import { ICONOS } from './icons.js';
+import { traducir } from './i18n.js';
+
+// ===================== Utilidades =====================
+// Icono SVG de Lucide (public/icons.js). Decorativo: el texto que lo acompaña da el significado.
+const ico = (nombre, cls = '') => `<svg class="ico ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${ICONOS[nombre] || ''}</svg>`;
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const pad = (n) => String(n).padStart(2, '0');
+// «Hoy» y «ahora» en la zona del despacho (la indica el servidor), no la del reloj del equipo.
+let formatoZona = null;
+const fijarZona = (zona) => {
+  try { formatoZona = new Intl.DateTimeFormat('en-CA', { timeZone: zona, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); } catch { formatoZona = null; }
+};
+fijarZona('Europe/Madrid');
+const partesZona = (d) => Object.fromEntries(formatoZona.formatToParts(d).map((p) => [p.type, p.value]));
+const hoy = (d = new Date()) => { const p = partesZona(d); return `${p.year}-${p.month}-${p.day}`; };
+const ahora = (d = new Date()) => { const p = partesZona(d); return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`; };
+// Aritmética de calendario pura (sin zonas horarias)
+const sumarDias = (iso, n) => { const [y, m, d] = iso.slice(0, 10).split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+const sumarMeses = (mes, n) => { const [y, m] = mes.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7); };
+const MESES_ES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const MESES_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const DIAS_ES = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
+const DIAS_EN = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+// Idioma de la interfaz ('es' o 'en'). La app se escribe en español; en inglés se traduce al pintar (i18n.js).
+let IDIOMA = 'es';
+const ING = () => IDIOMA === 'en';
+const t = (s) => (ING() ? traducir(s) : s);
+const fFecha = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '');
+const fFechaHora = (iso) => (iso ? `${fFecha(iso)} ${iso.slice(11, 16)}` : '');
+const euro = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR', useGrouping: 'always' });
+const fDinero = (n) => (n == null || n === '' ? '' : euro.format(Number(n)));
+const fNum = (n) => Number(n || 0).toLocaleString('es-ES', { maximumFractionDigits: 2 });
+const red = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const sum = (arr, k) => red(arr.reduce((s, x) => s + (Number(x[k]) || 0), 0));
+const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const fTam = (b) => (b == null ? '' : b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`);
+const fechaLarga = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(ING() ? 'en-GB' : 'es-ES', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); };
+const volverValido = (v) => (typeof v === 'string' && v.startsWith('#/') ? v : null);
+// Marca: Venia (el programa) y PRISM4 (la empresa). Recursos generados por scripts/generar-marca.js
+// tono 'claro' = sobre la barra azul noche; 'oscuro' = sobre fondo claro
+const logoVenia = (tono) => (tono === 'auto'
+  ? `<span class="tema-claro-solo">${logoVenia('oscuro')}</span><span class="tema-oscuro-solo">${logoVenia('claro')}</span>`
+  : `
+  <span class="logo-venia">
+    <img class="logo-venia-simbolo" src="marca/${tono === 'claro' ? 'venia-simbolo-sobre-oscuro' : 'venia-simbolo'}.svg" alt="">
+    <img class="logo-venia-nombre" src="marca/venia-nombre-${tono}.svg" alt="Venia">
+  </span>`);
+// 'auto': versión azul marino en tema claro y blanca en oscuro
+const logoPrism4 = (color) => (color === 'auto'
+  ? `<span class="tema-claro-solo">${logoPrism4('navy')}</span><span class="tema-oscuro-solo">${logoPrism4('blanco')}</span>`
+  : `
+  <span class="logo-prism4" role="img" aria-label="PRISM4">
+    <img src="marca/prism4-simbolo-${color}.png" alt="">
+    <img src="marca/prism4-texto-${color}.png" alt="">
+  </span>`);
+// Apartados visibles (Configuración): cada abogado oculta los módulos, bloques y secciones que no usa.
+// Un módulo oculto desaparece de todo el programa; los datos se conservan.
+const MODULOS = new Set(['agenda', 'citas', 'juicios', 'plazos', 'documentos', 'contactos', 'facturas', 'provisiones', 'gastos', 'plantillas']);
+const ocultos = () => new Set(S.user?.preferencias?.ocultos || []);
+const visible = (clave) => !ocultos().has(clave);
+// Clientes y Asuntos siempre se ven; las plantillas dependen de los documentos
+const moduloVisible = (m) => !MODULOS.has(m) || (visible(m) && (m !== 'plantillas' || visible('documentos')));
+// Sección `re` dentro de la ficha `ctx` ('cliente' o 'asunto')
+const seccionVisible = (ctx, re) => moduloVisible(re) && visible(`${ctx}:${re}`);
+// Flecha «Volver» arriba a la izquierda al entrar en un registro: vuelve a la pantalla de la que se vino
+// (si era otra) o, si no, a `porDefecto`.
+function destinoVolver(propia, porDefecto) {
+  const a = S.anterior;
+  return a && a.startsWith('#/') && !a.startsWith(propia) ? a : porDefecto;
+}
+const botonVolver = (destino) => `<a class="btn-volver" href="${destino}" aria-label="Volver" title="Volver">${ico('arrow-left')}</a>`;
+
+// Registros sencillos sin ficha propia: al abrirlos se va directamente a editarlos
+const SIN_FICHA = new Set(['plazos', 'citas', 'juicios']);
+const FEMENINOS = new Set(['Cita', 'Provisión', 'Factura']);
+const nuevoTxt = (d) => `${FEMENINOS.has(d.singular) ? 'Nueva' : 'Nuevo'} ${d.singular.toLowerCase()}`;
+const iniciales = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
+// Días que faltan hasta una fecha (0 = hoy, negativo = pasada)
+const diasHasta = (iso) => { const [y, m, d] = iso.slice(0, 10).split('-').map(Number); const [a, b, c] = hoy().split('-').map(Number); return Math.round((new Date(y, m - 1, d) - new Date(a, b - 1, c)) / 86400000); };
+const enDias = (n) => (n === 0 ? 'hoy' : n === 1 ? 'mañana' : n < 0 ? `hace ${-n} d` : `en ${n} días`);
+// Fechas cortas para listas: «18 nov», «18 nov 2025» si es de otro año
+const MES_CORTO = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
+const fCorta = (iso) => {
+  if (!iso) return '';
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  return `${d} ${MES_CORTO[m - 1]}${String(y) === hoy().slice(0, 4) ? '' : ` ${y}`}`;
+};
+// Fecha relativa para listas: «Hoy · 17:00», «Mañana», «21 nov · 10:30»
+const fRel = (iso) => {
+  if (!iso) return '';
+  const n = diasHasta(iso);
+  const dia = n === 0 ? 'Hoy' : n === 1 ? 'Mañana' : fCorta(iso);
+  return iso.length > 10 ? `${dia} · ${iso.slice(11, 16)}` : dia;
+};
+// Vencimiento de un plazo: «18 nov · vencido», «Hoy», «24 nov · en 5 días»
+const fVence = (iso) => {
+  const n = diasHasta(iso);
+  if (n < 0) return `${fCorta(iso)} · vencido`;
+  if (n <= 1) return fRel(iso);
+  return `${fCorta(iso)} · en ${n} días`;
+};
+const movil = matchMedia('(max-width: 900px)');
+// En el móvil, el menú cerrado queda fuera del alcance del teclado y del lector de pantalla.
+function sincronizarMenu() {
+  const nav = $('#nav');
+  if (nav) nav.inert = movil.matches && !document.body.classList.contains('menu-abierto');
+}
+movil.addEventListener('change', sincronizarMenu);
+function cerrarMenu() {
+  document.body.classList.remove('menu-abierto');
+  $('#menuBtn')?.setAttribute('aria-expanded', 'false');
+  sincronizarMenu();
+}
+const IMAGENES = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
+const ACCEPT = '.pdf,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.doc,.docx,.odt,.rtf,.txt,.xls,.xlsx,.ods,.eml,.msg,.zip';
+const MAX_MB = 25;
+
+// Selector de archivo propio (el del navegador sale en el idioma del navegador y con aspecto antiguo):
+// zona en la que se pulsa o se arrastra el archivo, y que luego muestra su nombre y tamaño.
+const campoSubida = ({ id, accept, titulo, pista }) => `
+  <label class="subida" data-subida>
+    <input type="file" id="${id}" accept="${accept}" class="subida-input">
+    <span class="subida-icono">${ico('upload')}</span>
+    <span class="subida-texto"><strong data-titulo="${esc(titulo)}">${esc(titulo)}</strong><small data-pista="${esc(pista)}">${esc(pista)}</small></span>
+    <span class="subida-cambiar" hidden>Cambiar</span>
+  </label>`;
+
+function prepararSubidas(raiz) {
+  for (const zona of $$('[data-subida]', raiz)) {
+    const inp = $('input[type=file]', zona);
+    const pintar = () => {
+      const f = inp.files[0];
+      const tit = $('[data-titulo]', zona);
+      const pista = $('[data-pista]', zona);
+      zona.classList.toggle('con-archivo', !!f);
+      tit.textContent = f ? f.name : tit.dataset.titulo;
+      pista.textContent = f ? fTam(f.size) : pista.dataset.pista;
+      $('.subida-cambiar', zona).hidden = !f;
+    };
+    inp.addEventListener('change', pintar);
+    zona.addEventListener('dragover', (ev) => { ev.preventDefault(); zona.classList.add('arrastrando'); });
+    zona.addEventListener('dragleave', () => zona.classList.remove('arrastrando'));
+    zona.addEventListener('drop', (ev) => {
+      ev.preventDefault();
+      zona.classList.remove('arrastrando');
+      if (!ev.dataTransfer.files.length) return;
+      inp.files = ev.dataTransfer.files;
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
+}
+
+function toast(msg, tipo = '') {
+  const el = document.createElement('div');
+  el.className = `toast ${tipo}`;
+  el.textContent = msg;
+  $('#toasts').append(el);
+  setTimeout(() => el.remove(), tipo === 'error' ? 6000 : 3000);
+}
+
+function descargar(url) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '';
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+
+// ===================== Estado y API =====================
+const S = { user: null, schema: null, cache: {}, registroAbierto: true, busqueda: {} };
+
+async function api(path, { method = 'GET', body, form } = {}) {
+  const opts = { method, headers: { 'X-Idioma': IDIOMA }, credentials: 'same-origin' };
+  if (form) opts.body = form;
+  else if (body !== undefined) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  let res;
+  try {
+    res = await fetch(`/api${path}`, opts);
+  } catch {
+    throw new Error('No hay conexión con el servidor');
+  }
+  const data = (res.headers.get('content-type') || '').includes('json') ? await res.json() : null;
+  if (res.headers.get('X-Soporte-Fin') && S.user?.soporte) {
+    recargarCon('El acceso de soporte ha terminado. Has vuelto a tu cuenta.', '#/usuarios');
+    const e = new Error('El acceso de soporte ha terminado');
+    e.sesion = true;
+    throw e;
+  }
+  if (res.status === 401 && !path.startsWith('/auth/')) {
+    S.user = null;
+    S.cache = {};
+    go('#/login');
+    const e = new Error('La sesión ha caducado');
+    e.sesion = true;
+    throw e;
+  }
+  if (!res.ok) throw new Error(data?.error || `Error ${res.status}`);
+  return data;
+}
+
+function lista(entity) {
+  if (!S.cache[entity]) {
+    S.cache[entity] = api(`/${entity}`).catch((e) => { delete S.cache[entity]; throw e; });
+  }
+  return S.cache[entity];
+}
+const invalidar = (...entities) => entities.forEach((e) => delete S.cache[e]);
+
+// Carga (con caché) todos los listados del usuario.
+async function datos() {
+  const D = {};
+  await Promise.all(Object.keys(S.schema.entities).map(async (e) => { D[e] = await lista(e); }));
+  // Calendario externo (Outlook o Google): citas importadas, solo lectura. Si falla, la app sigue sin ellas.
+  if (!S.cache.calendario) {
+    S.cache.calendario = Promise.all([api('/outlook/eventos'), api('/outlook')])
+      .then(([eventos, estado]) => ({ eventos, estado }))
+      .catch(() => { delete S.cache.calendario; return { eventos: [], estado: { conectado: false } }; });
+  }
+  const cal = await S.cache.calendario;
+  D.externos = cal.eventos;
+  D.calendario = cal.estado;
+  S.cache.calendarioProveedor = cal.estado?.proveedor;
+  return D;
+}
+
+function def(e) {
+  const d = S.schema.entities[e];
+  if (!d) throw new Error('Sección no encontrada');
+  return d;
+}
+// Campos de registro comunes («Creado por», «Fecha de creación»): no van en formularios, sí como columnas
+const metaCampos = () => S.schema?.metaFields || [];
+const campo = (e, n) => def(e).fields.find((f) => f.name === n) || metaCampos().find((f) => f.name === n);
+
+function nombre(e, r, conFecha = true) {
+  if (!r) return '';
+  const d = def(e);
+  if (e === 'facturas') return r.numero || `Borrador #${r.id}`;
+  let s = e === 'provisiones' ? fDinero(r.importe) : String(r[d.display] ?? '');
+  if (d.displayPrefix && r[d.displayPrefix]) s = `${r[d.displayPrefix]} · ${s}`;
+  if (conFecha && d.displayDate && r[d.displayDate]) {
+    const v = r[d.displayDate];
+    s += ` · ${v.length > 10 ? fFechaHora(v) : fFecha(v)}`;
+  }
+  return s;
+}
+const refTxt = (D, e, id) => { const r = id ? D[e]?.find((x) => x.id === id) : null; return r ? nombre(e, r) : ''; };
+
+const ESTADOS = {
+  Abierto: 'info', 'En trámite': 'info', 'Pendiente de sentencia': 'warn', Recurrido: 'warn',
+  Cerrado: '', Archivado: '', Borrador: '', Emitida: 'warn', Pagada: 'ok', Anulada: 'danger',
+};
+const badgeEstado = (v) => `<span class="badge ${ESTADOS[v] ?? ''}">${esc(v)}</span>`;
+
+function urgencia(fecha) {
+  if (!fecha) return '';
+  const h = hoy();
+  const d = fecha.slice(0, 10);
+  if (d < h) return 'vencido';
+  if (d === h) return 'hoy';
+  if (d <= sumarDias(h, 3)) return 'pronto';
+  return '';
+}
+
+function fmtValor(f, v, D, enLista = false) {
+  if (v == null || v === '') return '';
+  switch (f.type) {
+    case 'ref': {
+      const r = D[f.ref]?.find((x) => x.id === v);
+      if (!r) return '';
+      return enLista ? esc(nombre(f.ref, r)) : `<a href="#/e/${f.ref}/${v}">${esc(nombre(f.ref, r))}</a>`;
+    }
+    case 'checkbox': return v ? '<span class="badge ok">Sí</span>' : enLista ? '' : 'No';
+    case 'money': return esc(fDinero(v));
+    case 'date': return esc(fFecha(v));
+    case 'datetime': return esc(fFechaHora(v));
+    case 'select': return f.name === 'estado' ? badgeEstado(v) : esc(v);
+    case 'textarea': return enLista ? `<span class="recorte">${esc(v)}</span>` : esc(v).replace(/\n/g, '<br>');
+    case 'email': return enLista ? esc(v) : `<a href="mailto:${esc(v)}">${esc(v)}</a>`;
+    case 'tel': return enLista ? esc(v) : `<a href="tel:${esc(String(v).replace(/\s/g, ''))}">${esc(v)}</a>`;
+    default: return esc(v);
+  }
+}
+
+function calcularTotales(lineas, iva, irpf, provision) {
+  let base = 0;
+  let sup = 0;
+  for (const l of lineas) {
+    const imp = red((Number(l.cantidad) || 0) * (Number(l.precio) || 0));
+    if (l.suplido) sup += imp; else base += imp;
+  }
+  base = red(base);
+  const cuota_iva = red((base * (Number(iva) || 0)) / 100);
+  const cuota_irpf = red((base * (Number(irpf) || 0)) / 100);
+  const suplidos = red(sup);
+  const total = red(base + cuota_iva - cuota_irpf + suplidos);
+  return { base, cuota_iva, cuota_irpf, suplidos, total, a_pagar: red(total - (Number(provision) || 0)) };
+}
+
+// ===================== Piezas de HTML =====================
+const seccion = (titulo, contenido, { href, accion, icon, clave } = {}) => `
+  <section class="seccion" ${clave ? `data-plegable="${esc(clave)}"` : ''}>
+    <div class="seccion-head"><h2>${icon ? ico(icon) : ''}${titulo}</h2>${accion || ''}${href ? `<a href="${href}">Ver todo</a>` : ''}</div>
+    ${contenido}
+  </section>`;
+const listaItems = (arr, vacio) => (arr.length ? `<div class="items">${arr.join('')}</div>` : `<div class="vacio">${vacio}</div>`);
+const item = ({ href, fecha = '', texto, sub = '', clase = '', extra = '' }) => `
+  <a class="item ${clase}" href="${href}">
+    <span class="item-fecha">${fecha}</span>
+    <span class="item-texto">${texto}${sub ? `<span class="item-sub">${sub}</span>` : ''}</span>
+    <span>${extra}</span>
+  </a>`;
+const stat = (valor, etiqueta) => `<div class="stat"><div class="valor">${valor}</div><div class="etiqueta">${etiqueta}</div></div>`;
+
+function htmlTotales(t, iva, irpf, provision) {
+  return `
+    <div><span>Base imponible</span><span>${fDinero(t.base)}</span></div>
+    <div><span>IVA (${fNum(iva)} %)</span><span>${fDinero(t.cuota_iva)}</span></div>
+    ${t.cuota_irpf ? `<div><span>Retención IRPF (${fNum(irpf)} %)</span><span>−${fDinero(t.cuota_irpf)}</span></div>` : ''}
+    ${t.suplidos ? `<div><span>Suplidos</span><span>${fDinero(t.suplidos)}</span></div>` : ''}
+    <div class="fuerte"><span>Total factura</span><span>${fDinero(t.total)}</span></div>
+    ${provision ? `<div><span>Provisión de fondos aplicada</span><span>−${fDinero(provision)}</span></div>
+      <div class="fuerte"><span>Total a pagar</span><span>${fDinero(t.a_pagar)}</span></div>` : ''}`;
+}
+
+// Documento guardado fuera: nombre del servicio según la dirección
+function servicioEnlace(url) {
+  let host = '';
+  try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { return 'Enlace'; }
+  if (/sharepoint\.com$|onedrive\.live\.com$|1drv\.ms$/.test(host)) return host.includes('sharepoint') ? 'SharePoint / OneDrive' : 'OneDrive';
+  if (/(drive|docs)\.google\.com$/.test(host)) return 'Google Drive';
+  if (/dropbox\.com$|db\.tt$/.test(host)) return 'Dropbox';
+  if (/icloud\.com$/.test(host)) return 'iCloud';
+  if (/(^|\.)box\.com$/.test(host)) return 'Box';
+  return host;
+}
+
+function extDe(doc) {
+  const n = doc.nombre_original || doc.archivo || '';
+  return n.includes('.') ? n.split('.').pop().toLowerCase() : '';
+}
+
+// ===================== Navegación =====================
+let renderSeq = 0;
+
+function go(hash) {
+  if (location.hash === hash) render();
+  else location.hash = hash;
+}
+
+// Enlaces del menú lateral, sin los módulos que el abogado ha ocultado
+function htmlNav() {
+  const E = S.schema.entities;
+  const link = (href, icon, label) => `<a href="${href}" data-nav="${href}">${ico(icon)}<span>${label}</span></a>`;
+  const ent = (e) => link(`#/e/${e}`, E[e].icon, E[e].label);
+  const grupo = (titulo, items) => { const v = items.filter(Boolean); return v.length ? `<div class="nav-sep">${titulo}</div>${v.join('')}` : ''; };
+  return `
+    ${link('#/', 'layout-dashboard', 'Inicio')}
+    ${moduloVisible('agenda') ? link('#/agenda', 'calendar-days', 'Agenda') : ''}
+    ${grupo('Despacho', ['clientes', 'expedientes', 'citas', 'juicios', 'plazos', 'documentos', 'contactos'].filter(moduloVisible).map(ent))}
+    ${grupo('Economía', ['facturas', 'pagos', 'provisiones', 'gastos'].filter(moduloVisible).map(ent))}
+    ${grupo('Herramientas', [moduloVisible('plantillas') && link('#/plantillas', 'file-pen-line', 'Plantillas'), link('#/perfil', 'settings', 'Configuración')])}`;
+}
+
+// ===================== Usuario: foto, menú, tema e idioma =====================
+// Foto de perfil o, si no hay, las iniciales
+const avatar = (u, cls = '') => (u?.foto_v
+  ? `<img class="avatar ${cls}" src="/api/auth/foto?v=${u.foto_v}" alt="">`
+  : `<span class="avatar ${cls}" aria-hidden="true">${esc(iniciales(u?.nombre))}</span>`);
+
+// Tema: claro u oscuro. Se recuerda en el navegador para pintar bien el login.
+function aplicarTema(tema = S.user?.preferencias?.tema) {
+  tema ||= (() => { try { return localStorage.getItem('venia-tema'); } catch { return null; } })() || 'claro';
+  try { localStorage.setItem('venia-tema', tema); } catch { /* sin almacenamiento */ }
+  const oscuro = tema === 'oscuro';
+  document.documentElement.dataset.theme = oscuro ? 'dark' : 'light';
+  $('meta[name="color-scheme"]')?.setAttribute('content', oscuro ? 'dark' : 'light');
+}
+
+// ----- Idioma: en inglés, todo lo que se pinta pasa por el diccionario de i18n.js -----
+const ATRIBUTOS_TRADUCIBLES = ['placeholder', 'aria-label', 'title', 'alt'];
+const yaTraducido = new WeakMap(); // nodo → último texto puesto, para no traducir dos veces
+function traducirTexto(n) {
+  const v = n.nodeValue;
+  if (yaTraducido.get(n) === v) return;
+  const s = v.trim();
+  if (!s || !/[a-záéíóúñ]/i.test(s)) return;
+  const tr = traducir(s);
+  if (tr !== s) {
+    n.nodeValue = v.replace(s, () => tr);
+    yaTraducido.set(n, n.nodeValue);
+  }
+}
+function traducirAtributos(el) {
+  for (const a of ATRIBUTOS_TRADUCIBLES) {
+    const v = el.getAttribute(a);
+    if (v) { const tr = traducir(v.trim()); if (tr !== v.trim()) el.setAttribute(a, tr); }
+  }
+}
+const SIN_TRADUCIR = 'script, style, textarea, [translate="no"]';
+function traducirNodo(raiz) {
+  if (raiz.nodeType === 3) {
+    if (!raiz.parentElement?.closest(SIN_TRADUCIR)) traducirTexto(raiz);
+    return;
+  }
+  if (raiz.nodeType !== 1 || raiz.closest(SIN_TRADUCIR)) return;
+  traducirAtributos(raiz);
+  const w = document.createTreeWalker(raiz, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.nodeType === 1 && n.matches(SIN_TRADUCIR) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    if (n.nodeType === 3) traducirTexto(n);
+    else traducirAtributos(n);
+  }
+}
+const observadorIdioma = new MutationObserver((cambios) => {
+  for (const c of cambios) {
+    if (c.type === 'childList') c.addedNodes.forEach(traducirNodo);
+    else if (c.type === 'characterData') traducirNodo(c.target);
+    else if (c.type === 'attributes' && !c.target.closest(SIN_TRADUCIR)) traducirAtributos(c.target);
+  }
+});
+function aplicarIdioma(idioma = S.user?.preferencias?.idioma) {
+  idioma ||= (() => { try { return localStorage.getItem('venia-idioma'); } catch { return null; } })() || 'es';
+  try { localStorage.setItem('venia-idioma', idioma); } catch { /* sin almacenamiento */ }
+  if (idioma === IDIOMA) return;
+  IDIOMA = idioma;
+  document.documentElement.lang = idioma;
+  observadorIdioma.disconnect();
+  if (ING()) {
+    observadorIdioma.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATRIBUTOS_TRADUCIBLES });
+    traducirNodo(document.body);
+  }
+}
+
+const htmlUsuario = (id) => `
+  <button class="usuario-btn" id="${id}" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="usuarioMenu">
+    ${avatar(S.user)}
+    <span class="usuario-nombre">${esc(S.user?.nombre || '')}</span>
+    ${ico('chevron-down', 'sm usuario-flecha')}
+  </button>`;
+
+function htmlMenuUsuario() {
+  const p = S.user?.preferencias || {};
+  const opcion = (grupo, valor, texto, actual) => `<button type="button" class="seg-opcion" data-${grupo}="${valor}" aria-pressed="${valor === actual}">${texto}</button>`;
+  return `
+    <div class="usuario-cab">
+      ${avatar(S.user, 'grande')}
+      <div><strong>${esc(S.user?.nombre || '')}</strong><small>${esc(S.user?.email || '')}</small></div>
+    </div>
+    <div class="usuario-grupo">
+      <button type="button" class="usuario-item" data-accion="perfil">${ico('user')}Foto y nombre</button>
+      ${S.user?.soporte ? '' : `<button type="button" class="usuario-item" data-accion="password">${ico('key-round')}Cambiar contraseña</button>`}
+      ${S.user?.es_admin ? `<a class="usuario-item" href="#/usuarios">${ico('users')}Usuarios e invitaciones</a>` : ''}
+      <a class="usuario-item" href="#/perfil">${ico('settings')}Configuración</a>
+      <a class="usuario-item" href="#/soporte">${ico('headset')}Acceso de soporte</a>
+    </div>
+    <div class="usuario-grupo">
+      <div class="usuario-fila"><span>${ico('sun-moon')}Tema</span>
+        <div class="segmentado" role="group" aria-label="Tema">
+          ${opcion('tema', 'claro', 'Claro', p.tema)}${opcion('tema', 'oscuro', 'Oscuro', p.tema)}
+        </div>
+      </div>
+      <div class="usuario-fila"><span>${ico('languages')}Idioma</span>
+        <div class="segmentado" role="group" aria-label="Idioma">
+          ${opcion('idioma', 'es', 'Español', p.idioma)}${opcion('idioma', 'en', 'English', p.idioma)}
+        </div>
+      </div>
+    </div>
+    <div class="usuario-grupo">
+      ${S.user?.soporte
+    ? `<button type="button" class="usuario-item" data-accion="salir-soporte">${ico('log-out')}Volver a mi cuenta</button>`
+    : `<button type="button" class="usuario-item" data-accion="salir">${ico('log-out')}Cerrar sesión</button>
+      <button type="button" class="usuario-item peligro" data-accion="salir-todas">${ico('monitor-smartphone')}Cerrar sesión en todos los dispositivos</button>`}
+    </div>`;
+}
+
+function cerrarMenuUsuario({ foco = false } = {}) {
+  const m = $('#usuarioMenu');
+  if (!m || m.hidden) return;
+  m.hidden = true;
+  for (const b of $$('.usuario-btn')) b.setAttribute('aria-expanded', 'false');
+  if (foco) S.botonUsuario?.focus();
+}
+
+function abrirMenuUsuario(boton) {
+  const m = $('#usuarioMenu');
+  m.innerHTML = htmlMenuUsuario();
+  // Se coloca bajo el botón pulsado (barra de escritorio o del móvil)
+  const r = boton.getBoundingClientRect();
+  m.style.top = `${r.bottom + 8}px`;
+  m.style.right = `${Math.max(8, innerWidth - r.right)}px`;
+  m.hidden = false;
+  boton.setAttribute('aria-expanded', 'true');
+  S.botonUsuario = boton;
+  $('.usuario-item', m)?.focus();
+}
+
+async function guardarPreferencia(cambio) {
+  try {
+    S.user = await api('/auth/preferencias', { method: 'PUT', body: cambio });
+    if ('tema' in cambio) aplicarTema();
+    if ('idioma' in cambio) {
+      // Se vuelve a pintar todo desde cero en el idioma nuevo
+      aplicarIdioma();
+      $('#app').innerHTML = '';
+      await render({ mantenerScroll: true });
+      toast(ING() ? 'Language: English' : 'Idioma: español');
+      return;
+    }
+    const m = $('#usuarioMenu');
+    if (m && !m.hidden) {
+      for (const b of $$('[data-tema]', m)) b.setAttribute('aria-pressed', String(b.dataset.tema === S.user.preferencias.tema));
+      for (const b of $$('[data-idioma]', m)) b.setAttribute('aria-pressed', String(b.dataset.idioma === S.user.preferencias.idioma));
+    }
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function salir(todas = false) {
+  if (todas && !(await confirmar(t('Se cerrará la sesión en todos tus dispositivos (ordenador, móvil…), también en este. ¿Continuar?'), { boton: t('Cerrar sesión'), peligro: true }))) return;
+  const r = await api(todas ? '/auth/cerrar-todas' : '/auth/logout', { method: 'POST' }).catch(() => null);
+  S.user = null;
+  S.soporteEstado = null;
+  document.body.classList.remove('con-banda', 'modo-soporte');
+  S.cache = {};
+  go('#/login');
+  if (todas && r) toast(`Sesión cerrada en ${r.cerradas} dispositivo${r.cerradas === 1 ? '' : 's'}`);
+}
+
+function prepararMenuUsuario() {
+  const m = $('#usuarioMenu');
+  for (const b of $$('.usuario-btn')) {
+    b.onclick = (ev) => {
+      ev.stopPropagation();
+      if (!m.hidden && S.botonUsuario === b) cerrarMenuUsuario();
+      else { cerrarMenuUsuario(); abrirMenuUsuario(b); }
+    };
+  }
+  m.onclick = (ev) => {
+    const t = ev.target.closest('button, a');
+    if (!t) return;
+    if (t.dataset.tema) return guardarPreferencia({ tema: t.dataset.tema });
+    if (t.dataset.idioma) return guardarPreferencia({ idioma: t.dataset.idioma });
+    const accion = t.dataset.accion;
+    cerrarMenuUsuario();
+    if (accion === 'perfil') dialogoPerfil();
+    else if (accion === 'password') dialogoPassword();
+    else if (accion === 'salir') salir();
+    else if (accion === 'salir-todas') salir(true);
+    else if (accion === 'salir-soporte') salirSoporte();
+  };
+  m.onkeydown = (ev) => {
+    if (ev.key === 'Escape') { ev.preventDefault(); cerrarMenuUsuario({ foco: true }); }
+  };
+}
+document.addEventListener('click', (ev) => { if (!ev.target.closest('#usuarioMenu')) cerrarMenuUsuario(); });
+addEventListener('resize', () => cerrarMenuUsuario());
+
+// Diálogo genérico con formulario (perfil y contraseña)
+function dialogoFormulario({ titulo, icono, cuerpo, boton, alAbrir, alEnviar }) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dialogo';
+  dlg.setAttribute('aria-labelledby', 'dlgTitulo');
+  dlg.innerHTML = `
+    <form novalidate>
+      <h2 id="dlgTitulo" class="dlg-neutro">${ico(icono)}${titulo}</h2>
+      ${cuerpo}
+      <div class="dialogo-acciones">
+        <button type="button" class="btn" data-cancelar>Cancelar</button>
+        <button type="submit" class="btn primary">${boton}</button>
+      </div>
+    </form>`;
+  document.body.append(dlg);
+  const form = $('form', dlg);
+  $('[data-cancelar]', dlg).onclick = () => dlg.close();
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', (ev) => { if (ev.target === dlg) dlg.close(); });
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    if (!form.reportValidity()) return;
+    const b = $('button[type=submit]', form);
+    b.disabled = true;
+    try {
+      if ((await alEnviar(form)) !== false) dlg.close();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    b.disabled = false;
+  };
+  alAbrir?.(dlg);
+  dlg.showModal();
+  return dlg;
+}
+
+// Recorta la imagen al cuadrado central y la reduce a 256 px (JPEG): pesa poco y se ve nítida
+async function reducirFoto(archivo) {
+  const url = URL.createObjectURL(archivo);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const lado = Math.min(img.naturalWidth, img.naturalHeight);
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, (img.naturalWidth - lado) / 2, (img.naturalHeight - lado) / 2, lado, lado, 0, 0, 256, 256);
+    return c.toDataURL('image/jpeg', 0.86);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function dialogoPerfil() {
+  let nuevaFoto = null; // data URL pendiente de guardar; '' = quitar
+  const vista = () => (nuevaFoto ? `<img class="avatar enorme" src="${nuevaFoto}" alt="">` : avatar(nuevaFoto === '' ? { nombre: S.user.nombre } : S.user, 'enorme'));
+  dialogoFormulario({
+    titulo: 'Foto y nombre',
+    icono: 'user',
+    boton: 'Guardar',
+    cuerpo: `
+      <div class="foto-perfil">
+        <div id="fotoVista">${vista()}</div>
+        <div class="foto-acciones">
+          <label class="btn small">${ico('camera', 'sm')}${S.user.foto_v ? 'Cambiar foto' : 'Subir foto'}<input type="file" id="fotoArchivo" accept="image/*" hidden></label>
+          <button type="button" class="btn small danger" id="fotoQuitar" ${S.user.foto_v ? '' : 'hidden'}>${ico('trash-2', 'sm')}Quitar foto</button>
+          <small>Se recorta en cuadrado y se guarda pequeña.</small>
+        </div>
+      </div>
+      <div class="campo"><label for="perfilNombre">Nombre</label><input id="perfilNombre" required maxlength="120" autocomplete="name" value="${esc(S.user.nombre || '')}"></div>`,
+    alAbrir: (dlg) => {
+      $('#fotoArchivo', dlg).onchange = async (ev) => {
+        const f = ev.target.files[0];
+        if (!f) return;
+        try {
+          nuevaFoto = await reducirFoto(f);
+          $('#fotoVista', dlg).innerHTML = vista();
+          $('#fotoQuitar', dlg).hidden = false;
+        } catch {
+          toast('No se pudo leer esa imagen', 'error');
+        }
+      };
+      $('#fotoQuitar', dlg).onclick = (ev) => {
+        nuevaFoto = '';
+        $('#fotoVista', dlg).innerHTML = vista();
+        ev.currentTarget.hidden = true;
+      };
+    },
+    alEnviar: async (form) => {
+      const nombre = $('#perfilNombre', form).value.trim();
+      if (nombre !== S.user.nombre) S.user = await api('/auth/me', { method: 'PUT', body: { nombre } });
+      if (nuevaFoto) S.user = await api('/auth/foto', { method: 'PUT', body: { imagen: nuevaFoto } });
+      else if (nuevaFoto === '') S.user = await api('/auth/foto', { method: 'DELETE' });
+      pintarUsuario();
+      toast('Perfil actualizado');
+    },
+  });
+}
+
+function dialogoPassword() {
+  dialogoFormulario({
+    titulo: 'Cambiar contraseña',
+    icono: 'key-round',
+    boton: 'Cambiar contraseña',
+    cuerpo: `
+      <div class="campo"><label for="pActual">Contraseña actual</label><input type="password" id="pActual" autocomplete="current-password" required></div>
+      <div class="campo"><label for="pNueva">Nueva contraseña (mínimo 8)</label><input type="password" id="pNueva" autocomplete="new-password" minlength="8" required></div>
+      <div class="campo"><label for="pRepetir">Repite la nueva contraseña</label><input type="password" id="pRepetir" autocomplete="new-password" minlength="8" required></div>
+      <p class="muted">Al cambiarla se cerrará la sesión en tus otros dispositivos.</p>`,
+    alEnviar: async (form) => {
+      const nueva = $('#pNueva', form).value;
+      if (nueva !== $('#pRepetir', form).value) {
+        toast('Las dos contraseñas nuevas no coinciden', 'error');
+        return false;
+      }
+      await api('/auth/password', { method: 'PUT', body: { actual: $('#pActual', form).value, nueva } });
+      toast('Contraseña cambiada');
+    },
+  });
+}
+
+function pintarUsuario() {
+  // Dos botones: el de la barra del móvil y el de la barra de escritorio (solo se ve uno)
+  for (const z of $$('.zona-usuario')) z.innerHTML = htmlUsuario(z.closest('.topbar') ? 'usuarioBtnMovil' : 'usuarioBtn');
+  prepararMenuUsuario();
+}
+
+function shell() {
+  if ($('#main')) {
+    $('#navLinks').innerHTML = htmlNav();
+    pintarUsuario();
+    pintarBandaSoporte();
+    return;
+  }
+  $('#app').innerHTML = `
+    <header class="topbar">
+      <button class="icon-btn" id="menuBtn" aria-label="Abrir menú" aria-controls="nav" aria-expanded="false">${ico('menu', 'lg')}</button>
+      <a class="brand" href="#/" aria-label="Venia, inicio">${logoVenia('claro')}</a>
+      ${logoPrism4('blanco')}
+      <div class="zona-usuario"></div>
+    </header>
+    <nav class="sidebar" id="nav" aria-label="Navegación principal">
+      <a class="side-brand" href="#/" aria-label="Venia, inicio">${logoVenia('claro')}</a>
+      <div class="nav-links" id="navLinks">${htmlNav()}</div>
+    </nav>
+    <div id="backdrop"></div>
+    <div class="barra-superior">${logoPrism4('auto')}<div class="zona-usuario"></div></div>
+    <div class="usuario-menu" id="usuarioMenu" hidden></div>
+    <main id="main"></main>
+    <div class="banda-soporte" id="bandaSoporte" role="status" hidden></div>`;
+  pintarUsuario();
+  pintarBandaSoporte();
+  $('#menuBtn').onclick = () => {
+    const abierto = document.body.classList.toggle('menu-abierto');
+    $('#menuBtn').setAttribute('aria-expanded', String(abierto));
+    sincronizarMenu();
+    if (abierto) $('#nav a.activo, #nav a')?.focus();
+  };
+  sincronizarMenu();
+  $('#backdrop').onclick = cerrarMenu;
+}
+
+function marcarNav(path) {
+  const p = path.split('/').filter(Boolean);
+  const actual = !p.length ? '#/' : p[0] === 'e' ? `#/e/${p[1]}` : `#/${p[0]}`;
+  for (const a of $$('[data-nav]')) a.classList.toggle('activo', a.dataset.nav === actual);
+}
+
+async function render({ mantenerScroll = false } = {}) {
+  const seq = ++renderSeq;
+  const [path, qs] = (location.hash.slice(1) || '/').split('?');
+  const q = Object.fromEntries(new URLSearchParams(qs || ''));
+  cerrarMenu();
+  cerrarMenuUsuario();
+  aplicarTema();
+  aplicarIdioma();
+
+  // El enlace para cambiar la contraseña funciona aunque haya otra sesión abierta en este navegador
+  if (path === '/restablecer' && q.token) return vistaRestablecer(q);
+  if (!S.user) {
+    if (path === '/olvido') return vistaOlvido();
+    return path === '/registro' && (S.registroAbierto || q.invitacion) ? vistaRegistro(q) : vistaLogin();
+  }
+  if (path === '/login' || path === '/registro' || path === '/olvido') return go('#/');
+
+  shell();
+  marcarNav(path);
+  // Avisos de acceso de soporte: además de cada minuto, al cambiar de pantalla (como mucho cada 15 s)
+  if (Date.now() - (S.soporteConsultado || 0) > 15_000) actualizarSoporte();
+  const main = $('#main');
+  const el = document.createElement('div');
+  // Mientras se carga una pantalla, #main lleva aria-busy (lectores de pantalla y pruebas automáticas)
+  main.setAttribute('aria-busy', 'true');
+  const espera = setTimeout(() => { if (seq === renderSeq) main.innerHTML = '<div class="cargando">Cargando…</div>'; }, 150);
+  try {
+    const p = path.split('/').filter(Boolean);
+    const modulo = p[0] === 'e' ? p[1] : p[0];
+    if (modulo && !moduloVisible(modulo)) vistaOculto(el, modulo);
+    else if (!p.length) await vistaPanel(el);
+    else if (p[0] === 'agenda') await vistaAgenda(el, q);
+    else if (p[0] === 'plantillas') await vistaPlantillas(el);
+    else if (p[0] === 'perfil') await vistaPerfil(el, q);
+    else if (p[0] === 'usuarios') await vistaUsuarios(el);
+    else if (p[0] === 'soporte') await vistaSoporte(el);
+    else if (p[0] === 'e' && p[1]) {
+      def(p[1]);
+      if (!p[2]) await vistaLista(el, p[1], q);
+      else if (p[2] === 'nuevo') await (p[1] === 'documentos' ? vistaSubida(el, q) : vistaForm(el, p[1], null, q));
+      else if (p[3] === 'editar') await vistaForm(el, p[1], Number(p[2]), q);
+      else if (p[3] === 'imprimir' && p[1] === 'facturas') await vistaImprimir(el, Number(p[2]));
+      else if (p[3] === 'sombrear' && p[1] === 'documentos') await vistaSombrear(el, Number(p[2]));
+      // Plazos, citas y juicios no necesitan ficha: se abren directamente para editarlos
+      else if (SIN_FICHA.has(p[1])) await vistaForm(el, p[1], Number(p[2]), q);
+      else await vistaFicha(el, p[1], Number(p[2]), q);
+    } else {
+      el.innerHTML = '<div class="error">Página no encontrada</div>';
+    }
+  } catch (err) {
+    if (err.sesion) return;
+    el.innerHTML = `<div class="error">${esc(err.message)}</div>`;
+  } finally {
+    clearTimeout(espera);
+  }
+  if (seq !== renderSeq) return;
+  main.replaceChildren(el);
+  main.removeAttribute('aria-busy');
+  if (!mantenerScroll) window.scrollTo(0, 0);
+}
+
+// ===================== Acceso =====================
+function vistaLogin() {
+  $('#app').innerHTML = `
+    <div class="auth">
+      <div class="auth-empresa">${logoPrism4('auto')}</div>
+      <form class="card auth-card" id="fLogin">
+        <div class="auth-logo">${logoVenia('auto')}</div>
+        <h1 class="solo-lector">Venia</h1>
+        <p class="intro">Entra en tu despacho</p>
+        <div class="campo"><label for="lEmail">Email</label><input id="lEmail" type="email" autocomplete="username" required></div>
+        <div class="campo"><label for="lPass">Contraseña</label><input id="lPass" type="password" autocomplete="current-password" required></div>
+        <div class="error" id="lErr" hidden></div>
+        <button class="btn primary">Entrar</button>
+        <p class="muted" style="text-align:center;margin:0"><a href="#/olvido">¿Has olvidado tu contraseña?</a></p>
+        ${S.registroAbierto ? '<p class="muted" style="text-align:center;margin:0">¿No tienes cuenta? <a href="#/registro">Crear cuenta</a></p>' : ''}
+      </form>
+    </div>`;
+  $('#fLogin').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const btn = $('#fLogin button');
+    btn.disabled = true;
+    try {
+      S.user = await api('/auth/login', { method: 'POST', body: { email: $('#lEmail').value, password: $('#lPass').value } });
+      S.schema = await api('/schema');
+      S.soporteEstado = null;
+      actualizarSoporte();
+      go('#/');
+    } catch (e) {
+      $('#lErr').textContent = e.message;
+      $('#lErr').hidden = false;
+      btn.disabled = false;
+    }
+  };
+}
+
+// ----- ¿Has olvidado tu contraseña? -----
+const pantallaAcceso = (contenido) => `
+  <div class="auth">
+    <div class="auth-empresa">${logoPrism4('auto')}</div>
+    ${contenido}
+  </div>`;
+
+function vistaOlvido() {
+  $('#app').innerHTML = pantallaAcceso(`
+    <form class="card auth-card" id="fOlvido" novalidate>
+      <div class="auth-logo">${logoVenia('auto')}</div>
+      <h1>Recuperar contraseña</h1>
+      <p class="intro">Escribe el email de tu cuenta y te enviaremos un enlace para poner una contraseña nueva.</p>
+      <div class="campo"><label for="oEmail">Email</label><input id="oEmail" type="email" autocomplete="username" required></div>
+      <div class="error" id="oErr" hidden></div>
+      <button class="btn primary">Enviar enlace</button>
+      <p class="muted" style="text-align:center;margin:0"><a href="#/login">Volver a entrar</a></p>
+    </form>`);
+  $('#oEmail').focus();
+  $('#fOlvido').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const email = $('#oEmail').value.trim();
+    if (!email) return;
+    const btn = $('#fOlvido button');
+    btn.disabled = true;
+    try {
+      await api('/auth/olvido', { method: 'POST', body: { email } });
+      $('#app').innerHTML = pantallaAcceso(`
+        <div class="card auth-card">
+          <div class="auth-logo">${logoVenia('auto')}</div>
+          <h1>Revisa tu correo</h1>
+          <p class="intro">Si <strong>${esc(email)}</strong> tiene cuenta en Venia, te hemos enviado un enlace para poner una contraseña nueva. Caduca en 1 hora. Mira también en la carpeta de spam.</p>
+          <a class="btn" href="#/login">Volver a entrar</a>
+        </div>`);
+    } catch (e) {
+      $('#oErr').textContent = e.message;
+      $('#oErr').hidden = false;
+      btn.disabled = false;
+    }
+  };
+}
+
+async function vistaRestablecer(q = {}) {
+  let datos;
+  try {
+    datos = await api(`/auth/restablecer/${encodeURIComponent(q.token || '')}`);
+  } catch (e) {
+    $('#app').innerHTML = pantallaAcceso(`
+      <div class="card auth-card">
+        <div class="auth-logo">${logoVenia('auto')}</div>
+        <h1>Enlace no válido</h1>
+        <p class="intro">${esc(e.message)}</p>
+        <a class="btn primary" href="#/olvido">Pedir otro enlace</a>
+        <p class="muted" style="text-align:center;margin:0"><a href="#/login">Volver a entrar</a></p>
+      </div>`);
+    return;
+  }
+  $('#app').innerHTML = pantallaAcceso(`
+    <form class="card auth-card" id="fRest" novalidate>
+      <div class="auth-logo">${logoVenia('auto')}</div>
+      <h1>Nueva contraseña</h1>
+      <p class="intro">Para la cuenta <strong>${esc(datos.email)}</strong>. Al guardarla se cerrará la sesión en tus otros dispositivos.</p>
+      <div class="campo"><label for="nPass">Nueva contraseña (mínimo 8 caracteres)</label><input id="nPass" type="password" minlength="8" autocomplete="new-password" required></div>
+      <div class="campo"><label for="nPass2">Repite la contraseña</label><input id="nPass2" type="password" minlength="8" autocomplete="new-password" required></div>
+      <div class="error" id="nErr" hidden></div>
+      <button class="btn primary">Guardar y entrar</button>
+    </form>`);
+  $('#nPass').focus();
+  $('#fRest').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const error = (m) => { $('#nErr').textContent = t(m); $('#nErr').hidden = false; };
+    const password = $('#nPass').value;
+    if (password.length < 8) return error('La contraseña debe tener al menos 8 caracteres');
+    if (password !== $('#nPass2').value) return error('Las dos contraseñas no coinciden');
+    const btn = $('#fRest button');
+    btn.disabled = true;
+    try {
+      S.user = await api('/auth/restablecer', { method: 'POST', body: { token: q.token, password } });
+      S.schema = await api('/schema');
+      toast('Contraseña cambiada');
+      go('#/');
+    } catch (e) {
+      error(e.message);
+      btn.disabled = false;
+    }
+  };
+}
+
+// Alta: con el enlace de una invitación (?invitacion=…) o, si Venia está vacío, la del primer usuario (administrador)
+async function vistaRegistro(q = {}) {
+  let inv = null;
+  if (q.invitacion) {
+    try {
+      inv = await api(`/auth/invitacion/${encodeURIComponent(q.invitacion)}`);
+    } catch (e) {
+      $('#app').innerHTML = `
+        <div class="auth">
+          <div class="auth-empresa">${logoPrism4('auto')}</div>
+          <div class="card auth-card">
+            <div class="auth-logo">${logoVenia('auto')}</div>
+            <h1>Invitación no válida</h1>
+            <p class="intro">${esc(e.message)}</p>
+            <a class="btn" href="#/login">Ir a entrar</a>
+          </div>
+        </div>`;
+      return;
+    }
+  }
+  $('#app').innerHTML = `
+    <div class="auth">
+      <div class="auth-empresa">${logoPrism4('auto')}</div>
+      <form class="card auth-card" id="fReg">
+        <div class="auth-logo">${logoVenia('auto')}</div>
+        <h1>Crear cuenta</h1>
+        <p class="intro">${inv ? 'Te han invitado a Venia. Cada abogado tiene su cuenta y solo ve sus datos.' : 'Eres el primer usuario: tu cuenta será la de administrador y desde ella podrás invitar a otros abogados.'}</p>
+        <div class="campo"><label for="rNombre">Nombre completo</label><input id="rNombre" autocomplete="name" required></div>
+        <div class="campo"><label for="rEmail">Email</label><input id="rEmail" type="email" autocomplete="username" required ${inv ? `value="${esc(inv.email)}" readonly` : ''}></div>
+        <div class="campo"><label for="rPass">Contraseña (mínimo 8 caracteres)</label><input id="rPass" type="password" minlength="8" autocomplete="new-password" required></div>
+        <div class="error" id="rErr" hidden></div>
+        <button class="btn primary">Crear cuenta</button>
+        <p class="muted" style="text-align:center;margin:0">¿Ya tienes cuenta? <a href="#/login">Entrar</a></p>
+      </form>
+    </div>`;
+  $('#fReg').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const btn = $('#fReg button');
+    btn.disabled = true;
+    try {
+      S.user = await api('/auth/registro', { method: 'POST', body: { nombre: $('#rNombre').value, email: $('#rEmail').value, password: $('#rPass').value, invitacion: q.invitacion || undefined } });
+      S.schema = await api('/schema');
+      toast('Cuenta creada. Completa los datos de tu despacho.');
+      go('#/perfil');
+    } catch (e) {
+      $('#rErr').textContent = e.message;
+      $('#rErr').hidden = false;
+      btn.disabled = false;
+    }
+  };
+}
+
+// ===================== Módulo oculto =====================
+function vistaOculto(el, modulo) {
+  const item = S.schema.apartados.flatMap((g) => g.items).find((i) => i.clave === modulo);
+  const nombreMod = item?.label || modulo;
+  const porDependencia = modulo === 'plantillas' && !visible('documentos') && visible('plantillas');
+  el.innerHTML = `
+    <div class="page-head"><h1>${ico(item?.icon || 'settings')}${esc(nombreMod)}</h1></div>
+    <section class="seccion oculto-aviso">
+      <p>${porDependencia ? 'Las plantillas no se ven porque has ocultado el módulo «Documentos».' : `Has ocultado «${esc(nombreMod)}» en Configuración.`} Tus datos siguen guardados: al volver a mostrarlo aparece todo como estaba.</p>
+      <div class="acciones">
+        <button class="btn primary" id="bMostrar" type="button">${ico('check')}Mostrar ${porDependencia ? 'Documentos y Plantillas' : `«${esc(nombreMod)}»`}</button>
+        <a class="btn" href="#/perfil?seccion=apartados">${ico('settings')}Ir a Configuración</a>
+      </div>
+    </section>`;
+  $('#bMostrar', el).onclick = () => guardarOcultos([...ocultos()].filter((c) => c !== modulo && !(porDependencia && c === 'documentos')), `«${nombreMod}» vuelve a estar visible`);
+}
+
+// Guarda la lista de apartados ocultos, repinta el menú y la pantalla actual.
+async function guardarOcultos(lista, mensaje = 'Configuración guardada') {
+  try {
+    S.user = await api('/auth/preferencias', { method: 'PUT', body: { ocultos: lista } });
+    toast(mensaje);
+    render({ mantenerScroll: true });
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+// Configuración → Festivos de la agenda
+const opcionesRegion = (regs, sel) => `<option value="">Solo festivos nacionales</option>${regs.map((r) => `<option value="${esc(r.codigo)}" ${r.codigo === sel ? 'selected' : ''}>${esc(r.nombre)}</option>`).join('')}`;
+const filaFestivoLocal = (l = {}) => `
+  <div class="fila-local">
+    <input type="date" aria-label="Fecha del festivo" value="${esc(l.fecha || '')}">
+    <input type="text" aria-label="Nombre del festivo" placeholder="Fiestas patronales" maxlength="80" value="${esc(l.nombre || '')}">
+    <button type="button" class="btn small icono" data-quitar aria-label="Quitar este festivo">${ico('x', 'sm')}</button>
+  </div>`;
+
+function htmlFestivosConfig(fc) {
+  return `
+    <p class="muted">Se ven en pequeño en los días de la agenda. Los nacionales y los de tu comunidad se descargan solos cada año (de date.nager.at, un servicio público: solo se envía el país y el año). Los de tu municipio los pones tú.</p>
+    ${fc.error ? `<p class="aviso">${ico('triangle-alert', 'sm')}<span>${esc(fc.error)} Se usarán cuando vuelva la conexión.</span></p>` : ''}
+    <form class="formulario" id="fFestivos" novalidate>
+      <div class="campo">
+        <label for="fePais">País</label>
+        <select id="fePais"><option value="">Sin festivos</option>${fc.paises.map((p) => `<option value="${esc(p.codigo)}" ${p.codigo === fc.pais ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select>
+      </div>
+      <div class="campo">
+        <label for="feRegion">Comunidad autónoma</label>
+        <select id="feRegion" ${fc.pais ? '' : 'disabled'}>${opcionesRegion(fc.regiones, fc.region)}</select>
+        <small>Añade los festivos propios de tu comunidad.</small>
+      </div>
+      <div class="campo full">
+        <label id="feLocalesTit">Festivos locales de tu municipio</label>
+        <div class="festivos-locales" id="feLocales" role="group" aria-labelledby="feLocalesTit">${fc.locales.map(filaFestivoLocal).join('')}</div>
+        <div><button type="button" class="btn small" id="feAnadir">${ico('plus', 'sm')}Añadir festivo local</button></div>
+        <small>Los fija cada ayuntamiento (normalmente dos al año), así que hay que añadirlos cada año.</small>
+      </div>
+      <div class="form-acciones"><button class="btn primary" type="submit">Guardar festivos</button></div>
+    </form>`;
+}
+
+function prepararFestivos(raiz) {
+  const f = $('#fFestivos', raiz);
+  if (!f) return;
+  const pais = $('#fePais', f);
+  const region = $('#feRegion', f);
+  const lista = $('#feLocales', f);
+  pais.onchange = async () => {
+    region.disabled = true;
+    region.innerHTML = opcionesRegion([], '');
+    if (!pais.value) return;
+    try { region.innerHTML = opcionesRegion(await api(`/festivos/regiones?pais=${pais.value}`), ''); } catch { /* sin conexión: solo nacionales */ }
+    region.disabled = false;
+  };
+  $('#feAnadir', f).onclick = () => {
+    lista.insertAdjacentHTML('beforeend', filaFestivoLocal());
+    $('.fila-local:last-child input', lista).focus();
+  };
+  lista.onclick = (ev) => ev.target.closest('[data-quitar]')?.closest('.fila-local').remove();
+  f.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const locales = $$('.fila-local', lista)
+      .map((r) => { const [d, n] = $$('input', r); return { fecha: d.value, nombre: n.value.trim() }; })
+      .filter((l) => l.fecha || l.nombre);
+    if (locales.some((l) => !l.fecha)) return toast('Pon la fecha de cada festivo local', 'error');
+    try {
+      const r = await api('/festivos/config', { method: 'PUT', body: { pais: pais.value, region: region.value, locales } });
+      for (const k of Object.keys(S.cache)) if (k.startsWith('festivos:')) delete S.cache[k];
+      lista.innerHTML = r.locales.map(filaFestivoLocal).join('');
+      toast('Festivos guardados');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+}
+
+// Interruptores de Configuración → Apartados visibles
+function htmlApartados() {
+  const oc = ocultos();
+  const nombreModulo = (m) => S.schema.apartados[0].items.find((i) => i.clave === m)?.label || m;
+  return `<p class="muted">Elige qué quieres ver. Los cambios se guardan al momento y se aplican en el ordenador y en el móvil. Ocultar no borra ningún dato.</p>
+    <div class="apartados">${S.schema.apartados.map((g) => `
+      <div class="grupo-apartados">
+        <h3>${esc(g.titulo)}</h3><p>${esc(g.ayuda)}</p>
+        ${g.items.map((it) => {
+          const bloqueadoPor = it.modulo && !moduloVisible(it.modulo) ? it.modulo : null;
+          return `<label class="interruptor ${bloqueadoPor ? 'bloqueado' : ''}">
+            ${it.icon ? ico(it.icon, 'sm') : ''}
+            <span class="txt">${esc(it.label)}${bloqueadoPor ? `<small>Oculto porque has ocultado «${esc(nombreModulo(bloqueadoPor))}»</small>` : ''}</span>
+            <input type="checkbox" role="switch" data-clave="${it.clave}" ${!oc.has(it.clave) && !bloqueadoPor ? 'checked' : ''} ${bloqueadoPor ? 'disabled' : ''} aria-label="Mostrar ${esc(it.label)}">
+          </label>`;
+        }).join('')}
+        ${g.fijos ? `<p class="fijos">Siempre visibles: ${g.fijos.join(', ')}.</p>` : ''}
+      </div>`).join('')}
+    </div>
+    <div class="form-acciones"><button type="button" class="btn" id="bMostrarTodo" ${oc.size ? '' : 'disabled'}>${ico('check')}Mostrar todo</button></div>`;
+}
+
+function prepararApartados(el) {
+  for (const inp of $$('[data-clave]', el)) {
+    inp.onchange = () => {
+      const oc = ocultos();
+      if (inp.checked) oc.delete(inp.dataset.clave); else oc.add(inp.dataset.clave);
+      guardarOcultos([...oc], inp.checked ? 'Apartado visible' : 'Apartado oculto');
+    };
+  }
+  const b = $('#bMostrarTodo', el);
+  if (b) b.onclick = () => guardarOcultos([], 'Todos los apartados vuelven a estar visibles');
+}
+
+// ===================== Panel de inicio =====================
+async function vistaPanel(el) {
+  const D = await datos();
+  const h = hoy();
+  const anio = h.slice(0, 4);
+  const expActivos = D.expedientes.filter((e) => !['Cerrado', 'Archivado'].includes(e.estado));
+  const emitidas = D.facturas.filter((f) => f.estado === 'Emitida');
+  const pendiente = moduloVisible('pagos') ? red(emitidas.reduce((t, f) => t + pendienteFactura(D, f), 0)) : sum(emitidas, 'a_pagar');
+  const facturadoAnio = sum(D.facturas.filter((f) => ['Emitida', 'Pagada'].includes(f.estado) && f.fecha?.startsWith(anio)), 'total');
+  const asc = (k) => (a, b) => String(a[k]).localeCompare(String(b[k]));
+
+  const plazos = D.plazos.filter((p) => !p.completado && p.fecha <= sumarDias(h, 15)).sort(asc('fecha'));
+  const juicios = D.juicios.filter((j) => j.fecha?.slice(0, 10) >= h && j.fecha.slice(0, 10) <= sumarDias(h, 30)).sort(asc('fecha'));
+  const citas = D.citas.filter((c) => c.fecha?.slice(0, 10) >= h && c.fecha.slice(0, 10) <= sumarDias(h, 7)).sort(asc('fecha'));
+  const docs = D.documentos.filter((d) => d.caducidad && d.caducidad <= sumarDias(h, 30)).sort(asc('caducidad'));
+  const vencidas = emitidas.filter((f) => f.vencimiento && f.vencimiento < h).sort(asc('vencimiento'));
+
+  const primerNombre = (S.user.nombre || '').split(' ')[0];
+  const vencidos = plazos.filter((p) => p.fecha < h).length;
+  const paraHoy = plazos.filter((p) => p.fecha === h).length;
+  const facturasAnio = D.facturas.filter((f) => ['Emitida', 'Pagada'].includes(f.estado) && f.fecha?.startsWith(anio)).length;
+  const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+  // Cada cifra es un enlace a la lista que la explica
+  const tile = (valor, etiqueta, contexto, href, { extra = '', id = '' } = {}) => `
+    <a class="stat stat-link" href="${href}">
+      <span class="stat-ir" aria-hidden="true">${ico('chevron-right', 'sm')}</span>
+      <div class="valor ${extra}" ${id ? `id="${id}"` : ''}>${valor}</div>
+      <div class="etiqueta" ${id ? 'id="etqVencidos"' : ''}>${etiqueta}</div>
+      <div class="contexto">${contexto}</div>
+    </a>`;
+  const expNumero = (id) => D.expedientes.find((x) => x.id === id)?.numero || '';
+  el.innerHTML = `
+    <div class="page-head">
+      <div><h1>Hola, ${esc(primerNombre)}</h1><div class="sub">${esc(cap(fechaLarga(h)))}</div></div>
+      <div class="acciones ocultar-movil">
+        ${moduloVisible('citas') ? `<a class="btn" href="#/e/citas/nuevo">${ico('plus')}Cita</a>` : ''}
+        <a class="btn intermedio" href="#/e/clientes/nuevo">${ico('plus')}Cliente</a>
+        <a class="btn primary" href="#/e/expedientes/nuevo">${ico('plus')}Asunto</a>
+      </div>
+    </div>
+    ${!S.user.nif ? `<p class="nota">${ico('triangle-alert', 'sm')}<span>Completa los datos de tu despacho en <a href="#/perfil">Configuración</a> para que aparezcan en las facturas y en las plantillas.</span></p>` : ''}
+    ${(() => {
+      // Cifras visibles según Configuración (y según los módulos que se usan)
+      const cifras = [
+        moduloVisible('plazos') && visible('cifra:vencidos') && tile(vencidos, vencidos === 1 ? 'Plazo vencido' : 'Plazos vencidos', paraHoy ? plural(paraHoy, 'vence hoy', 'vencen hoy') : 'Ninguno vence hoy',
+          '#/e/plazos?buscar=', { extra: vencidos ? 'danger' : '', id: 'cuentaVencidos' }),
+        visible('cifra:asuntos') && tile(expActivos.length, 'Asuntos activos', `de ${plural(D.clientes.length, 'cliente', 'clientes')}`, '#/e/expedientes?filtro=&buscar='),
+        moduloVisible('facturas') && visible('cifra:pendiente') && tile(esc(fDinero(pendiente)), 'Pendiente de cobro', vencidas.length ? plural(vencidas.length, 'factura vencida', 'facturas vencidas') : plural(emitidas.length, 'factura emitida', 'facturas emitidas'),
+          '#/e/facturas?filtro=Emitida&buscar='),
+        moduloVisible('facturas') && visible('cifra:facturado') && tile(esc(fDinero(facturadoAnio)), `Facturado en ${anio}`, plural(facturasAnio, 'factura', 'facturas'), `#/e/facturas?filtro=&buscar=${anio}`),
+      ].filter(Boolean);
+      return cifras.length ? `<div class="stats">${cifras.join('')}</div>` : '';
+    })()}
+    ${(() => {
+      const verBloque = (modulo, clave) => moduloVisible(modulo) && visible(clave);
+      const izquierda = [];
+      const derecha = [];
+      if (verBloque('plazos', 'panel:plazos')) izquierda.push(`<div id="panelPlazos">${seccion('Plazos', listaItems(plazos.map((p) => item({
+          href: `#/e/plazos/${p.id}`,
+          fecha: fVence(p.fecha),
+          texto: esc(p.descripcion),
+          sub: esc(refTxt(D, 'expedientes', p.expediente_id)),
+          clase: urgencia(p.fecha),
+          extra: `<button class="btn btn-completar" data-completar="${p.id}" data-vencido="${p.fecha < h ? 1 : 0}" aria-label="Marcar «${esc(p.descripcion)}» como hecho" title="Marcar como hecho">${ico('check')}<span>Hecho</span></button>`,
+        })), 'No hay plazos en los próximos 15 días.'), { href: '#/e/plazos', icon: 'hourglass' })}</div>`);
+      if (verBloque('citas', 'panel:citas')) izquierda.push(seccion('Citas de la semana', listaItems([
+          ...citas.map((c) => ({ fecha: c.fecha, html: item({
+            href: `#/e/citas/${c.id}`,
+            fecha: fRel(c.fecha),
+            texto: esc(c.titulo),
+            sub: esc([refTxt(D, 'clientes', c.cliente_id), c.lugar].filter(Boolean).join(' · ')),
+            clase: c.fecha.slice(0, 10) === h ? 'hoy' : '',
+          }) })),
+          // Citas del calendario externo de la semana, mezcladas en orden con las del ERP
+          ...D.externos.filter((o) => o.inicio.slice(0, 10) <= sumarDias(h, 7) && (o.fin || o.inicio).slice(0, 10) >= h).map((o) => {
+            const ev = eventoExterno(o, nombreCal(D.calendario));
+            return { fecha: o.inicio, html: item({
+              href: ev.href,
+              fecha: o.todo_el_dia ? `${fRel(o.inicio.slice(0, 10))} · todo el día` : fRel(o.inicio),
+              texto: esc(o.titulo),
+              sub: esc(o.lugar || ''),
+              clase: o.inicio.slice(0, 10) === h ? 'hoy' : '',
+              extra: `<span class="badge externo">${esc(nombreCal(D.calendario))}</span>`,
+            }) };
+          }),
+        ].sort((a, b) => a.fecha.localeCompare(b.fecha)).map((x) => x.html), 'No hay citas esta semana.'), { href: moduloVisible('agenda') ? '#/agenda' : '#/e/citas', icon: 'calendar-clock' }));
+      if (verBloque('juicios', 'panel:juicios')) derecha.push(seccion('Juicios y vistas', listaItems(juicios.map((j) => item({
+          href: `#/e/juicios/${j.id}`,
+          fecha: fRel(j.fecha),
+          texto: esc(j.tipo),
+          sub: esc([j.juzgado, j.sala && `Sala ${j.sala}`, expNumero(j.expediente_id)].filter(Boolean).join(' · ')),
+          extra: `<span class="badge ${diasHasta(j.fecha) <= 2 ? 'warn' : 'info'}">${enDias(diasHasta(j.fecha))}</span>`,
+        })), 'Sin señalamientos en los próximos 30 días.'), { href: '#/e/juicios', icon: 'scale' }));
+      if (verBloque('documentos', 'panel:documentos')) derecha.push(seccion('Documentos que caducan', listaItems(docs.map((d) => item({
+          href: `#/e/documentos/${d.id}`,
+          fecha: `${fRel(d.caducidad)}${d.caducidad < h ? ' · caducado' : ''}`,
+          texto: esc(d.nombre),
+          sub: esc([d.categoria, refTxt(D, 'clientes', d.cliente_id)].filter(Boolean).join(' · ')),
+          clase: urgencia(d.caducidad),
+        })), 'Ningún documento caduca en los próximos 30 días.'), { icon: 'paperclip' }));
+      if (vencidas.length && verBloque('facturas', 'panel:facturas')) derecha.push(seccion('Facturas vencidas', listaItems(vencidas.map((f) => item({
+          href: `#/e/facturas/${f.id}`,
+          fecha: `${fCorta(f.vencimiento)} · vencida`,
+          texto: `${esc(f.numero)} · ${esc(refTxt(D, 'clientes', f.cliente_id))}`,
+          clase: 'vencido',
+          extra: `<span class="badge danger">${esc(fDinero(f.a_pagar))}</span>`,
+        })), ''), { icon: 'receipt' }));
+      // Si una columna queda vacía, la otra ocupa todo el ancho
+      const cols = [izquierda, derecha].filter((c) => c.length);
+      if (!cols.length) return `<p class="nota">${ico('settings', 'sm')}<span>Has ocultado todos los bloques del panel. Puedes volver a mostrarlos en <a href="#/perfil?seccion=apartados">Configuración</a>.</span></p>`;
+      return `<div class="panel-cols ${cols.length === 1 ? 'una' : ''}">${cols.map((c) => `<div class="panel-col">${c.join('')}</div>`).join('')}</div>`;
+    })()}
+    <div class="crear-menu" id="crearMenu" hidden>
+      ${moduloVisible('citas') ? `<a href="#/e/citas/nuevo">${ico('calendar-clock')}Nueva cita</a>` : ''}
+      <a href="#/e/clientes/nuevo">${ico('user')}Nuevo cliente</a>
+      <a href="#/e/expedientes/nuevo">${ico('folder-open')}Nuevo asunto</a>
+    </div>
+    <button type="button" class="fab" id="fabCrear" aria-label="Crear" aria-expanded="false" aria-controls="crearMenu">${ico('plus')}</button>`;
+
+  // Botón flotante (móvil): abre el menú para crear cita, cliente o asunto.
+  const fab = $('#fabCrear', el);
+  const menuCrear = $('#crearMenu', el);
+  const cerrarCrear = () => { menuCrear.hidden = true; fab.setAttribute('aria-expanded', 'false'); };
+  fab.onclick = (ev) => {
+    ev.stopPropagation();
+    const abrir = menuCrear.hidden;
+    menuCrear.hidden = !abrir;
+    fab.setAttribute('aria-expanded', String(abrir));
+    if (abrir) $('a', menuCrear).focus();
+  };
+  el.addEventListener('click', (ev) => { if (!menuCrear.hidden && !menuCrear.contains(ev.target)) cerrarCrear(); });
+  menuCrear.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { cerrarCrear(); fab.focus(); } });
+
+  // Interacción firma: el plazo marcado como hecho sale de la lista y el contador se actualiza.
+  for (const b of $$('[data-completar]', el)) {
+    b.onclick = async (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      b.disabled = true;
+      try {
+        await api(`/plazos/${b.dataset.completar}`, { method: 'PUT', body: { completado: true } });
+        invalidar('plazos');
+        const fila = b.closest('.item');
+        fila.style.height = `${fila.offsetHeight}px`;
+        fila.getBoundingClientRect();
+        fila.classList.add('saliendo');
+        fila.style.height = '0px';
+        const cuenta = $('#cuentaVencidos', el);
+        if (cuenta && b.dataset.vencido === '1') {
+          const n = Math.max(0, Number(cuenta.textContent) - 1);
+          cuenta.textContent = n;
+          cuenta.classList.toggle('danger', n > 0);
+          $('#etqVencidos', el).textContent = n === 1 ? 'Plazo vencido' : 'Plazos vencidos';
+        }
+        toast('Plazo marcado como hecho');
+        const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        setTimeout(() => render({ mantenerScroll: true }), reduce ? 0 : 240);
+      } catch (e) {
+        toast(e.message, 'error');
+        b.disabled = false;
+      }
+    };
+  }
+}
+
+
+// ===================== Desplegables y confirmaciones con el diseño de Venia =====================
+// Los <select> siguen siendo los de siempre (formularios, valores, eventos «change»), pero en el ordenador
+// su lista se abre con el estilo de la app en lugar de la del sistema. En el móvil se usa la nativa,
+// que es más cómoda con el dedo.
+const conRaton = matchMedia('(hover: hover) and (pointer: fine)');
+let listaAbierta = null;
+
+function cerrarLista({ foco = true } = {}) {
+  if (!listaAbierta) return;
+  const { pop, select } = listaAbierta;
+  listaAbierta = null;
+  pop.remove();
+  select.classList.remove('select-abierto');
+  select.setAttribute('aria-expanded', 'false');
+  if (foco) select.focus({ preventScroll: true });
+}
+
+function abrirLista(select) {
+  if (listaAbierta?.select === select) return cerrarLista();
+  cerrarLista({ foco: false });
+  const opciones = [...select.options];
+  const pop = document.createElement('div');
+  pop.className = 'lista-select';
+  pop.setAttribute('role', 'listbox');
+  const larga = opciones.filter((o) => !o.hidden).length > 10;
+  pop.innerHTML = `${larga ? `<div class="ls-buscar">${ico('search', 'sm')}<input type="search" placeholder="${esc(t('Buscar…'))}" aria-label="${esc(t('Buscar'))}" autocomplete="off" spellcheck="false"></div>` : ''}
+    <div class="ls-opciones">${opciones.map((o, i) => (o.hidden ? '' : `<div class="ls-opcion ${o.disabled ? 'deshabilitada' : ''} ${!o.value ? 'vacia' : ''}" role="option" data-i="${i}" aria-selected="${o.selected}">${o.selected ? ico('check', 'sm') : '<span class="ls-hueco"></span>'}<span>${esc(o.textContent.trim() || '—')}</span></div>`)).join('')}</div>`;
+  document.body.append(pop);
+  select.classList.add('select-abierto');
+  select.setAttribute('aria-expanded', 'true');
+  listaAbierta = { pop, select };
+
+  // Debajo del desplegable (o encima si no cabe), con su mismo ancho como mínimo
+  const r = select.getBoundingClientRect();
+  pop.style.minWidth = `${r.width}px`;
+  const alto = Math.min(pop.offsetHeight, 340);
+  const abajo = innerHeight - r.bottom - 8;
+  pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8))}px`;
+  pop.style.top = abajo >= alto || abajo >= r.top ? `${r.bottom + 6}px` : `${Math.max(8, r.top - alto - 6)}px`;
+  pop.style.maxHeight = `${Math.max(160, abajo >= alto || abajo >= r.top ? abajo - 6 : r.top - 14)}px`;
+
+  const items = [...pop.querySelectorAll('.ls-opcion')];
+  const visibles = () => items.filter((x) => !x.hidden && !x.classList.contains('deshabilitada'));
+  let activo = items.find((x) => x.getAttribute('aria-selected') === 'true') || visibles()[0];
+  const marcar = (x) => {
+    activo?.classList.remove('activa');
+    activo = x;
+    if (x) { x.classList.add('activa'); x.scrollIntoView({ block: 'nearest' }); }
+  };
+  marcar(activo);
+  const elegir = (x) => {
+    if (!x || x.classList.contains('deshabilitada')) return;
+    const i = Number(x.dataset.i);
+    const cambia = select.selectedIndex !== i;
+    select.selectedIndex = i;
+    cerrarLista();
+    if (cambia) {
+      select.dispatchEvent(new Event('input', { bubbles: true }));
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  };
+  pop.addEventListener('mousedown', (ev) => { if (!ev.target.closest('input')) ev.preventDefault(); });
+  pop.addEventListener('click', (ev) => elegir(ev.target.closest('.ls-opcion')));
+  pop.addEventListener('mousemove', (ev) => { const x = ev.target.closest('.ls-opcion'); if (x && x !== activo && !x.classList.contains('deshabilitada')) marcar(x); });
+  const buscar = pop.querySelector('.ls-buscar input');
+  if (buscar) {
+    buscar.addEventListener('input', () => {
+      const q = norm(buscar.value);
+      for (const x of items) x.hidden = !!q && !norm(x.textContent).includes(q);
+      marcar(visibles()[0]);
+    });
+    buscar.addEventListener('keydown', (ev) => teclas(ev, true));
+    setTimeout(() => buscar.focus(), 0);
+  }
+  listaAbierta.teclas = (ev) => teclas(ev, false);
+  function teclas(ev, enBuscador) {
+    const v = visibles();
+    const i = v.indexOf(activo);
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); marcar(v[Math.min(v.length - 1, i + 1)]); }
+    else if (ev.key === 'ArrowUp') { ev.preventDefault(); marcar(v[Math.max(0, i - 1)]); }
+    else if (ev.key === 'Home' && !enBuscador) { ev.preventDefault(); marcar(v[0]); }
+    else if (ev.key === 'End' && !enBuscador) { ev.preventDefault(); marcar(v.at(-1)); }
+    else if (ev.key === 'Enter' || (ev.key === ' ' && !enBuscador)) { ev.preventDefault(); elegir(activo); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); cerrarLista(); }
+    else if (ev.key === 'Tab') cerrarLista({ foco: false });
+    else if (!enBuscador && ev.key.length === 1 && !ev.ctrlKey && !ev.metaKey) {
+      // Escribir una letra salta a la primera opción que empieza por ella
+      const letra = norm(ev.key);
+      const x = v.slice(i + 1).concat(v.slice(0, i + 1)).find((o) => norm(o.textContent.trim()).startsWith(letra));
+      if (x) marcar(x);
+    }
+  }
+}
+
+document.addEventListener('mousedown', (ev) => {
+  const select = ev.target.closest('select');
+  if (select && conRaton.matches && !select.multiple && !select.disabled && ev.button === 0) {
+    ev.preventDefault(); // sin la lista del sistema
+    select.focus({ preventScroll: true });
+    abrirLista(select);
+    return;
+  }
+  if (listaAbierta && !ev.target.closest('.lista-select')) cerrarLista({ foco: false });
+}, true);
+document.addEventListener('keydown', (ev) => {
+  if (listaAbierta) {
+    if (ev.target === listaAbierta.select || listaAbierta.pop.contains(ev.target)) listaAbierta.teclas(ev);
+    return;
+  }
+  const select = ev.target.closest?.('select');
+  if (!select || !conRaton.matches || select.multiple || select.disabled) return;
+  if (ev.key === ' ' || ev.key === 'Enter' || (ev.altKey && ev.key === 'ArrowDown') || ev.key === 'F4') {
+    ev.preventDefault();
+    abrirLista(select);
+  }
+}, true);
+addEventListener('resize', () => cerrarLista({ foco: false }));
+addEventListener('scroll', (ev) => { if (listaAbierta && !listaAbierta.pop.contains(ev.target)) cerrarLista({ foco: false }); }, true);
+addEventListener('hashchange', () => cerrarLista({ foco: false }));
+
+// Confirmación con el diseño de la app (en lugar de la ventana del navegador). Devuelve true o false.
+function confirmar(texto, { boton, peligro } = {}) {
+  const borrar = /^(¿borrar|delete|¿desconectar|disconnect)/i.test(texto);
+  peligro ??= borrar;
+  boton ??= borrar ? (/desconectar|disconnect/i.test(texto) ? 'Desconectar' : 'Borrar') : 'Continuar';
+  return new Promise((resolve) => {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'dialogo confirmar';
+    dlg.setAttribute('aria-labelledby', 'confTexto');
+    dlg.innerHTML = `
+      <form method="dialog">
+        <div class="conf-cuerpo">
+          <span class="conf-icono ${peligro ? 'peligro' : ''}">${ico(peligro ? 'triangle-alert' : 'circle-check')}</span>
+          <p id="confTexto">${esc(texto)}</p>
+        </div>
+        <div class="dialogo-acciones">
+          <button class="btn" value="no" type="submit">Cancelar</button>
+          <button class="btn ${peligro ? 'danger-solido' : 'primary'}" value="si" type="submit">${esc(boton)}</button>
+        </div>
+      </form>`;
+    document.body.append(dlg);
+    dlg.addEventListener('click', (ev) => { if (ev.target === dlg) dlg.close('no'); });
+    dlg.addEventListener('close', () => { resolve(dlg.returnValue === 'si'); dlg.remove(); });
+    dlg.showModal();
+    dlg.querySelector(peligro ? 'button[value="no"]' : 'button[value="si"]').focus();
+  });
+}
+
+// ===================== Agenda =====================
+function eventosAgenda(D) {
+  return [
+    ...(moduloVisible('citas') ? D.citas : []).filter((c) => c.fecha).map((c) => ({
+      tipo: 'cita', fecha: c.fecha, hora: c.fecha.slice(11, 16), titulo: c.titulo, href: `#/e/citas/${c.id}`, origen: c.origen,
+      sub: [refTxt(D, 'clientes', c.cliente_id), c.lugar].filter(Boolean).join(' · '),
+    })),
+    ...(moduloVisible('juicios') ? D.juicios : []).filter((j) => j.fecha).map((j) => ({
+      tipo: 'juicio', fecha: j.fecha, hora: j.fecha.slice(11, 16), titulo: j.tipo, href: `#/e/juicios/${j.id}`, origen: j.origen,
+      sub: [refTxt(D, 'expedientes', j.expediente_id), j.juzgado, j.sala && `Sala ${j.sala}`].filter(Boolean).join(' · '),
+    })),
+    ...(moduloVisible('plazos') ? D.plazos : []).filter((p) => p.fecha).map((p) => ({
+      tipo: 'plazo', fecha: p.fecha, hora: '', titulo: p.descripcion, href: `#/e/plazos/${p.id}`, hecho: !!p.completado, origen: p.origen,
+      sub: refTxt(D, 'expedientes', p.expediente_id),
+    })),
+    ...(D.externos || []).map((o) => eventoExterno(o, nombreCal(D.calendario))),
+  ].sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+
+// Cita importada del calendario externo: no se edita en el ERP; el enlace lleva a su día en la agenda.
+function eventoExterno(o, origen) {
+  const dia = o.inicio.slice(0, 10);
+  const horas = o.todo_el_dia ? 'Todo el día' : `${o.inicio.slice(11, 16)}${o.fin && o.fin.slice(0, 10) === dia ? `–${o.fin.slice(11, 16)}` : ''}`;
+  return {
+    tipo: 'externo', id: o.id, uid: o.uid, nota: o.nota || '', todoElDia: !!o.todo_el_dia, todo_el_dia: o.todo_el_dia, inicio: o.inicio,
+    fecha: o.inicio, hora: o.todo_el_dia ? '' : horas, titulo: o.titulo, lugar: o.lugar,
+    href: `#/agenda?m=${dia.slice(0, 7)}&d=${dia}`, sub: [origen, horas, o.lugar].filter(Boolean).join(' · '),
+  };
+}
+
+// ===================== Calendario externo (Outlook o Google) =====================
+const PROVEEDORES_CAL = {
+  outlook: {
+    nombre: 'Outlook',
+    largo: 'Outlook / Microsoft 365',
+    detalle: 'Cuenta de empresa o personal',
+    placeholder: 'https://outlook.office365.com/owa/calendar/…/calendar.ics',
+    pasos: [
+      'Abre Outlook en la web (<strong>outlook.office.com</strong>) con la cuenta del despacho.',
+      'Entra en <strong>Configuración</strong> (la rueda dentada) → <strong>Calendario</strong> → <strong>Calendarios compartidos</strong>.',
+      'En <strong>Publicar un calendario</strong>, elige tu calendario y el permiso <strong>«Puede ver todos los detalles»</strong> y pulsa <strong>Publicar</strong>.',
+      'Copia el vínculo <strong>ICS</strong> (no el HTML) y pégalo aquí debajo.',
+    ],
+    nota: 'Si no te aparece «Publicar un calendario», el administrador de Microsoft 365 de tu empresa lo tiene desactivado y tendrás que pedirle que lo active.',
+    pasosEn: [
+      'Open Outlook on the web (<strong>outlook.office.com</strong>) with your practice account.',
+      'Go to <strong>Settings</strong> (the gear icon) → <strong>Calendar</strong> → <strong>Shared calendars</strong>.',
+      'Under <strong>Publish a calendar</strong>, choose your calendar and the <strong>“Can view all details”</strong> permission, then press <strong>Publish</strong>.',
+      'Copy the <strong>ICS</strong> link (not the HTML one) and paste it below.',
+    ],
+    notaEn: 'If you do not see “Publish a calendar”, your company’s Microsoft 365 administrator has turned it off and you will need to ask them to enable it.',
+  },
+  google: {
+    nombre: 'Google',
+    largo: 'Google Calendar',
+    detalle: 'Cuenta de Google o Google Workspace',
+    placeholder: 'https://calendar.google.com/calendar/ical/…/private-…/basic.ics',
+    pasos: [
+      'Abre Google Calendar en un ordenador (<strong>calendar.google.com</strong>); desde la app del móvil no se puede.',
+      'Pulsa la rueda dentada → <strong>Configuración</strong>.',
+      'En la columna de la izquierda, dentro de <strong>Configuración de mis calendarios</strong>, elige tu calendario.',
+      'Baja hasta <strong>Integrar el calendario</strong> y copia la <strong>Dirección secreta en formato iCal</strong>. Pégala aquí debajo.',
+    ],
+    nota: 'Usa la dirección <strong>secreta</strong>, no la pública. Si tu cuenta es de Google Workspace y no aparece, el administrador la tiene desactivada.',
+    pasosEn: [
+      'Open Google Calendar on a computer (<strong>calendar.google.com</strong>); it cannot be done from the phone app.',
+      'Press the gear icon → <strong>Settings</strong>.',
+      'In the left column, under <strong>Settings for my calendars</strong>, choose your calendar.',
+      'Scroll down to <strong>Integrate calendar</strong> and copy the <strong>Secret address in iCal format</strong>. Paste it below.',
+    ],
+    notaEn: 'Use the <strong>secret</strong> address, not the public one. If your account is Google Workspace and it does not appear, your administrator has turned it off.',
+  },
+};
+const nombreCal = (est) => PROVEEDORES_CAL[est?.proveedor]?.nombre || 'Calendario';
+
+// Selector de proveedor con sus pasos y el campo del enlace. `est`: estado actual de la conexión.
+function conectorCalendario(est) {
+  const sel = est?.conectado ? est.proveedor : '';
+  return `
+    <div class="conector">
+      <div class="proveedores" role="radiogroup" aria-label="Elige tu calendario">
+        ${Object.entries(PROVEEDORES_CAL).map(([k, p]) => `
+          <button type="button" class="proveedor" role="radio" aria-checked="${k === sel}" data-prov="${k}">
+            <span class="prov-icono">${ico('calendar-days')}</span>
+            <span class="prov-texto"><strong>${p.largo}</strong><small>${p.detalle}</small></span>
+            <span class="prov-marca" aria-hidden="true">${ico('check', 'sm')}</span>
+          </button>`).join('')}
+      </div>
+      ${Object.entries(PROVEEDORES_CAL).map(([k, p]) => `
+        <div class="prov-pasos" data-pasos="${k}" ${k === sel ? '' : 'hidden'}>
+          <ol>${(ING() ? p.pasosEn : p.pasos).map((s) => `<li>${s}</li>`).join('')}</ol>
+          <p class="muted">${ING() ? p.notaEn : p.nota}</p>
+          <form class="formulario cal-form" novalidate>
+            <div class="campo full">
+              <label for="calUrl-${k}">Enlace de tu calendario de ${p.nombre}</label>
+              <input id="calUrl-${k}" name="url" type="url" inputmode="url" value="${sel === k ? esc(est.url || '') : ''}" placeholder="${esc(p.placeholder)}" autocomplete="off" spellcheck="false" required>
+              <small>El enlace es secreto: cualquiera que lo tenga puede ver tu calendario, así que no lo compartas.</small>
+            </div>
+            <div class="form-acciones"><button class="btn primary" type="submit">${ico('calendar-days')}${sel === k ? 'Guardar enlace' : `Conectar ${p.nombre}`}</button></div>
+          </form>
+        </div>`).join('')}
+    </div>`;
+}
+
+function prepararConector(raiz) {
+  const opciones = $$('.proveedor', raiz);
+  const elegir = (b) => {
+    for (const x of opciones) x.setAttribute('aria-checked', String(x === b));
+    for (const p of $$('.prov-pasos', raiz)) p.hidden = p.dataset.pasos !== b.dataset.prov;
+  };
+  opciones.forEach((b, i) => {
+    // Muestra los pasos sin abrir el teclado del móvil: primero hay que leerlos
+    b.onclick = () => { elegir(b); $(`[data-pasos="${b.dataset.prov}"]`, raiz)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+    // Flechas para moverse entre las opciones, como en un grupo de botones de radio
+    b.onkeydown = (ev) => {
+      if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(ev.key)) return;
+      ev.preventDefault();
+      const otro = opciones[(i + (ev.key === 'ArrowRight' || ev.key === 'ArrowDown' ? 1 : opciones.length - 1)) % opciones.length];
+      otro.focus();
+      elegir(otro);
+    };
+  });
+  for (const form of $$('.cal-form', raiz)) {
+    form.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const proveedor = form.closest('[data-pasos]').dataset.pasos;
+      const url = form.elements.namedItem('url').value.trim();
+      if (!url) return toast('Pega el enlace de tu calendario', 'error');
+      const btn = $('button[type=submit]', form);
+      const antes = btn.innerHTML;
+      btn.disabled = true;
+      btn.classList.add('girando');
+      btn.innerHTML = `${ico('refresh-cw')}Conectando…`;
+      try {
+        const r = await api('/outlook', { method: 'PUT', body: { url, proveedor } });
+        delete S.cache.calendario;
+        toast(`${PROVEEDORES_CAL[proveedor].nombre} conectado: ${r.total} cita${r.total === 1 ? '' : 's'} importada${r.total === 1 ? '' : 's'}`);
+        render({ mantenerScroll: true });
+      } catch (err) {
+        toast(err.message, 'error');
+        btn.disabled = false;
+        btn.classList.remove('girando');
+        btn.innerHTML = antes;
+      }
+    };
+  }
+}
+
+// ----- Festivos (nacionales, autonómicos y locales según Configuración) -----
+function festivosAnio(anio) {
+  const k = `festivos:${anio}`;
+  if (!S.cache[k]) S.cache[k] = api(`/festivos?anios=${anio}`).catch(() => { delete S.cache[k]; return { festivos: [] }; });
+  return S.cache[k];
+}
+async function festivosPorDia(...anios) {
+  const por = {};
+  for (const r of await Promise.all([...new Set(anios)].map(festivosAnio))) {
+    // En inglés, el nombre oficial en inglés que da el servicio de festivos
+    for (const f of r.festivos) (por[f.fecha] ||= []).push(ING() && f.nombre_en ? { ...f, nombre: f.nombre_en } : f);
+  }
+  return por;
+}
+const AMBITO_FESTIVO = { nacional: 'Nacional', autonomico: 'Autonómico', local: 'Local' };
+
+// Botones para crear algo en un día concreto (cabecera de la agenda y ventana del día)
+function accionesDia(dia) {
+  const volver = encodeURIComponent(`#/agenda?m=${dia.slice(0, 7)}&d=${dia}`);
+  return `
+    ${moduloVisible('plazos') ? `<a class="btn" href="#/e/plazos/nuevo?fecha=${dia}&volver=${volver}">${ico('plus')}Plazo</a>` : ''}
+    ${moduloVisible('juicios') ? `<a class="btn intermedio" href="#/e/juicios/nuevo?fecha=${dia}T10:00&volver=${volver}">${ico('plus')}Juicio o vista</a>` : ''}
+    ${moduloVisible('citas') ? `<a class="btn boton-cita" href="#/e/citas/nuevo?fecha=${dia}T10:00&volver=${volver}">${ico('plus')}Cita</a>` : ''}`;
+}
+
+const htmlFestivosDia = (fs = []) => (fs.length ? `<div class="dia-festivos">${fs.map((f) => `
+  <span class="festivo-badge">${ico('party-popper', 'sm')}${esc(f.nombre)}<small>${AMBITO_FESTIVO[f.ambito] || ''}</small></span>`).join('')}</div>` : '');
+
+// Grupos de la ventana del día, en orden de importancia; cada uno con su color
+const GRUPOS_DIA = [
+  { tipo: 'juicio', titulo: 'Juicios y vistas', uno: 'juicio', varios: 'juicios' },
+  { tipo: 'plazo', titulo: 'Plazos', uno: 'plazo', varios: 'plazos' },
+  { tipo: 'cita', titulo: 'Citas', uno: 'cita', varios: 'citas' },
+  { tipo: 'externo', titulo: 'No clasificado', uno: 'sin clasificar', varios: 'sin clasificar' },
+];
+
+// Ventana emergente con todo lo de un día. Se abre con doble clic en el calendario o con «Ver día».
+async function abrirDia(inicial, { porDia, origen, alCerrar }) {
+  document.querySelector('dialog.dia-modal')?.remove();
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dia-modal';
+  dlg.setAttribute('aria-labelledby', 'diaTitulo');
+  document.body.append(dlg);
+  let dia = inicial;
+  let navegando = false;
+
+  const pintar = async () => {
+    const fest = await festivosPorDia(Number(dia.slice(0, 4)));
+    const evs = porDia[dia] || [];
+    const grupos = GRUPOS_DIA.map((g) => ({ ...g, evs: evs.filter((e) => e.tipo === g.tipo) })).filter((g) => g.evs.length);
+    const resumen = grupos.map((g) => `${g.evs.length} ${g.evs.length === 1 ? g.uno : g.varios}`).join(' · ');
+    const propios = grupos.filter((g) => g.tipo !== 'externo');
+    const sinClasificar = grupos.find((g) => g.tipo === 'externo');
+    const htmlGrupo = (g) => `
+          <section class="dia-grupo">
+            <h3><i class="dot ${g.tipo}"></i>${esc(g.titulo)}<span class="cuenta">${g.evs.length}</span></h3>
+            <div class="dia-items">${g.evs.map((ev) => item(ev, g.tipo)).join('')}</div>
+          </section>`;
+    const item = (ev, tipo) => (tipo === 'externo'
+      // Cita importada: doble clic (o Intro) para abrirla y añadirle notas
+      ? `
+              <div class="dia-item externo" role="button" tabindex="0" data-externo="${ev.id}" title="${esc(t('Doble clic para abrirla y añadir notas'))}">
+                ${badgeImportado(S.cache.calendarioProveedor || 'outlook', 'mini')}
+                <span class="dia-hora">${esc(ev.hora || 'Todo el día')}</span>
+                <span class="dia-texto"><strong>${esc(ev.titulo)}</strong>${ev.lugar ? `<small>${esc(ev.lugar)}</small>` : ''}${ev.nota ? `<small class="dia-nota">${ico('sticky-note', 'sm')}<span>${esc(ev.nota)}</span></small>` : ''}</span>
+              </div>`
+      : `
+              <a class="dia-item ${tipo} ${ev.hecho ? 'hecho' : ''}" href="${ev.href}">
+                ${ev.origen ? badgeImportado(ev.origen, 'mini') : ''}
+                <span class="dia-hora">${esc(ev.hora || (ev.tipo === 'plazo' ? (ev.hecho ? 'Hecho' : 'Vence') : 'Todo el día'))}</span>
+                <span class="dia-texto"><strong>${esc(ev.titulo)}</strong>${ev.sub ? `<small>${esc(ev.sub)}</small>` : ''}</span>
+              </a>`);
+    dlg.innerHTML = `
+      <div class="dia-cab">
+        <div class="dia-titulo">
+          <h2 id="diaTitulo">${esc(cap(fechaLarga(dia)))}${dia === hoy() ? '<span class="badge">Hoy</span>' : ''}</h2>
+          <p class="muted">${resumen || 'Nada programado'}</p>
+        </div>
+        <div class="dia-nav">
+          <button class="btn small icono" type="button" data-mover="-1" aria-label="Día anterior">${ico('chevron-left', 'sm')}</button>
+          <button class="btn small icono" type="button" data-mover="1" aria-label="Día siguiente">${ico('chevron-right', 'sm')}</button>
+          <button class="btn small icono" type="button" data-cerrar aria-label="Cerrar">${ico('x', 'sm')}</button>
+        </div>
+      </div>
+      ${htmlFestivosDia(fest[dia])}
+      <div class="dia-cuerpo ${propios.length && sinClasificar ? 'con-lateral' : ''}">
+        ${grupos.length ? `
+          ${propios.length ? `<div class="dia-principal">${propios.map(htmlGrupo).join('')}</div>` : ''}
+          ${sinClasificar ? `<div class="dia-lateral">${htmlGrupo(sinClasificar)}</div>` : ''}` : `<div class="vacio">Nada programado este día.</div>`}
+      </div>
+      <div class="dia-pie acciones">${accionesDia(dia)}</div>`;
+  };
+  const mover = async (n) => {
+    dia = sumarDias(dia, n);
+    await pintar();
+    $(`[data-mover="${n}"]`, dlg)?.focus();
+  };
+  const abrirExterno = (id) => {
+    const ev = (porDia[dia] || []).find((x) => x.tipo === 'externo' && String(x.id) === String(id));
+    if (ev) dialogoExterno(ev, origen, () => pintar());
+  };
+
+  dlg.addEventListener('click', (ev) => {
+    if (ev.target === dlg) return dlg.close(); // clic en el fondo difuminado
+    const b = ev.target.closest('[data-mover]');
+    if (b) return mover(Number(b.dataset.mover));
+    if (ev.target.closest('[data-cerrar]')) return dlg.close();
+    // En el móvil no hay doble clic: un toque abre la cita importada
+    const ext = ev.target.closest('[data-externo]');
+    if (ext && !conRaton.matches) return abrirExterno(ext.dataset.externo);
+    if (ev.target.closest('a[href^="#"]')) { navegando = true; dlg.close(); }
+  });
+  dlg.addEventListener('dblclick', (ev) => {
+    const ext = ev.target.closest('[data-externo]');
+    if (ext) abrirExterno(ext.dataset.externo);
+  });
+  dlg.addEventListener('keydown', (ev) => {
+    const ext = ev.target.closest?.('[data-externo]');
+    if (ext && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); return abrirExterno(ext.dataset.externo); }
+    if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') { ev.preventDefault(); mover(ev.key === 'ArrowRight' ? 1 : -1); }
+  });
+  // Si se cambia de pantalla con la ventana abierta (atrás del navegador…), se cierra
+  const alNavegar = () => { navegando = true; if (dlg.open) dlg.close(); };
+  addEventListener('hashchange', alNavegar);
+  dlg.addEventListener('close', () => {
+    removeEventListener('hashchange', alNavegar);
+    dlg.remove();
+    if (!navegando && !dlg.dataset.navegando) alCerrar?.(dia);
+  });
+  await pintar();
+  // Si mientras cargaba se abrió otra ventana del día, esta ya no está en la página
+  if (!dlg.isConnected) return;
+  dlg.showModal();
+  $('[data-cerrar]', dlg)?.focus();
+}
+
+// Cita importada de Outlook o Google: sus datos vienen de allí (solo lectura); aquí se le añaden notas propias
+// o se pasa a Venia como cita, plazo o juicio (y entonces se puede cambiar todo).
+function dialogoExterno(ev, origen, alGuardar) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dialogo externo-dialogo';
+  dlg.setAttribute('aria-labelledby', 'extTitulo');
+  const fechaTxt = cap(fechaLarga(ev.inicio.slice(0, 10)));
+  const volverA = `#/agenda?m=${ev.inicio.slice(0, 7)}&d=${ev.inicio.slice(0, 10)}`;
+  const pasar = (e) => `#/e/${e}/nuevo?${new URLSearchParams({ convertir: `externo:${ev.uid}|${ev.inicio}`, volver: volverA })}`;
+  const proveedor = S.cache.calendarioProveedor || 'outlook';
+  dlg.innerHTML = `
+    <form method="dialog" id="fExterno">
+      <div class="ext-cab">
+        ${badgeImportado(proveedor, 'esquina')}
+        <h2 id="extTitulo">${esc(ev.titulo)}</h2>
+        <p class="ext-cuando">${ico('clock', 'sm')}<span>${esc(fechaTxt)} · ${esc(ev.hora || t('Todo el día'))}</span></p>
+        ${ev.lugar ? `<p class="ext-cuando">${ico('map-pin', 'sm')}<span>${esc(ev.lugar)}</span></p>` : ''}
+      </div>
+      <div class="campo">
+        <label for="extNota">Notas</label>
+        <textarea id="extNota" rows="5" maxlength="10000" placeholder="Preparación, documentos que llevar, con quién hablar…">${esc(ev.nota || '')}</textarea>
+        <small>Las notas son tuyas y se guardan en Venia. La fecha, la hora y el título se cambian en ${esc(origen)}.</small>
+      </div>
+      <div class="tipo-agenda ext-tipo">
+        <span class="etiqueta-campo">Tipo de registro</span>
+        <div class="segmentado" role="group" aria-label="Tipo de registro">
+          ${TIPOS_AGENDA.filter(([t]) => moduloVisible(t)).map(([t, txt]) => `<a class="seg-opcion tipo-${t}" href="${pasar(t)}" aria-pressed="false">${esc(txt)}</a>`).join('')}
+        </div>
+        <small>Todavía no tiene tipo. Al elegirlo pasa a ser una cita, un plazo o un juicio de Venia (con cliente, asunto…). Seguirá indicando que viene de ${esc(origen)}, y allí no cambia nada.</small>
+      </div>
+      <div class="dialogo-acciones">
+        <button class="btn" type="button" data-cerrar-ext>Cerrar</button>
+        <button class="btn primary" type="submit" value="guardar">${ico('check', 'sm')}Guardar notas</button>
+      </div>
+    </form>`;
+  document.body.append(dlg);
+  const form = $('form', dlg);
+  $('[data-cerrar-ext]', dlg).onclick = () => dlg.close();
+  dlg.addEventListener('click', (e) => {
+    if (e.target === dlg) dlg.close();
+    // Al pasarla a Venia se cierra también la ventana del día
+    if (e.target.closest('a[href^="#"]')) {
+      dlg.close();
+      const dia = document.querySelector('dialog.dia-modal');
+      if (dia) { dia.dataset.navegando = '1'; dia.close(); }
+    }
+  });
+  dlg.addEventListener('close', () => dlg.remove());
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const b = $('button[type=submit]', form);
+    b.disabled = true;
+    try {
+      const r = await api('/outlook/nota', { method: 'PUT', body: { uid: ev.uid, inicio: ev.inicio, texto: $('#extNota', form).value } });
+      ev.nota = r.nota;
+      // También en los datos ya cargados, para que se vea sin volver a descargar el calendario
+      const cal = await S.cache.calendario;
+      const orig = cal?.eventos?.find((x) => x.uid === ev.uid && x.inicio === ev.inicio);
+      if (orig) orig.nota = r.nota;
+      toast(r.nota ? 'Nota guardada' : 'Nota borrada');
+      dlg.close();
+      alGuardar?.();
+    } catch (err) {
+      toast(err.message, 'error');
+      b.disabled = false;
+    }
+  };
+  dlg.showModal();
+  setTimeout(() => $('#extNota', dlg).focus(), 50);
+}
+
+async function vistaAgenda(el, q) {
+  const D = await datos();
+  const ol = D.calendario;
+  const origen = nombreCal(ol);
+  const h = hoy();
+  const mes = /^\d{4}-\d{2}$/.test(q.m || '') ? q.m : h.slice(0, 7);
+  let sel = /^\d{4}-\d{2}-\d{2}$/.test(q.d || '') ? q.d : mes === h.slice(0, 7) ? h : `${mes}-01`;
+  const [y, m] = mes.split('-').map(Number);
+  const fest = await festivosPorDia(y);
+  const porDia = {};
+  for (const ev of eventosAgenda(D)) (porDia[ev.fecha.slice(0, 10)] ||= []).push(ev);
+
+  const primero = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+  const diasMes = new Date(y, m, 0).getDate();
+  const prev = sumarMeses(mes, -1);
+  const next = sumarMeses(mes, 1);
+  let celdas = (ING() ? DIAS_EN : DIAS_ES).map((d) => `<div class="cal-dow">${d}</div>`).join('');
+  celdas += '<div class="cal-dia fuera"></div>'.repeat(primero);
+  for (let d = 1; d <= diasMes; d++) {
+    const iso = `${mes}-${pad(d)}`;
+    const evs = porDia[iso] || [];
+    const fs = fest[iso] || [];
+    celdas += `
+      <a class="cal-dia ${iso === h ? 'hoy' : ''} ${iso === sel ? 'sel' : ''} ${fs.length ? 'es-festivo' : ''}" href="#/agenda?m=${mes}&d=${iso}" data-dia="${iso}"${fs.length ? ` title="${esc(fs.map((f) => f.nombre).join(' · '))}"` : ''}>
+        <span class="cal-top"><span class="cal-num">${d}</span>${fs.length ? `<span class="cal-festivo">${ico('party-popper', 'sm')}<span>${esc(fs[0].nombre)}</span>${fs.length > 1 ? ` +${fs.length - 1}` : ''}</span>` : ''}</span>
+        ${evs.slice(0, 3).map((ev) => `<span class="chip ${ev.tipo} ${ev.hecho ? 'hecho' : ''}">${esc(ev.hora ? `${ev.hora} ` : '')}${esc(ev.titulo)}</span>`).join('')}
+        ${evs.length > 3 ? `<span class="mas">+${evs.length - 3} más</span>` : ''}
+        ${evs.length ? `<span class="puntos">${evs.slice(0, 4).map((ev) => `<span class="punto ${ev.tipo}"></span>`).join('')}</span>` : ''}
+      </a>`;
+  }
+  el.innerHTML = `
+    <div class="page-head">
+      <h1>${ico('calendar-days')}Agenda</h1>
+      <div class="acciones" id="accionesAgenda">${accionesDia(sel)}</div>
+    </div>
+    <div class="cal-head">
+      <a class="btn small icono" href="#/agenda?m=${prev}" aria-label="Mes anterior">${ico('chevron-left', 'sm')}</a>
+      <h2>${(ING() ? MESES_EN : MESES_ES)[m - 1]} ${y}</h2>
+      <a class="btn small icono" href="#/agenda?m=${next}" aria-label="Mes siguiente">${ico('chevron-right', 'sm')}</a>
+      <a class="btn small" href="#/agenda">Hoy</a>
+      <div class="cal-sync">
+        ${ol.conectado ? `
+          <span class="${ol.error ? 'cal-sync-error' : 'muted'}" title="${esc(ol.error || '')}">${ol.error ? `<span class="solo-ancho">${esc(origen)}: </span>no se pudo actualizar` : `<span class="solo-ancho">${esc(origen)} actualizado </span>${hace(ol.ultima)}`}</span>
+          <button class="btn small" id="olSyncAgenda" type="button">${ico('refresh-cw', 'sm')}<span>Sincronizar ${esc(origen)}</span></button>`
+        : `<button class="btn small btn-calendario" id="calConectar" type="button" aria-expanded="false" aria-controls="panelConectar">${ico('calendar-days', 'sm')}Conectar tu calendario</button>`}
+      </div>
+    </div>
+    <div class="leyenda">${moduloVisible('citas') ? '<span><i class="dot cita"></i>Citas</span>' : ''}${moduloVisible('juicios') ? '<span><i class="dot juicio"></i>Juicios y vistas</span>' : ''}${moduloVisible('plazos') ? '<span><i class="dot plazo"></i>Plazos</span>' : ''}${ol.conectado ? `<span title="${esc(t('Citas importadas de'))} ${esc(origen)}"><i class="dot externo"></i>Sin clasificar</span>` : ''}<a class="leyenda-ajuste" href="#/perfil?seccion=festivos">Configurar festivos</a><span class="leyenda-pista">Doble clic en un día para verlo entero</span></div>
+    ${ol.conectado ? '' : `
+      <section class="seccion panel-conectar" id="panelConectar" hidden>
+        <div class="seccion-head">
+          <h2>${ico('calendar-days')}Conectar tu calendario</h2>
+          <button class="btn small icono" id="calCerrar" type="button" aria-label="Cerrar">${ico('x', 'sm')}</button>
+        </div>
+        <p class="muted">Elige dónde tienes tus citas. Se verán aquí y en el panel, en verde azulado y solo para consultar: se siguen creando y cambiando en tu calendario. Se actualizan solas cada 15 minutos y cuando pulses «Sincronizar».</p>
+        ${conectorCalendario(ol)}
+      </section>`}
+    <div class="calendario">${celdas}</div>
+`;
+
+  // Clic: selecciona el día sin recargar (se sombrea la celda). Doble clic, o un toque en el móvil: ventana del día.
+  const ctxDia = {
+    porDia,
+    origen,
+    alCerrar: (dia) => (dia.slice(0, 7) === mes ? seleccionar(dia) : go(`#/agenda?m=${dia.slice(0, 7)}&d=${dia}`)),
+  };
+  const verDia = (dia) => abrirDia(dia, ctxDia);
+  const seleccionar = (dia) => {
+    sel = dia;
+    for (const c of $$('.cal-dia[data-dia]', el)) c.classList.toggle('sel', c.dataset.dia === dia);
+    $('#accionesAgenda', el).innerHTML = accionesDia(dia);
+    history.replaceState(null, '', `#/agenda?m=${mes}&d=${dia}`);
+  };
+  let ultimo = { dia: '', t: 0 };
+  $('.calendario', el).addEventListener('click', (ev) => {
+    const c = ev.target.closest('.cal-dia[data-dia]');
+    if (!c || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+    ev.preventDefault();
+    const dia = c.dataset.dia;
+    // El doble clic se detecta aquí para que también funcione el doble toque en el móvil
+    const doble = ultimo.dia === dia && ev.timeStamp - ultimo.t < 450;
+    ultimo = doble ? { dia: '', t: 0 } : { dia, t: ev.timeStamp };
+    // Teclado (Intro sobre el día ya elegido) y móvil (un toque, las celdas son pequeñas): se abre directamente
+    const abrir = doble || movil.matches || (ev.detail === 0 && dia === sel);
+    if (dia !== sel) seleccionar(dia);
+    if (abrir) verDia(dia);
+  });
+
+  // Sin calendario: el botón despliega el selector de Outlook o Google
+  const bConectar = $('#calConectar', el);
+  const panel = $('#panelConectar', el);
+  if (bConectar && panel) {
+    const mostrar = (abrir) => {
+      panel.hidden = !abrir;
+      bConectar.setAttribute('aria-expanded', String(abrir));
+      if (abrir) $('.proveedor', panel)?.focus();
+      else bConectar.focus();
+    };
+    bConectar.onclick = () => mostrar(panel.hidden);
+    $('#calCerrar', el).onclick = () => mostrar(false);
+    prepararConector(panel);
+    if (q.conectar) setTimeout(() => mostrar(true), 0);
+  }
+
+  // Sincronizar en cualquier momento (además de la actualización automática cada 15 minutos)
+  const bSync = $('#olSyncAgenda', el);
+  if (bSync) {
+    bSync.onclick = async () => {
+      bSync.disabled = true;
+      bSync.classList.add('girando');
+      $('span', bSync).textContent = 'Sincronizando…';
+      try {
+        const r = await api('/outlook/sincronizar', { method: 'POST' });
+        delete S.cache.calendario;
+        toast(`${origen} sincronizado: ${r.total} cita${r.total === 1 ? '' : 's'}`);
+        render({ mantenerScroll: true });
+      } catch (err) {
+        toast(err.message, 'error');
+        bSync.disabled = false;
+        bSync.classList.remove('girando');
+        $('span', bSync).textContent = `Sincronizar ${origen}`;
+      }
+    };
+  }
+}
+
+// ===================== Listados =====================
+function textoBusqueda(e, r, D) {
+  return def(e).fields.map((f) => (f.type === 'ref' ? refTxt(D, f.ref, r[f.name]) : f.type === 'lines' ? (r[f.name] || []).map((l) => l.concepto).join(' ') : r[f.name] ?? '')).join(' ');
+}
+
+function celda(e, f, r, D) {
+  if (e === 'facturas' && f.name === 'numero') return r.numero ? esc(r.numero) : '<em>Borrador</em>';
+  if (e === 'plazos' && f.name === 'completado') return r.completado ? '<span class="badge ok">Hecho</span>' : `<button type="button" class="btn btn-completar" data-completar-fila="${r.id}" title="Marcar como hecho">${ico('check')}<span>Hecho</span></button>`;
+  if (e === 'clientes' && f.name === 'activo') return r.activo ? '<span class="badge ok">Activo</span>' : '<span class="badge">Inactivo</span>';
+  if (e === 'clientes' && f.name === 'nif' && !r.nif) return `<span class="badge warn">Falta ${r.tipo === 'Empresa' ? 'CIF' : 'DNI'}</span>`;
+  if (e === 'gastos' && f.name === 'factura_id') return r.factura_id ? `<span class="badge ok">${esc(refTxt(D, 'facturas', r.factura_id))}</span>` : r.repercutible ? '<span class="badge warn">Por facturar</span>' : '';
+  return fmtValor(f, r[f.name], D, true);
+}
+
+// ----- Filtros por columna en los listados -----
+// Cada columna se filtra según su tipo: lista de casillas (opciones, referencias, sí/no), texto que contiene,
+// rango de fechas o de importes. También se puede ordenar. El estado se guarda por listado mientras dure la sesión.
+const tipoFiltro = (f) => (['select', 'ref', 'checkbox'].includes(f.type) ? 'lista'
+  : f.type === 'date' || f.type === 'datetime' ? 'fechas'
+  : f.type === 'money' || f.type === 'number' ? 'rango' : 'texto');
+const VACIO = '__vacio__';
+// Clave y texto de una fila para un filtro de lista
+const claveLista = (f, r) => (f.type === 'checkbox' ? (r[f.name] ? '1' : '0') : r[f.name] == null || r[f.name] === '' ? VACIO : String(r[f.name]));
+function textoClave(f, k, D) {
+  if (k === VACIO) return '(Vacío)';
+  if (f.type === 'checkbox' && f.name === 'activo') return k === '1' ? 'Activo' : 'Inactivo';
+  if (f.type === 'checkbox') return k === '1' ? 'Sí' : 'No';
+  if (f.type === 'ref') return refTxt(D, f.ref, Number(k)) || '—';
+  return k;
+}
+// Opciones de una columna de lista: las del esquema (todas, aunque no haya filas) y las que aparecen en los datos
+function opcionesColumna(f, rows, D) {
+  const cuenta = new Map();
+  for (const r of rows) { const k = claveLista(f, r); cuenta.set(k, (cuenta.get(k) || 0) + 1); }
+  let claves;
+  if (f.type === 'select') claves = [...f.options, ...[...cuenta.keys()].filter((k) => k !== VACIO && !f.options.includes(k))];
+  else if (f.type === 'checkbox') claves = ['1', '0'];
+  else claves = [...cuenta.keys()].filter((k) => k !== VACIO).sort((a, b) => textoClave(f, a, D).localeCompare(textoClave(f, b, D), 'es'));
+  if (cuenta.has(VACIO)) claves.push(VACIO);
+  return claves.map((k) => ({ clave: k, texto: textoClave(f, k, D), n: cuenta.get(k) || 0 }));
+}
+function filtroActivo(f, c) {
+  if (!c) return false;
+  const tipo = tipoFiltro(f);
+  if (tipo === 'lista') return !!c.sel;
+  if (tipo === 'texto') return !!c.txt;
+  return !!(c.desde || c.hasta);
+}
+function pasaFiltro(f, c, r, D) {
+  if (!filtroActivo(f, c)) return true;
+  const tipo = tipoFiltro(f);
+  const v = r[f.name];
+  if (tipo === 'lista') return c.sel.has(claveLista(f, r));
+  if (tipo === 'texto') return norm(f.type === 'ref' ? refTxt(D, f.ref, v) : v).includes(norm(c.txt));
+  if (tipo === 'fechas') {
+    const dia = (v || '').slice(0, 10);
+    return !!dia && (!c.desde || dia >= c.desde) && (!c.hasta || dia <= c.hasta);
+  }
+  const n = Number(v);
+  return v != null && v !== '' && (c.desde === '' || c.desde == null || n >= Number(c.desde)) && (c.hasta === '' || c.hasta == null || n <= Number(c.hasta));
+}
+function valorOrden(f, r, D) {
+  const v = r[f.name];
+  if (f.type === 'ref') return norm(refTxt(D, f.ref, v));
+  if (f.type === 'money' || f.type === 'number') return v == null || v === '' ? -Infinity : Number(v);
+  if (f.type === 'checkbox') return v ? 1 : 0;
+  return norm(v);
+}
+const ETIQUETAS_ORDEN = {
+  fechas: ['Más antiguo primero', 'Más reciente primero'],
+  rango: ['Menor primero', 'Mayor primero'],
+  lista: ['A → Z', 'Z → A'],
+  texto: ['A → Z', 'Z → A'],
+};
+
+function htmlFiltroColumna(f, c, orden, opciones, conOrden = false) {
+  const tipo = tipoFiltro(f);
+  const [asc, desc] = ETIQUETAS_ORDEN[tipo];
+  const botonOrden = (dir, txt) => `<button type="button" class="fc-orden-btn" data-orden="${dir}" aria-pressed="${orden?.campo === f.name && orden.dir === dir}">${ico(dir === 'asc' ? 'arrow-up' : 'arrow-down', 'sm')}${txt}</button>`;
+  let cuerpo = '';
+  if (tipo === 'lista') {
+    const sel = c?.sel;
+    cuerpo = `
+      ${opciones.length > 8 ? `<div class="buscador fc-buscar">${ico('search', 'sm')}<input type="search" data-fc-buscar placeholder="Buscar…" aria-label="Buscar en la lista"></div>` : ''}
+      <div class="fc-botones"><button type="button" class="btn small" data-todas>Todas</button><button type="button" class="btn small" data-ninguna>Ninguna</button></div>
+      <div class="fc-lista" role="group" aria-label="${esc(f.label)}">
+        ${opciones.map((o) => `<label class="fc-opcion" data-texto="${esc(norm(o.texto))}"><input type="checkbox" value="${esc(o.clave)}" ${!sel || sel.has(o.clave) ? 'checked' : ''}><span>${esc(o.texto)}</span><small>${o.n}</small></label>`).join('')}
+      </div>`;
+  } else if (tipo === 'texto') {
+    cuerpo = `<input type="search" data-fc-txt placeholder="Contiene…" aria-label="${esc(f.label)} contiene" value="${esc(c?.txt || '')}">`;
+  } else {
+    const tipoInput = tipo === 'fechas' ? 'date' : 'number" inputmode="decimal" step="0.01';
+    cuerpo = `
+      <div class="fc-rango">
+        <label>${tipo === 'fechas' ? 'Desde' : 'Mín.'}<input type="${tipoInput}" data-fc-desde value="${esc(c?.desde ?? '')}"></label>
+        <label>${tipo === 'fechas' ? 'Hasta' : 'Máx.'}<input type="${tipoInput}" data-fc-hasta value="${esc(c?.hasta ?? '')}"></label>
+      </div>`;
+  }
+  return `
+    <div class="fc-cab"><strong>${esc(f.label)}</strong></div>
+    ${conOrden ? `<div class="fc-orden">${botonOrden("asc", asc)}${botonOrden("desc", desc)}</div>` : ""}
+    <div class="fc-cuerpo">${cuerpo}</div>
+    <div class="fc-pie"><button type="button" class="btn small" data-limpiar ${filtroActivo(f, c) ? '' : 'disabled'}>${ico('filter-x', 'sm')}Quitar filtro</button></div>`;
+}
+
+// Columnas de un listado que se pueden elegir (todas las de la ficha menos las líneas de factura y las internas)
+const columnasPosibles = (e) => [...def(e).fields.filter((f) => f.type !== 'lines' && !f.soloEnlace), ...metaCampos()];
+const columnasDe = (e) => {
+  const elegidas = (S.user?.preferencias?.columnas?.[e] || []).filter((n) => campo(e, n));
+  return elegidas.length ? elegidas : def(e).list;
+};
+
+async function vistaLista(el, e, q = {}) {
+  const d = def(e);
+  const D = await datos();
+  const rows = D[e];
+  const cols = columnasDe(e).map((n) => campo(e, n));
+  const personalizadas = !!S.user?.preferencias?.columnas?.[e];
+  const estado = (S.busqueda[e] ||= { txt: '', col: {}, orden: null });
+  estado.col ||= {};
+  // Clientes: de entrada solo los activos (los inactivos se ven filtrando la columna «Activo»)
+  if (e === 'clientes' && !estado.iniciado) estado.col.activo = { sel: new Set(['1']) };
+  estado.iniciado = true;
+  const claveAnchos = `venia-anchos-${e}`;
+  if (estado.anchos === undefined) {
+    try { estado.anchos = JSON.parse(localStorage.getItem(claveAnchos) || 'null'); } catch { estado.anchos = null; }
+  }
+  const guardarAnchos = () => {
+    try { if (estado.anchos) localStorage.setItem(claveAnchos, JSON.stringify(estado.anchos)); else localStorage.removeItem(claveAnchos); } catch { /* sin almacenamiento */ }
+  };
+  // Enlaces del panel: ?filtro=Emitida o ?buscar=2026 dejan la lista ya filtrada
+  if ('filtro' in q && d.filter) {
+    const fF = campo(e, d.filter);
+    estado.col[d.filter] = fF?.options.includes(q.filtro) ? { sel: new Set([q.filtro]) } : {};
+  }
+  if ('buscar' in q) estado.txt = String(q.buscar).slice(0, 100);
+
+  el.innerHTML = `
+    <div class="page-head">
+      <div class="titulo-lista"><h1>${ico(d.icon)}${esc(d.label)} <span class="cuenta">${rows.length}</span></h1>
+        ${e === 'clientes' ? `<label class="solo-activos"><input type="checkbox" id="soloActivos"> Mostrar solo activos</label>` : ''}</div>
+      <a class="btn primary ocultar-movil" href="#/e/${e}/nuevo">${ico('plus')}${e === 'documentos' ? 'Añadir documento' : esc(nuevoTxt(d))}</a>
+    </div>
+    <div class="toolbar">
+      <div class="buscador">${ico('search', 'sm')}<input type="search" id="buscar" placeholder="Buscar en ${esc(d.label.toLowerCase())}…" value="${esc(estado.txt)}" aria-label="Buscar" enterkeyhint="search"></div>
+      <button type="button" class="btn" id="quitarFiltros" hidden>${ico('filter-x', 'sm')}<span>Quitar filtros</span></button>
+      <div class="menu-columnas">
+        <button type="button" class="btn icono" id="bColumnas" aria-haspopup="true" aria-expanded="false" aria-controls="popColumnas" aria-label="Opciones de la tabla" title="Seleccionar columnas">${ico('ellipsis-vertical')}</button>
+        <div class="pop-columnas" id="popColumnas" role="dialog" aria-label="Seleccionar columnas" hidden>
+          <div class="pc-cab">${ico('columns-3', 'sm')}<strong>Seleccionar columnas</strong></div>
+          <div class="pc-lista">${[...cols, ...columnasPosibles(e).filter((f) => !cols.includes(f))].map((f) => `
+            <label class="pc-opcion"><input type="checkbox" value="${f.name}" ${cols.includes(f) ? 'checked' : ''}><span>${esc(f.label)}</span></label>`).join('')}</div>
+          <div class="pc-pie">
+            <button type="button" class="btn small" data-columnas-serie ${personalizadas ? '' : 'disabled'}>${ico('rotate-ccw', 'sm')}Columnas de serie</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="barra-sel" id="barraSel" hidden role="region" aria-label="Acciones con los seleccionados">
+      <strong id="selCuenta"></strong>
+      <div class="acciones">
+        ${e === 'plazos' ? `<button type="button" class="btn btn-completar" data-accion-sel="hecho">${ico('check')}Marcar como hecho</button>
+        <button type="button" class="btn small" data-accion-sel="pendiente">${ico('refresh-cw', 'sm')}Marcar como pendiente</button>` : ''}
+        ${e === 'clientes' ? `<button type="button" class="btn small" data-accion-sel="inactivo">${ico('x', 'sm')}Marcar como inactivo</button>
+        <button type="button" class="btn small" data-accion-sel="activo">${ico('check', 'sm')}Marcar como activo</button>` : ''}
+        <button type="button" class="btn small" data-accion-sel="editar">${ico('pencil', 'sm')}Editar</button>
+        <button type="button" class="btn small danger" data-accion-sel="borrar">${ico('trash-2', 'sm')}Borrar</button>
+        <button type="button" class="btn small icono" data-accion-sel="limpiar" aria-label="Quitar selección" title="Quitar selección">${ico('x', 'sm')}</button>
+      </div>
+    </div>
+    <div class="filtros-movil" id="filtrosMovil" aria-label="Filtrar por columna"></div>
+    <div id="tabla"></div>
+    <div class="filtro-col" id="filtroCol" role="dialog" aria-modal="false" hidden></div>
+    <a class="fab" href="#/e/${e}/nuevo" aria-label="${e === 'documentos' ? 'Añadir documento' : esc(nuevoTxt(d))}">${ico('plus')}</a>`;
+
+  const pop = $('#filtroCol', el);
+  let abierta = null; // columna cuyo filtro está abierto
+  const sel = new Set(); // registros marcados con su casilla
+  let visibles = [];
+  const botonColumna = (f, cls) => {
+    const activo = filtroActivo(f, estado.col[f.name]);
+    const ord = estado.orden?.campo === f.name ? estado.orden.dir : '';
+    const boton = `<button type="button" class="${cls} ${activo ? 'activo' : ''}" data-col="${f.name}" aria-haspopup="dialog" aria-expanded="${abierta === f.name}">
+      <span>${esc(f.label)}</span>${cls === 'chip-filtro' && ord ? ico(ord === 'asc' ? 'arrow-up' : 'arrow-down', 'sm th-orden') : ''}${activo ? ico('filter', 'sm th-icono') : cls === 'chip-filtro' ? ico('chevron-down', 'sm th-icono') : ''}</button>`;
+    if (cls === 'chip-filtro') return boton;
+    // Cabecera de escritorio: el nombre abre el filtro y las dos flechas ordenan (pulsar la activa quita el orden)
+    const [asc, desc] = ETIQUETAS_ORDEN[tipoFiltro(f)];
+    const flecha = (dir, txt) => `<button type="button" class="th-flecha" data-ordenar="${dir}" data-campo="${f.name}" aria-pressed="${ord === dir}" aria-label="${esc(f.label)}: ${esc(txt)}" title="${esc(txt)}">${ico(dir === 'asc' ? 'chevron-up' : 'chevron-down', 'sm')}</button>`;
+    return `<div class="th-celda">${boton}<span class="th-flechas">${flecha('asc', asc)}${flecha('desc', desc)}</span></div>
+      <span class="th-resize" data-resize="${f.name}" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Ancho de ${esc(f.label)}" title="Arrastra para cambiar el ancho · doble clic para restablecer"></span>`;
+  };
+
+  const pintar = () => {
+    estado.txt = $('#buscar', el).value;
+    const t = norm(estado.txt);
+    const conFiltro = [...d.fields, ...metaCampos()].filter((f) => estado.col[f.name]);
+    let filas = rows.filter((r) => conFiltro.every((f) => pasaFiltro(f, estado.col[f.name], r, D)) && (!t || norm(textoBusqueda(e, r, D)).includes(t)));
+    if (estado.orden) {
+      const f = cols.find((x) => x.name === estado.orden.campo);
+      if (f) {
+        const s = estado.orden.dir === 'asc' ? 1 : -1;
+        filas = [...filas].sort((a, b) => { const x = valorOrden(f, a, D); const y = valorOrden(f, b, D); return (x < y ? -1 : x > y ? 1 : 0) * s; });
+      }
+    }
+    // La selección solo conserva los registros que se siguen viendo
+    for (const id of [...sel]) if (!filas.some((r) => r.id === id)) sel.delete(id);
+    visibles = filas;
+    const nActivos = [...d.fields, ...metaCampos()].filter((f) => filtroActivo(f, estado.col[f.name])).length;
+    const bQuitar = $('#quitarFiltros', el);
+    bQuitar.hidden = !nActivos && !estado.orden;
+    $('span', bQuitar).textContent = nActivos ? `Quitar filtros (${nActivos})` : 'Quitar orden';
+    $('#filtrosMovil', el).innerHTML = rows.length ? cols.map((f) => botonColumna(f, 'chip-filtro')).join('') : '';
+    // Anchos de columna ajustados a mano (se recuerdan en este navegador)
+    const anchos = estado.anchos;
+    const total = anchos ? cols.reduce((s, f) => s + (anchos[f.name] || 120), 0) : 0;
+    $('#tabla', el).innerHTML = !rows.length
+      ? `<div class="seccion vacio">Todavía no hay ${esc(d.label.toLowerCase())}. <a href="#/e/${e}/nuevo">${e === 'documentos' ? 'Sube el primero' : 'Crea el primero'}</a>.</div>`
+      : `<div class="tabla-wrap"><table class="tabla ${anchos ? 'ajustada' : ''}" ${anchos ? `style="width:max(100%, ${total}px)"` : ''}>
+          <thead><tr><th class="sel-col"><input type="checkbox" id="selTodos" aria-label="Seleccionar todos los que se ven" ${filas.length && filas.every((r) => sel.has(r.id)) ? 'checked' : ''}></th>${cols.map((f) => `<th class="${f.type === 'money' ? 'num' : ''}" data-th="${f.name}" ${anchos && f !== cols[cols.length - 1] ? `style="width:${anchos[f.name] || 120}px"` : ''} aria-sort="${estado.orden?.campo === f.name ? (estado.orden.dir === 'asc' ? 'ascending' : 'descending') : 'none'}">${botonColumna(f, 'th-btn')}</th>`).join('')}</tr></thead>
+          <tbody>${filas.length ? filas.map((r) => `<tr data-href="#/e/${e}/${r.id}${SIN_FICHA.has(e) ? '/editar' : ''}" class="${sel.has(r.id) ? 'seleccionada' : ''} ${e === 'plazos' && r.completado ? 'hecho' : ''}"><td class="sel-col" data-label=""><input type="checkbox" data-sel="${r.id}" aria-label="Seleccionar ${esc(nombre(e, r, false))}" ${sel.has(r.id) ? 'checked' : ''}></td>${cols.map((f) => `<td class="${f.type === 'money' ? 'num' : ''}" data-label="${esc(f.label)}">${celda(e, f, r, D)}</td>`).join('')}</tr>`).join('')
+            : `<tr class="sin-filas"><td colspan="${cols.length + 1}" data-label="">Ningún resultado. Prueba con otra búsqueda o quita el filtro.</td></tr>`}</tbody>
+        </table></div>`;
+    if (rows.length) pintarBarra();
+    // «Mostrar solo activos» refleja el filtro de la columna Activo (y al revés)
+    const soloAct = $('#soloActivos', el);
+    if (soloAct) { const s = estado.col.activo?.sel; soloAct.checked = !!s && s.size === 1 && s.has('1'); }
+  };
+
+  const cerrarFiltro = ({ foco = false } = {}) => {
+    if (!abierta) return;
+    const col = abierta;
+    abierta = null;
+    pop.hidden = true;
+    pintar();
+    if (foco) $(`[data-col="${col}"]`, el)?.focus();
+  };
+  let conOrden = false;
+  const abrirFiltro = (boton) => {
+    const f = cols.find((x) => x.name === boton.dataset.col);
+    abierta = f.name;
+    const opciones = tipoFiltro(f) === 'lista' ? opcionesColumna(f, rows, D) : [];
+    conOrden = !!boton.closest('#filtrosMovil'); // en el móvil no hay flechas en la cabecera: el orden va en el filtro
+    pop.innerHTML = htmlFiltroColumna(f, estado.col[f.name], estado.orden, opciones, conOrden);
+    pop.hidden = false;
+    for (const b of $$('[data-col]', el)) b.setAttribute('aria-expanded', String(b.dataset.col === f.name));
+    // Bajo el botón, sin salirse de la pantalla
+    const r = boton.getBoundingClientRect();
+    const ancho = pop.offsetWidth;
+    pop.style.top = `${Math.min(r.bottom + 6, innerHeight - pop.offsetHeight - 8)}px`;
+    pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - ancho - 8))}px`;
+    ($('[data-fc-buscar], [data-fc-txt], [data-fc-desde], .fc-opcion input', pop))?.focus();
+
+    const c = () => (estado.col[f.name] ||= {});
+    const aplicar = () => {
+      pintar();
+      $('[data-limpiar]', pop).disabled = !filtroActivo(f, estado.col[f.name]);
+      for (const b of $$('[data-orden]', pop)) b.setAttribute('aria-pressed', String(estado.orden?.campo === f.name && estado.orden.dir === b.dataset.orden));
+    };
+    const leerCasillas = () => {
+      const casillas = $$('.fc-opcion input', pop);
+      const marcadas = casillas.filter((x) => x.checked).map((x) => x.value);
+      c().sel = marcadas.length === casillas.length ? null : new Set(marcadas);
+      aplicar();
+    };
+    pop.onchange = (ev) => { if (ev.target.matches('.fc-opcion input')) leerCasillas(); };
+    pop.oninput = (ev) => {
+      if (ev.target.matches('[data-fc-buscar]')) {
+        const t = norm(ev.target.value);
+        for (const o of $$('.fc-opcion', pop)) o.hidden = !!t && !o.dataset.texto.includes(t);
+      } else if (ev.target.matches('[data-fc-txt]')) { c().txt = ev.target.value; aplicar(); }
+      else if (ev.target.matches('[data-fc-desde]')) { c().desde = ev.target.value; aplicar(); }
+      else if (ev.target.matches('[data-fc-hasta]')) { c().hasta = ev.target.value; aplicar(); }
+    };
+    pop.onclick = (ev) => {
+      const b = ev.target.closest('button');
+      if (!b) return;
+      if (b.dataset.orden) {
+        estado.orden = estado.orden?.campo === f.name && estado.orden.dir === b.dataset.orden ? null : { campo: f.name, dir: b.dataset.orden };
+        aplicar();
+      } else if ('todas' in b.dataset || 'ninguna' in b.dataset) {
+        // Con la búsqueda de la lista puesta, solo afecta a las opciones que se ven
+        for (const x of $$('.fc-opcion', pop)) if (!x.hidden) $('input', x).checked = 'todas' in b.dataset;
+        leerCasillas();
+      } else if ('limpiar' in b.dataset) {
+        delete estado.col[f.name];
+        pop.innerHTML = htmlFiltroColumna(f, null, estado.orden, opciones, conOrden);
+        aplicar();
+      }
+    };
+  };
+
+  el.addEventListener('click', (ev) => {
+    const flecha = ev.target.closest('[data-ordenar]');
+    if (flecha) {
+      ev.stopPropagation();
+      const { campo: c, ordenar: dir } = flecha.dataset;
+      estado.orden = estado.orden?.campo === c && estado.orden.dir === dir ? null : { campo: c, dir };
+      if (abierta) cerrarFiltro(); else pintar();
+      $(`[data-ordenar="${dir}"][data-campo="${c}"]`, el)?.focus();
+      return;
+    }
+    const b = ev.target.closest('[data-col]');
+    if (b) {
+      ev.stopPropagation();
+      if (abierta === b.dataset.col) cerrarFiltro();
+      else { if (abierta) cerrarFiltro(); abrirFiltro($(`#${b.closest('#filtrosMovil') ? 'filtrosMovil' : 'tabla'} [data-col="${b.dataset.col}"]`, el) || b); }
+      return;
+    }
+    if (abierta && !ev.target.closest('#filtroCol')) cerrarFiltro();
+  });
+  pop.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); cerrarFiltro({ foco: true }); } });
+
+  // Cambiar el ancho de las columnas arrastrando el separador de la derecha de cada cabecera
+  const MIN_ANCHO = 70;
+  const fijarAnchos = () => {
+    // La primera vez se toman los anchos actuales de todas las columnas
+    if (estado.anchos) return;
+    estado.anchos = {};
+    for (const th of $$('.tabla th[data-th]', el)) estado.anchos[th.dataset.th] = Math.round(th.getBoundingClientRect().width);
+  };
+  const aplicarAncho = (col, ancho) => {
+    estado.anchos[col] = Math.max(MIN_ANCHO, Math.round(ancho));
+    const tabla = $('.tabla', el);
+    tabla.classList.add('ajustada');
+    // La última columna no lleva ancho fijo: se queda con el sitio que sobre y la tabla siempre llena el ancho
+    const ths = $$('th[data-th]', tabla);
+    ths.forEach((th, i) => { th.style.width = i === ths.length - 1 ? '' : `${estado.anchos[th.dataset.th]}px`; });
+    tabla.style.width = `max(100%, ${Object.values(estado.anchos).reduce((s, x) => s + x, 0)}px)`;
+  };
+  el.addEventListener('pointerdown', (ev) => {
+    const h = ev.target.closest('[data-resize]');
+    if (!h || ev.button !== 0) return;
+    ev.preventDefault();
+    fijarAnchos();
+    const col = h.dataset.resize;
+    const x0 = ev.clientX;
+    const w0 = estado.anchos[col];
+    h.setPointerCapture(ev.pointerId);
+    document.body.classList.add('redimensionando');
+    const mover = (m) => aplicarAncho(col, w0 + m.clientX - x0);
+    const soltar = () => {
+      h.removeEventListener('pointermove', mover);
+      document.body.classList.remove('redimensionando');
+      guardarAnchos();
+    };
+    h.addEventListener('pointermove', mover);
+    h.addEventListener('pointerup', soltar, { once: true });
+    h.addEventListener('pointercancel', soltar, { once: true });
+  });
+  el.addEventListener('dblclick', (ev) => {
+    if (!ev.target.closest('[data-resize]')) return;
+    estado.anchos = null; // vuelve al ancho automático
+    guardarAnchos();
+    pintar();
+  });
+  el.addEventListener('keydown', (ev) => {
+    const h = ev.target.closest('[data-resize]');
+    if (!h || (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight')) return;
+    ev.preventDefault();
+    fijarAnchos();
+    aplicarAncho(h.dataset.resize, estado.anchos[h.dataset.resize] + (ev.key === 'ArrowRight' ? 16 : -16));
+    guardarAnchos();
+  });
+  const alHacerScroll = () => { if (abierta && !document.contains(pop)) removeEventListener('scroll', alHacerScroll, true); else if (abierta && !pop.contains(document.activeElement)) cerrarFiltro(); };
+  addEventListener('scroll', alHacerScroll, { capture: true, passive: true });
+
+  // Menú de tres puntos: elegir columnas (se guarda en las preferencias del abogado)
+  const bCol = $('#bColumnas', el);
+  const popCol = $('#popColumnas', el);
+  const cerrarColumnas = () => { popCol.hidden = true; bCol.setAttribute('aria-expanded', 'false'); };
+  bCol.onclick = (ev) => {
+    ev.stopPropagation();
+    if (abierta) cerrarFiltro();
+    popCol.hidden = !popCol.hidden;
+    bCol.setAttribute('aria-expanded', String(!popCol.hidden));
+    if (!popCol.hidden) $('input', popCol)?.focus();
+  };
+  popCol.addEventListener('click', (ev) => ev.stopPropagation());
+  popCol.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); cerrarColumnas(); bCol.focus(); } });
+  document.addEventListener('click', function fuera(ev) {
+    if (!document.contains(popCol)) return document.removeEventListener('click', fuera);
+    if (!popCol.hidden && !ev.target.closest('.menu-columnas')) cerrarColumnas();
+  });
+  const guardarColumnas = async (campos) => {
+    try {
+      S.user = await api('/auth/preferencias', { method: 'PUT', body: { columnas: { entidad: e, campos } } });
+      S.columnasAbiertas = e; // al repintar, el desplegable sigue abierto
+      render({ mantenerScroll: true });
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+  popCol.addEventListener('change', (ev) => {
+    if (!ev.target.matches('.pc-opcion input')) return;
+    const marcadas = $$('.pc-opcion input', popCol).filter((x) => x.checked).map((x) => x.value);
+    if (!marcadas.length) { ev.target.checked = true; return toast('Deja al menos una columna', 'error'); }
+    // Las que ya se veían mantienen su orden; las nuevas van al final
+    const actuales = cols.map((f) => f.name).filter((n) => marcadas.includes(n));
+    guardarColumnas([...actuales, ...marcadas.filter((n) => !actuales.includes(n))]);
+  });
+  $('[data-columnas-serie]', popCol).onclick = () => guardarColumnas(null);
+  if (S.columnasAbiertas === e) {
+    S.columnasAbiertas = null;
+    popCol.hidden = false;
+    bCol.setAttribute('aria-expanded', 'true');
+  }
+
+  $('#buscar', el).oninput = pintar;
+  const soloActivos = $('#soloActivos', el);
+  if (soloActivos) {
+    soloActivos.onchange = () => {
+      if (soloActivos.checked) estado.col.activo = { sel: new Set(['1']) };
+      else delete estado.col.activo;
+      pintar();
+    };
+  }
+  $('#quitarFiltros', el).onclick = () => {
+    estado.col = {};
+    estado.orden = null;
+    cerrarFiltro();
+    pintar();
+  };
+  $('#tabla', el).onclick = (ev) => {
+    const tr = ev.target.closest('tr[data-href]');
+    if (tr && !ev.target.closest('a, button, .sel-col')) location.hash = tr.dataset.href;
+  };
+  // Plazos: botón «Hecho» en cada fila pendiente (el mismo que en el panel)
+  $('#tabla', el).addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-completar-fila]');
+    if (!b) return;
+    b.disabled = true;
+    try {
+      await api(`/plazos/${b.dataset.completarFila}`, { method: 'PUT', body: { completado: true } });
+      invalidar('plazos');
+      toast('Plazo marcado como hecho');
+      render({ mantenerScroll: true });
+    } catch (err) {
+      toast(err.message, 'error');
+      b.disabled = false;
+    }
+  });
+
+  // ----- Selección con casillas y acciones sobre los seleccionados -----
+  const barra = $('#barraSel', el);
+  const pintarBarra = () => {
+    barra.hidden = !sel.size;
+    $('#selCuenta', el).textContent = `${sel.size} seleccionado${sel.size === 1 ? '' : 's'}`;
+    const editar = $('[data-accion-sel="editar"]', barra);
+    editar.disabled = sel.size !== 1;
+    editar.title = sel.size === 1 ? '' : 'Elige un solo registro para editarlo';
+    if (e === 'clientes') {
+      const marcados = rows.filter((r) => sel.has(r.id));
+      $('[data-accion-sel="inactivo"]', barra).hidden = !marcados.some((r) => r.activo);
+      $('[data-accion-sel="activo"]', barra).hidden = marcados.every((r) => r.activo);
+    }
+    if (e === 'plazos') {
+      const marcados = rows.filter((r) => sel.has(r.id));
+      $('[data-accion-sel="hecho"]', barra).hidden = marcados.every((r) => r.completado);
+      $('[data-accion-sel="pendiente"]', barra).hidden = !marcados.some((r) => r.completado);
+    }
+    const todos = $('#selTodos', el);
+    if (todos) {
+      todos.checked = visibles.length > 0 && visibles.every((r) => sel.has(r.id));
+      todos.indeterminate = !todos.checked && visibles.some((r) => sel.has(r.id));
+    }
+  };
+  $('#tabla', el).addEventListener('change', (ev) => {
+    const c = ev.target;
+    if (c.id === 'selTodos') {
+      for (const r of visibles) c.checked ? sel.add(r.id) : sel.delete(r.id);
+      for (const x of $$('[data-sel]', el)) { x.checked = c.checked; x.closest('tr').classList.toggle('seleccionada', c.checked); }
+    } else if (c.dataset.sel) {
+      const id = Number(c.dataset.sel);
+      c.checked ? sel.add(id) : sel.delete(id);
+      c.closest('tr').classList.toggle('seleccionada', c.checked);
+    } else return;
+    pintarBarra();
+  });
+  // Pulsar en la celda de la casilla (no solo en la casilla) también la marca
+  $('#tabla', el).addEventListener('click', (ev) => {
+    const td = ev.target.closest('td.sel-col');
+    if (!td || ev.target.matches('input')) return;
+    const c = $('input', td);
+    c.checked = !c.checked;
+    c.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  barra.onclick = async (ev) => {
+    const b = ev.target.closest('[data-accion-sel]');
+    if (!b) return;
+    const ids = [...sel];
+    const accion = b.dataset.accionSel;
+    if (accion === 'limpiar') { sel.clear(); pintar(); pintarBarra(); return; }
+    if (accion === 'editar') { if (ids.length === 1) go(`#/e/${e}/${ids[0]}/editar`); return; }
+    // Clientes: aviso de todo lo que se borra con ellos (asuntos, documentos, citas…)
+    if (accion === 'borrar' && e === 'clientes') {
+      dialogoBorrarClientes(rows.filter((r) => ids.includes(r.id)), () => render({ mantenerScroll: true }));
+      return;
+    }
+    if (accion === 'borrar') {
+      const n = ids.length;
+      const txt = ING() ? `Delete ${n} record${n === 1 ? '' : 's'}? This cannot be undone.` : `¿Borrar ${n} registro${n === 1 ? '' : 's'}? No se puede deshacer.`;
+      if (!(await confirmar(txt))) return;
+    }
+    for (const x of $$('button', barra)) x.disabled = true;
+    let bien = 0;
+    const errores = [];
+    for (const id of ids) {
+      try {
+        if (accion === 'borrar') await api(`/${e}/${id}`, { method: 'DELETE' });
+        else if (accion === 'activo' || accion === 'inactivo') await api(`/clientes/${id}`, { method: 'PUT', body: { activo: accion === 'activo' } });
+        else await api(`/plazos/${id}`, { method: 'PUT', body: { completado: accion === 'hecho' } });
+        bien++;
+      } catch (err) {
+        errores.push(err.message);
+      }
+    }
+    invalidar(e, ...(e === 'facturas' ? ['gastos'] : e === 'pagos' ? ['facturas'] : []));
+    const hecho = accion === 'borrar' ? (bien === 1 ? 'borrado' : 'borrados')
+      : accion === 'activo' ? (bien === 1 ? 'marcado como activo' : 'marcados como activos')
+      : accion === 'inactivo' ? (bien === 1 ? 'marcado como inactivo' : 'marcados como inactivos')
+      : accion === 'hecho' ? (bien === 1 ? 'marcado como hecho' : 'marcados como hechos') : (bien === 1 ? 'marcado como pendiente' : 'marcados como pendientes');
+    if (bien) toast(`${bien} ${hecho}`);
+    if (errores.length) toast(`${errores.length} sin cambiar: ${errores[0]}`, 'error');
+    render({ mantenerScroll: true });
+  };
+  pintar();
+  pintarBarra();
+}
+
+// ===================== Fichas =====================
+// Lo que se ha pagado de cada factura (pagos registrados)
+const pagadoFactura = (D, f) => sum((D.pagos || []).filter((x) => x.factura_id === f.id), 'importe');
+const pendienteFactura = (D, f) => Math.max(0, red((Number(f.a_pagar) || 0) - pagadoFactura(D, f)));
+
+function itemRelacionado(D, re, x) {
+  const d = def(re);
+  const fF = d.fields.find((f) => f.type === 'date' || f.type === 'datetime');
+  const fv = fF ? x[fF.name] : null;
+  let extra = '';
+  let sub = '';
+  if (re === 'facturas') extra = `${esc(fDinero(x.total))} ${badgeEstado(x.estado)}`;
+  else if (re === 'gastos') { extra = esc(fDinero(x.importe)); sub = esc([x.tipo, x.factura_id ? `Facturado en ${refTxt(D, 'facturas', x.factura_id)}` : x.repercutible ? 'Por facturar' : ''].filter(Boolean).join(' · ')); }
+  else if (re === 'provisiones') extra = esc(fDinero(x.importe));
+  else if (re === 'pagos') { extra = esc(fDinero(x.importe)); sub = x.factura_id ? esc(`Factura ${refTxt(D, 'facturas', x.factura_id)}`) : 'A cuenta'; }
+  else if (re === 'expedientes') { extra = badgeEstado(x.estado); sub = esc(x.materia || ''); }
+  else if (re === 'plazos') extra = x.completado ? '<span class="badge ok">Hecho</span>' : '';
+  else if (re === 'juicios') sub = esc([x.juzgado, x.sala && `Sala ${x.sala}`].filter(Boolean).join(' · '));
+  else if (re === 'citas') sub = esc(x.lugar || '');
+  return item({
+    href: `#/e/${re}/${x.id}`,
+    fecha: fv ? fRel(fv) : '',
+    texto: re === 'provisiones' || re === 'pagos' ? esc(x.forma_pago || (re === 'pagos' ? 'Pago' : 'Provisión')) : esc(nombre(re, x, false)),
+    sub,
+    extra,
+    clase: re === 'plazos' ? (x.completado ? 'hecho' : urgencia(fv)) : '',
+  });
+}
+
+const ICONO_CONTACTO = { Llamada: 'phone', Email: 'mail', Reunión: 'users', WhatsApp: 'message-circle', Videollamada: 'video', Carta: 'send', Otro: 'sticky-note' };
+
+function timeline(filas, D) {
+  if (!filas.length) return '<div class="vacio">Sin contactos registrados.</div>';
+  return `<div class="timeline">${filas.map((c) => `
+    <a class="tl-item" href="#/e/contactos/${c.id}">
+      <div class="tl-icon">${ico(ICONO_CONTACTO[c.tipo] || 'sticky-note')}</div>
+      <div>
+        <div class="tl-meta">${fFechaHora(c.fecha)} · ${esc(c.tipo)} ${esc((c.sentido || '').toLowerCase())}${c.expediente_id ? ` · ${esc(refTxt(D, 'expedientes', c.expediente_id))}` : ''}</div>
+        <div class="tl-texto">${esc(c.resumen)}</div>
+      </div>
+    </a>`).join('')}</div>`;
+}
+
+// Documentos en tarjetas + generador de plantillas. `ctx` dice a qué cliente (y asunto) pertenecen.
+function bloqueDocumentos(filas, D, { clienteId, expedienteId = null, mostrarAsunto = true }) {
+  const h = hoy();
+  const cards = filas.map((doc) => {
+    const ext = extDe(doc);
+    const cad = doc.caducidad
+      ? `<span class="badge ${doc.caducidad < h ? 'danger' : doc.caducidad <= sumarDias(h, 30) ? 'warn' : ''}">${doc.caducidad < h ? 'Caducado' : 'Caduca'} ${fFecha(doc.caducidad)}</span>`
+      : '';
+    const asunto = mostrarAsunto && doc.expediente_id ? D.expedientes.find((x) => x.id === doc.expediente_id)?.numero : '';
+    if (doc.url) {
+      return `
+      <div class="doc-card doc-enlace">
+        <a class="doc-abrir" href="${esc(doc.url)}" target="_blank" rel="noopener noreferrer" title="Abrir en ${esc(servicioEnlace(doc.url))}">
+          <div class="doc-thumb"><span class="doc-ext">${ico('external-link')}${esc(servicioEnlace(doc.url))}</span></div>
+          <div class="doc-info">
+            <div class="doc-nombre" title="${esc(doc.nombre)}">${esc(doc.nombre)}</div>
+            <div class="doc-meta"><span>${esc(doc.categoria || '')}</span>${asunto ? `<span class="badge">${esc(asunto)}</span>` : ''}${cad}</div>
+          </div>
+        </a>
+        <a class="doc-ficha" href="#/e/documentos/${doc.id}" aria-label="Detalles de ${esc(doc.nombre)}" title="Detalles">${ico('pencil', 'sm')}</a>
+      </div>`;
+    }
+    return `
+      <a class="doc-card" href="#/e/documentos/${doc.id}">
+        <div class="doc-thumb">${IMAGENES.includes(ext) ? `<img loading="lazy" src="/api/documentos/${doc.id}/archivo" alt="">` : `<span class="doc-ext">${ico(ext === 'pdf' || ext === 'docx' || ext === 'doc' ? 'file-text' : 'file')}${esc(ext || 'archivo')}</span>`}</div>
+        <div class="doc-info">
+          <div class="doc-nombre" title="${esc(doc.nombre)}">${esc(doc.nombre)}</div>
+          <div class="doc-meta"><span>${esc(doc.categoria || '')}</span>${asunto ? `<span class="badge">${esc(asunto)}</span>` : ''}${cad}</div>
+        </div>
+      </a>`;
+  });
+  const exps = D.expedientes.filter((x) => x.cliente_id === clienteId);
+  return `
+    ${filas.length ? `<div class="docs-grid">${cards.join('')}</div>` : '<div class="vacio">Todavía no hay documentos. Sube un archivo, haz una foto o añade un enlace.</div>'}
+    ${moduloVisible('plantillas') && clienteId ? `<details class="generar" data-cliente="${clienteId}" data-cliente-nombre="${esc(D.clientes.find((x) => x.id === clienteId)?.nombre || '')}">
+      <summary>${ico('file-pen-line')}Generar documento desde plantilla${ico('chevron-right', 'sm')}</summary>
+      <div class="cuerpo">
+        <div class="fila">
+          <select data-g-plantilla aria-label="Plantilla"><option value="">Cargando plantillas…</option></select>
+          <select data-g-asunto aria-label="Asunto"><option value="">Sin asunto</option>${exps.map((x) => `<option value="${x.id}" data-numero="${esc(x.numero || '')}" ${x.id === expedienteId ? 'selected' : ''}>${esc(nombre('expedientes', x))}</option>`).join('')}</select>
+        </div>
+        <div class="fila g-salida">
+          <label class="g-nombre"><span>Nombre del archivo</span><input type="text" data-g-nombre maxlength="150" autocomplete="off" spellcheck="false"></label>
+          <div class="g-formato">
+            <span>Formato</span>
+            <div class="segmentado" role="group" aria-label="Formato">
+              <button type="button" class="seg-opcion" data-g-formato="docx" aria-pressed="true">${ico('file-text', 'sm')}Word</button>
+              <button type="button" class="seg-opcion" data-g-formato="pdf" aria-pressed="false">${ico('file', 'sm')}PDF</button>
+            </div>
+          </div>
+          <button class="btn primary" data-g-btn type="button">${ico('download')}Generar Word</button>
+        </div>
+        <label class="check g-sombrear"><input type="checkbox" data-g-sombrear> Tapar los datos sensibles <span class="muted">(se sustituyen por una barra negra y no quedan en el archivo: nombre, DNI/NIE/CIF, dirección, email y teléfono del cliente; juzgado, nº de procedimiento y parte contraria)</span></label>
+        <small class="muted">El documento se descarga y queda guardado en la documentación del cliente${expedienteId ? ' y de este asunto' : ''}. <a href="#/plantillas">Gestionar plantillas</a></small>
+      </div>
+    </details>` : ''}`;
+}
+
+const PLURAL_CORTO = { contactos: 'contactos', provisiones: 'provisiones de fondos' };
+
+// Sección con los registros de `re` que cuelgan de `r` (entidad `e`).
+// opts: filas (lista ya filtrada), volver (adónde regresar tras crear), plano (sin «Añadir» si está vacía)
+function seccionRelacionada(D, e, r, re, opts = {}) {
+  const d2 = def(re);
+  const f = d2.fields.find((x) => x.type === 'ref' && x.ref === e);
+  if (!f) return '';
+  const filas = opts.filas || D[re].filter((x) => x[f.name] === r.id);
+  const volver = encodeURIComponent(opts.volver || `#/e/${e}/${r.id}`);
+  // Al crear desde un asunto, el cliente también va ya elegido.
+  const extra = e === 'expedientes' && r.cliente_id && d2.fields.some((x) => x.name === 'cliente_id') ? `&cliente_id=${r.cliente_id}` : '';
+  const nuevo = `#/e/${re}/nuevo?${f.name}=${r.id}${extra}&volver=${volver}`;
+  let accion = f.readonly ? '' : `<a class="btn small" href="${nuevo}" aria-label="Añadir ${esc(d2.singular.toLowerCase())}">${ico('plus', 'sm')}Añadir</a>`;
+  let contenido;
+  if (re === 'documentos') {
+    accion = `<a class="btn small primary" href="${nuevo}">${ico('camera', 'sm')}Foto o archivo</a>`;
+    contenido = e === 'expedientes'
+      ? bloqueDocumentos(filas, D, { clienteId: r.cliente_id, expedienteId: r.id, mostrarAsunto: false })
+      : bloqueDocumentos(filas, D, { clienteId: r.id });
+  } else if (re === 'contactos') {
+    contenido = timeline(filas, D);
+  } else {
+    contenido = listaItems(filas.map((x) => itemRelacionado(D, re, x)), `Sin ${(PLURAL_CORTO[re] || d2.label).toLowerCase()}.`);
+  }
+  if (opts.volver) return seccion(`${esc(d2.label)} <span class="cuenta">${filas.length}</span>`, contenido, { accion, icon: d2.icon });
+  const n = filas.length;
+  const nombreN = (n === 1 ? d2.singular : (PLURAL_CORTO[re] || d2.label)).toLowerCase();
+  return apartado({ clave: `${e}:${re}`, titulo: esc(d2.label), icon: d2.icon, pista: n ? `${n} ${nombreN}` : `Sin ${(PLURAL_CORTO[re] || d2.label).toLowerCase()}`, accion, contenido });
+}
+
+// ----- Apartados que se pliegan (fichas de cliente y de asunto), con el aspecto de Configuración -----
+const CLAVE_PLEGADAS = 'venia-plegadas';
+const apartado = ({ clave, titulo, icon, pista, accion = '', contenido }) => `
+  <details class="plegable apartado-ficha" data-plegable="${esc(clave)}" ${plegadas().has(clave) ? '' : 'open'}>
+    <summary>
+      <span class="plegable-icono">${ico(icon)}</span>
+      <span class="plegable-titulo"><strong>${titulo}</strong><small>${esc(pista)}</small></span>
+      ${accion ? `<span class="apartado-accion">${accion}</span>` : ''}
+      ${ico('chevron-right', 'sm plegable-flecha')}
+    </summary>
+    <div class="plegable-cuerpo">${contenido}</div>
+  </details>`;
+function plegadas() {
+  try { return new Set(JSON.parse(localStorage.getItem(CLAVE_PLEGADAS) || '[]')); } catch { return new Set(); }
+}
+function prepararPlegables(el) {
+  for (const d of $$('details.apartado-ficha', el)) {
+    d.addEventListener('toggle', () => {
+      const p2 = plegadas();
+      if (d.open) p2.delete(d.dataset.plegable); else p2.add(d.dataset.plegable);
+      try { localStorage.setItem(CLAVE_PLEGADAS, JSON.stringify([...p2])); } catch { /* sin almacenamiento */ }
+    });
+  }
+}
+
+// Valida la letra de control de un DNI o NIE español (otros formatos se aceptan tal cual).
+function errorNif(nif) {
+  const n = nif.toUpperCase().replace(/[\s.-]/g, '');
+  const m = n.match(/^([XYZ]?)(\d{7,8})([A-Z])$/);
+  if (!m || (m[1] && m[2].length !== 7) || (!m[1] && m[2].length !== 8)) return null;
+  const num = Number(({ X: '0', Y: '1', Z: '2' }[m[1]] || '') + m[2]);
+  return 'TRWAGMYFPDXBNJZSQVHLCKE'[num % 23] === m[3] ? null : 'La letra del DNI/NIE no es correcta';
+}
+
+// Pestaña «Por asuntos» de la ficha del cliente: un bloque desplegable por asunto + «Sin asunto».
+function vistaPorAsuntos(D, c, abierto) {
+  const volver = (expId) => `#/e/clientes/${c.id}?vista=asuntos${expId ? `&asunto=${expId}` : ''}`;
+  const asuntos = D.expedientes.filter((x) => x.cliente_id === c.id);
+  // Secciones de cada asunto visibles según Configuración
+  const RELACIONADAS = ['plazos', 'juicios', 'citas', 'contactos', 'facturas', 'gastos', 'provisiones'].filter((re) => seccionVisible('asunto', re));
+  const verDocs = seccionVisible('asunto', 'documentos');
+  const bloques = asuntos.map((x, i) => {
+    const cuenta = (re) => D[re].filter((y) => y.expediente_id === x.id).length;
+    const nDocs = cuenta('documentos');
+    const pendientes = moduloVisible('plazos') ? D.plazos.filter((p) => p.expediente_id === x.id && !p.completado).length : 0;
+    const datos = ['materia', 'juzgado', 'num_procedimiento', 'parte_contraria', 'letrado_contrario', 'fecha_apertura', 'honorarios']
+      .map((n) => campo('expedientes', n)).filter((f) => x[f.name] != null && x[f.name] !== '');
+    const conDatos = RELACIONADAS.filter((re) => cuenta(re));
+    const vacias = RELACIONADAS.filter((re) => !cuenta(re) && re !== 'contactos');
+    const abrir = abierto ? abierto === x.id : i === 0;
+    return `
+      <details class="asunto" ${abrir ? 'open' : ''} id="asunto-${x.id}">
+        <summary>
+          <span class="asunto-titulo">${ico('folder-open')}<span><strong>${esc(x.numero || '')}</strong> ${esc(x.titulo)}</span></span>
+          <span class="asunto-meta">${badgeEstado(x.estado)}${verDocs ? `<span>${nDocs} doc${nDocs === 1 ? '' : 's'}</span>` : ''}${pendientes ? `<span class="badge warn">${pendientes} plazo${pendientes === 1 ? '' : 's'}</span>` : ''}${ico('chevron-right', 'sm')}</span>
+        </summary>
+        <div class="asunto-cuerpo">
+          <div class="asunto-cabecera">
+            ${datos.length ? `<dl class="ficha">${datos.map((f) => `<div><dt>${esc(f.label)}</dt><dd>${fmtValor(f, x[f.name], D)}</dd></div>`).join('')}</dl>` : '<span class="muted">Sin datos del procedimiento todavía.</span>'}
+            <div class="acciones"><a class="btn small" href="#/e/expedientes/${x.id}">${ico('external-link', 'sm')}Abrir asunto</a><a class="btn small" href="#/e/expedientes/${x.id}/editar?volver=${encodeURIComponent(volver(x.id))}">${ico('pencil', 'sm')}Editar</a></div>
+          </div>
+          ${verDocs ? seccionRelacionada(D, 'expedientes', x, 'documentos', { volver: volver(x.id) }) : ''}
+          ${resumenEconomico(D, 'expedientes', x)}
+          ${conDatos.map((re) => seccionRelacionada(D, 'expedientes', x, re, { volver: volver(x.id) })).join('')}
+          ${vacias.length ? `<div class="anadir-rapido"><span class="muted">Añadir:</span>${vacias.map((re) => `<a class="btn small" href="#/e/${re}/nuevo?expediente_id=${x.id}${def(re).fields.some((f) => f.name === 'cliente_id') ? `&cliente_id=${c.id}` : ''}&volver=${encodeURIComponent(volver(x.id))}">${ico('plus', 'sm')}${esc(def(re).singular)}</a>`).join('')}</div>` : ''}
+        </div>
+      </details>`;
+  });
+
+  // Lo que pertenece al cliente pero a ningún asunto concreto
+  const SUELTOS = ['documentos', 'citas', 'contactos', 'facturas', 'gastos', 'provisiones'].filter((re) => seccionVisible('cliente', re));
+  const sueltos = SUELTOS.map((re) => [re, D[re].filter((y) => y.cliente_id === c.id && !y.expediente_id)]).filter(([, filas]) => filas.length);
+  const total = sueltos.reduce((n, [, filas]) => n + filas.length, 0);
+  if (total) {
+    bloques.push(`
+      <details class="asunto sin-asunto" ${abierto === 'sin' || (!asuntos.length) ? 'open' : ''} id="asunto-sin">
+        <summary>
+          <span class="asunto-titulo">${ico('file')}<span><strong>Sin asunto</strong> Documentos y registros generales del cliente</span></span>
+          <span class="asunto-meta"><span>${total} elemento${total === 1 ? '' : 's'}</span>${ico('chevron-right', 'sm')}</span>
+        </summary>
+        <div class="asunto-cuerpo">
+          ${sueltos.map(([re, filas]) => seccionRelacionada(D, 'clientes', c, re, { filas, volver: volver('sin') })).join('')}
+        </div>
+      </details>`);
+  }
+  const nuevoAsunto = `#/e/expedientes/nuevo?cliente_id=${c.id}&volver=${encodeURIComponent(`#/e/clientes/${c.id}?vista=asuntos`)}`;
+  return `
+    <div class="asuntos-head">
+      <span class="muted">${asuntos.length ? `${asuntos.length} asunto${asuntos.length === 1 ? '' : 's'} de ${esc(c.nombre)}` : 'Este cliente todavía no tiene asuntos.'}</span>
+      <a class="btn small primary" href="${nuevoAsunto}">${ico('plus', 'sm')}Nuevo asunto</a>
+    </div>
+    ${bloques.join('')}`;
+}
+
+// Diálogo para borrar un cliente con todo lo suyo.
+// Borrar un cliente desde su ficha
+const dialogoBorrarCliente = (c) => dialogoBorrarClientes([c], () => go('#/e/clientes'));
+
+// Borrar uno o varios clientes con todo lo que tienen (asuntos, documentos, citas…). Antes avisa de qué se va a
+// borrar y pide confirmarlo. Los clientes con facturas emitidas no se pueden borrar (la ley obliga a conservarlas).
+async function dialogoBorrarClientes(clientes, alTerminar) {
+  let deps;
+  try {
+    deps = await Promise.all(clientes.map((c) => api(`/clientes/${c.id}/dependencias`)));
+  } catch (err) {
+    return toast(err.message, 'error');
+  }
+  const bloqueados = clientes.filter((_, i) => deps[i].facturasConservar > 0);
+  const borrables = clientes.filter((_, i) => !deps[i].facturasConservar);
+  // Total de datos asociados de los clientes que sí se pueden borrar
+  const suma = new Map();
+  clientes.forEach((c, i) => {
+    if (deps[i].facturasConservar) return;
+    for (const x of deps[i].conteos) {
+      const prev = suma.get(x.entidad);
+      suma.set(x.entidad, prev ? { ...prev, n: prev.n + x.n } : { ...x });
+    }
+  });
+  const conteos = [...suma.values()];
+  const uno = clientes.length === 1;
+  const borrar = async () => {
+    let bien = 0;
+    const errores = [];
+    for (const c of borrables) {
+      try { await api(`/clientes/${c.id}/todo`, { method: 'DELETE' }); bien++; } catch (err) { errores.push(err.message); }
+    }
+    S.cache = {};
+    if (bien) toast(uno ? (conteos.length ? 'Cliente y todos sus datos borrados' : 'Cliente borrado') : `${bien} clientes borrados`);
+    if (errores.length) toast(errores[0], 'error');
+    alTerminar?.();
+  };
+  // Sin datos asociados ni bloqueos: basta una confirmación
+  if (!conteos.length && !bloqueados.length) {
+    const txt = uno ? `¿Borrar al cliente «${clientes[0].nombre}»? No se puede deshacer.` : `¿Borrar ${clientes.length} clientes? No se puede deshacer.`;
+    confirmar(t(txt)).then((ok) => ok && borrar());
+    return;
+  }
+  const nombreTipo = (x) => (x.n === 1 ? x.singular : (PLURAL_CORTO[x.entidad] || x.label)).toLowerCase();
+  const nFact = (n) => (n === 1 ? '1 factura emitida' : `${n} facturas emitidas`);
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dialogo';
+  dlg.setAttribute('aria-labelledby', 'dlgTitulo');
+  dlg.innerHTML = `
+    <form method="dialog">
+      <h2 id="dlgTitulo">${ico('trash-2')}${uno ? `Borrar a ${esc(clientes[0].nombre)}` : `Borrar ${clientes.length} clientes`}</h2>
+      ${bloqueados.length ? `<p class="aviso">${ico('triangle-alert', 'sm')}<span>${uno
+        ? `No se puede borrar: tiene ${nFact(deps[0].facturasConservar)} (pagadas o anuladas incluidas) y la ley obliga a conservarlas. Puedes borrar sus otros datos uno a uno.`
+        : `${bloqueados.length === 1 ? 'No se borrará este cliente porque tiene' : 'No se borrarán estos clientes porque tienen'} facturas emitidas que la ley obliga a conservar: <strong>${bloqueados.map((c) => esc(c.nombre)).join(', ')}</strong>.`}</span></p>` : ''}
+      ${borrables.length ? `
+        ${conteos.length ? `<p>${uno ? 'Este cliente tiene' : `${borrables.length === 1 ? 'El cliente que se borra tiene' : `Los ${borrables.length} clientes que se borran tienen`}`} datos asociados. Si continúas se borrará <strong>todo</strong>:</p>
+        <ul class="lista-borrado">${conteos.map((x) => `<li><span>${esc(cap(nombreTipo(x)))}</span><strong>${x.n}</strong></li>`).join('')}</ul>
+        <p class="muted">También se borrarán del disco los archivos de sus documentos. No se puede deshacer.</p>` : `<p>Se ${borrables.length === 1 ? 'borrará 1 cliente' : `borrarán ${borrables.length} clientes`} sin datos asociados. No se puede deshacer.</p>`}
+        <label class="check"><input type="checkbox" id="dlgOk"> ${uno ? 'Entiendo que se borrará el cliente con todos sus datos' : 'Entiendo que se borrarán estos clientes con todos sus datos'}</label>` : ''}
+      <div class="dialogo-acciones">
+        <button class="btn" value="cancelar" autofocus>${borrables.length ? 'Cancelar' : 'Entendido'}</button>
+        ${borrables.length ? `<button class="btn peligro" value="borrar" id="dlgBorrar" disabled>${ico('trash-2')}${conteos.length ? 'Borrar todo' : 'Borrar'}</button>` : ''}
+      </div>
+    </form>`;
+  document.body.append(dlg);
+  const ok = $('#dlgOk', dlg);
+  if (ok) ok.onchange = () => { $('#dlgBorrar', dlg).disabled = !ok.checked; };
+  dlg.addEventListener('close', () => {
+    if (dlg.returnValue === 'borrar') borrar();
+    dlg.remove();
+  });
+  dlg.showModal();
+}
+
+// Resumen de arriba de la ficha de cliente o asunto: lo próximo de la agenda y lo pendiente de cobro
+function resumenFicha(D, e, r) {
+  const asc = (k) => (a, b) => String(a[k]).localeCompare(String(b[k]));
+  const h = hoy();
+  const asuntos = e === 'clientes' ? new Set(D.expedientes.filter((x) => x.cliente_id === r.id).map((x) => x.id)) : new Set([r.id]);
+  const deAqui = (x) => asuntos.has(x.expediente_id) || (e === 'clientes' && x.cliente_id === r.id);
+  const futuros = (lista) => lista.filter((x) => x.fecha && x.fecha.slice(0, 10) >= h).sort(asc('fecha'));
+  // Cada cifra lleva a su apartado de la ficha (o, si no lo hay, a la vista por asuntos)
+  const tileF = (valor, etiqueta, contexto, ir, { extra = '' } = {}) => `
+    <button type="button" class="stat stat-link" data-ir="${esc(ir)}">
+      <span class="stat-ir" aria-hidden="true">${ico('chevron-right', 'sm')}</span>
+      <div class="valor ${extra}">${valor}</div>
+      <div class="etiqueta">${etiqueta}</div>
+      <div class="contexto">${contexto}</div>
+    </button>`;
+  const irA = (re) => (e === 'clientes' && !(def('clientes').related || []).includes(re) ? 'por-asuntos' : `${e}:${re}`);
+  const tiles = [];
+  if (moduloVisible('juicios')) {
+    const j = futuros(D.juicios.filter(deAqui));
+    tiles.push(tileF(j.length, j.length === 1 ? 'Juicio próximo' : 'Juicios próximos', j[0] ? `${esc(j[0].tipo)} · ${esc(fRel(j[0].fecha))}` : 'Ninguno', irA('juicios')));
+  }
+  if (moduloVisible('citas')) {
+    const c = futuros(D.citas.filter(deAqui));
+    tiles.push(tileF(c.length, c.length === 1 ? 'Cita próxima' : 'Citas próximas', c[0] ? esc(fRel(c[0].fecha)) : 'Ninguna', irA('citas')));
+  }
+  if (moduloVisible('plazos')) {
+    const pend = D.plazos.filter((x) => deAqui(x) && !x.completado).sort(asc('fecha'));
+    const venc = pend.filter((x) => x.fecha < h).length;
+    tiles.push(tileF(pend.length, pend.length === 1 ? 'Plazo pendiente' : 'Plazos pendientes',
+      venc ? `${venc} ${venc === 1 ? 'vencido' : 'vencidos'}` : pend[0] ? `Próximo: ${esc(fVence(pend[0].fecha))}` : 'Ninguno', irA('plazos'), { extra: venc ? 'danger' : '' }));
+  }
+  if (moduloVisible('facturas')) {
+    const emit = D.facturas.filter((f) => deAqui(f) && f.estado === 'Emitida');
+    const pend = red(emit.reduce((t, f) => t + (moduloVisible('pagos') ? pendienteFactura(D, f) : Number(f.a_pagar) || 0), 0));
+    const venc = emit.filter((f) => f.vencimiento && f.vencimiento < h).length;
+    tiles.push(tileF(esc(fDinero(pend)), 'Pendiente de cobro',
+      emit.length ? `${emit.length} ${emit.length === 1 ? 'factura emitida' : 'facturas emitidas'}${venc ? ` · ${venc} ${venc === 1 ? 'vencida' : 'vencidas'}` : ''}` : 'Nada pendiente', irA('facturas'), { extra: venc ? 'danger' : '' }));
+  }
+  if (moduloVisible('pagos')) {
+    const pagos = D.pagos.filter(deAqui);
+    tiles.push(tileF(esc(fDinero(sum(pagos, 'importe'))), 'Cobrado', pagos.length ? `${pagos.length} ${pagos.length === 1 ? 'pago' : 'pagos'}` : 'Sin pagos', irA('pagos')));
+  }
+  return tiles.length ? `<div class="stats resumen-ficha">${tiles.join('')}</div>` : '';
+}
+
+function resumenEconomico(D, e, r) {
+  // Respeta Configuración: la sección entera y cada cifra según los módulos visibles
+  if (!visible(`${e === 'clientes' ? 'cliente' : 'asunto'}:resumen`)) return '';
+  const k = e === 'clientes' ? 'cliente_id' : 'expediente_id';
+  const verF = moduloVisible('facturas');
+  const verP = moduloVisible('provisiones');
+  const verG = moduloVisible('gastos');
+  const verPagos = moduloVisible('pagos');
+  const cobrado = verPagos ? sum(D.pagos.filter((x) => x[k] === r.id), 'importe') : 0;
+  const facts = verF ? D.facturas.filter((f) => f[k] === r.id && ['Emitida', 'Pagada'].includes(f.estado)) : [];
+  const provs = verP ? sum(D.provisiones.filter((p) => p[k] === r.id), 'importe') : 0;
+  const aplicada = sum(D.facturas.filter((f) => f[k] === r.id && f.estado !== 'Anulada'), 'provision_aplicada');
+  const gastos = verG ? D.gastos.filter((g) => g[k] === r.id) : [];
+  const pendG = sum(gastos.filter((g) => g.repercutible && !g.factura_id), 'importe');
+  if (!facts.length && !provs && !gastos.length && !r.honorarios && !cobrado) return '';
+  const cifras = `<div class="stats">
+    ${r.honorarios ? stat(esc(fDinero(r.honorarios)), 'Honorarios pactados') : ''}
+    ${verF ? stat(esc(fDinero(sum(facts, 'total'))), 'Facturado') : ''}
+    ${verPagos ? stat(esc(fDinero(cobrado)), 'Cobrado') : ''}
+    ${verF ? stat(esc(fDinero(red(facts.filter((f) => f.estado === 'Emitida').reduce((t, f) => t + (verPagos ? pendienteFactura(D, f) : Number(f.a_pagar) || 0), 0)))), 'Pendiente de cobro') : ''}
+    ${verP ? stat(esc(fDinero(provs)), 'Provisiones recibidas') : ''}
+    ${verP ? stat(esc(fDinero(red(provs - aplicada))), 'Provisión sin aplicar') : ''}
+    ${verG ? stat(esc(fDinero(pendG)), 'Gastos por facturar') : ''}
+  </div>`;
+  return apartado({ clave: `${e}:resumen`, titulo: 'Resumen económico', icon: 'wallet', pista: 'Honorarios, facturación, cobros, provisiones y gastos', contenido: cifras });
+}
+
+function tablaLineas(r) {
+  if (!r.lineas?.length) return '<div class="vacio">Sin conceptos.</div>';
+  return `<div class="tabla-wrap"><table class="tabla">
+    <thead><tr><th>Concepto</th><th class="num">Cant.</th><th class="num">Precio</th><th class="num">Importe</th></tr></thead>
+    <tbody>${r.lineas.map((l) => `<tr style="cursor:default">
+      <td data-label="Concepto">${esc(l.concepto)}${l.suplido ? ' <span class="badge">Suplido</span>' : ''}</td>
+      <td class="num" data-label="Cantidad">${fNum(l.cantidad)}</td>
+      <td class="num" data-label="Precio">${fDinero(l.precio)}</td>
+      <td class="num" data-label="Importe">${fDinero(red(l.cantidad * l.precio))}</td>
+    </tr>`).join('')}</tbody>
+  </table></div>`;
+}
+
+// ===================== Sombrear palabras de un documento (Word y PDF) =====================
+// Se selecciona texto y se pulsa «Sombrear» o «Desombrear». Es reversible: Venia guarda el original y
+// la lista de fragmentos; lo que se abre o descarga es la versión tapada.
+const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.168';
+let pdfjsCargado = null;
+function cargarPdfjs() {
+  if (!pdfjsCargado) {
+    pdfjsCargado = (async () => {
+      if (!document.querySelector('link[data-pdfjs]')) {
+        const l = document.createElement('link');
+        l.rel = 'stylesheet';
+        l.href = `${PDFJS}/pdf_viewer.min.css`;
+        l.dataset.pdfjs = '1';
+        document.head.append(l);
+      }
+      const lib = await import(`${PDFJS}/pdf.min.mjs`);
+      lib.GlobalWorkerOptions.workerSrc = `${PDFJS}/pdf.worker.min.mjs`;
+      return lib;
+    })().catch((e) => { pdfjsCargado = null; throw e; });
+  }
+  return pdfjsCargado;
+}
+let pdfLibCargado = null;
+function cargarPdfLib() {
+  if (!pdfLibCargado) {
+    pdfLibCargado = new Promise((resolve, reject) => {
+      if (window.PDFLib) return resolve(window.PDFLib);
+      const s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';
+      s.onload = () => resolve(window.PDFLib);
+      s.onerror = () => { pdfLibCargado = null; reject(new Error('No se pudo cargar el generador de PDF. Comprueba la conexión.')); };
+      document.head.append(s);
+    });
+  }
+  return pdfLibCargado;
+}
+
+const puedeSombrear = (doc) => !doc.url && ['docx', 'pdf'].includes(extDe(doc));
+const numFragmentos = (doc) => { try { return JSON.parse(doc.tapado || 'null')?.marcas?.length || 0; } catch { return 0; } };
+
+async function vistaSombrear(el, id) {
+  const D = await datos();
+  const doc = D.documentos.find((x) => x.id === id);
+  if (!doc) throw new Error('Documento no encontrado');
+  if (!puedeSombrear(doc)) throw new Error('Solo se pueden sombrear documentos Word (.docx) y PDF');
+  const info = await api(`/documentos/${id}/sombreado`);
+  let marcas = info.marcas.map((m) => ({ ...m }));
+  const volver = `#/e/documentos/${id}`;
+  el.innerHTML = `
+    <div class="page-head">
+      <div class="titulo-volver">${botonVolver(volver)}<div><h1>${ico('file-pen-line')}Sombrear</h1><div class="sub"><a href="${volver}">${esc(doc.nombre)}</a></div></div></div>
+      <div class="acciones">
+        <button type="button" class="btn" id="sbQuitarTodo">${ico('rotate-ccw')}Quitar todo el sombreado</button>
+        <a class="btn" href="${volver}">Cancelar</a>
+        <button type="button" class="btn primary" id="sbGuardar">${ico('check')}Guardar</button>
+      </div>
+    </div>
+    <p class="nota">${ico('file-pen-line', 'sm')}<span>Selecciona palabras con el ratón (o el dedo) y pulsa «Sombrear». Para quitarlo, selecciónalas y pulsa «Desombrear». Al abrir, descargar o compartir el documento saldrá con lo sombreado tapado; el original se conserva en Venia y lo puedes cambiar cuando quieras.</span></p>
+    <div class="sb-estado muted" id="sbEstado"></div>
+    <div class="sb-hoja ${info.tipo}" id="sbHoja"><div class="cargando">Cargando…</div></div>
+    <div class="sb-barra" id="sbBarra" hidden role="toolbar" aria-label="Sombreado">
+      <button type="button" class="btn small sb-sombrear" data-sb="sombrear">${ico('eye', 'sm')}Sombrear</button>
+      <button type="button" class="btn small" data-sb="todas" title="Sombrea todas las veces que aparece este texto en el documento">${ico('eye', 'sm')}Todas las veces</button>
+      <button type="button" class="btn small" data-sb="desombrear">${ico('rotate-ccw', 'sm')}Desombrear</button>
+    </div>`;
+  const hoja = $('#sbHoja', el);
+  const barra = $('#sbBarra', el);
+  let cambios = false;
+  const estado = () => {
+    $('#sbEstado', el).textContent = marcas.length
+      ? `${marcas.length} fragmento${marcas.length === 1 ? '' : 's'} sombreado${marcas.length === 1 ? '' : 's'}${cambios ? ' · sin guardar' : ''}`
+      : (cambios ? 'Nada sombreado · sin guardar' : 'Nada sombreado');
+  };
+
+  // ---------- Word: el texto por párrafos; cada trozo sabe su posición en el texto completo ----------
+  const pintarDocx = () => {
+    hoja.innerHTML = info.parrafos.map((p) => {
+      const ini = p.ini;
+      const fin = ini + p.texto.length;
+      const cortes = new Set([ini, fin]);
+      for (const m of marcas) { if (m.fin > ini && m.ini < fin) { cortes.add(Math.max(ini, m.ini)); cortes.add(Math.min(fin, m.fin)); } }
+      const pos = [...cortes].sort((a, b) => a - b);
+      let html = '';
+      for (let i = 0; i < pos.length - 1; i++) {
+        const a = pos[i];
+        const b = pos[i + 1];
+        const tapado = marcas.some((m) => m.ini <= a && m.fin >= b);
+        html += `<span data-ini="${a}" class="${tapado ? 'sb-marca' : ''}">${esc(p.texto.slice(a - ini, b - ini))}</span>`;
+      }
+      return `<p class="sb-p">${html || '&nbsp;'}</p>`;
+    }).join('') || '<div class="vacio">Este documento no tiene texto.</div>';
+    estado();
+  };
+  // Posición en el texto completo de un punto de la selección
+  const posicion = (nodo, off) => {
+    if (nodo.nodeType !== 3) {
+      const hijo = nodo.childNodes[off];
+      if (hijo) { const w = document.createTreeWalker(hijo, NodeFilter.SHOW_TEXT); const t = hijo.nodeType === 3 ? hijo : w.nextNode(); if (t) return posicion(t, 0); }
+      const w = document.createTreeWalker(nodo, NodeFilter.SHOW_TEXT);
+      let ultimo = null;
+      for (let t = w.nextNode(); t; t = w.nextNode()) ultimo = t;
+      return ultimo ? posicion(ultimo, ultimo.length) : null;
+    }
+    const span = nodo.parentElement?.closest('[data-ini]');
+    return span ? Number(span.dataset.ini) + off : null;
+  };
+  const rangoDocx = (r) => {
+    const a = posicion(r.startContainer, r.startOffset);
+    const b = posicion(r.endContainer, r.endOffset);
+    return a == null || b == null || b <= a ? null : { ini: a, fin: b };
+  };
+  const textoEntre = (a, b) => info.parrafos.filter((p) => p.ini < b && p.ini + p.texto.length > a)
+    .map((p) => p.texto.slice(Math.max(0, a - p.ini), b - p.ini)).join(' ');
+  const sombrearDocx = (r, poner) => {
+    // Se quita lo que se solape y, si es «sombrear», se añade el tramo uniendo los contiguos
+    const fuera = [];
+    for (const m of marcas) {
+      if (m.fin <= r.ini || m.ini >= r.fin) { fuera.push(m); continue; }
+      if (m.ini < r.ini) fuera.push({ ini: m.ini, fin: r.ini });
+      if (m.fin > r.fin) fuera.push({ ini: r.fin, fin: m.fin });
+    }
+    if (poner) fuera.push({ ini: r.ini, fin: r.fin });
+    fuera.sort((x, y) => x.ini - y.ini);
+    const unidas = [];
+    for (const m of fuera) {
+      const u = unidas.at(-1);
+      if (u && m.ini <= u.fin) u.fin = Math.max(u.fin, m.fin); else unidas.push({ ...m });
+    }
+    marcas = unidas.map((m) => ({ ...m, texto: textoEntre(m.ini, m.fin).slice(0, 300) }));
+  };
+
+  // ---------- PDF: páginas dibujadas con su capa de texto seleccionable y los recuadros encima ----------
+  let pdf = null;
+  const paginas = [];
+  const pintarMarcasPdf = () => {
+    for (const pg of paginas) {
+      pg.capa.innerHTML = marcas.filter((m) => m.pagina === pg.n)
+        .map((m) => `<div class="sb-caja" style="left:${m.x * 100}%;top:${m.y * 100}%;width:${m.w * 100}%;height:${m.h * 100}%"></div>`).join('');
+    }
+    estado();
+  };
+  const cargarPdf = async () => {
+    const lib = await cargarPdfjs();
+    const datosPdf = await (await fetch(`/api/documentos/${id}/original`, { credentials: 'same-origin' })).arrayBuffer();
+    pdf = await lib.getDocument({ data: datosPdf }).promise;
+    hoja.innerHTML = '';
+    const ancho = Math.min(hoja.clientWidth || 860, 900);
+    for (let n = 1; n <= pdf.numPages; n++) {
+      const page = await pdf.getPage(n);
+      const base = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: ancho / base.width });
+      const div = document.createElement('div');
+      div.className = 'sb-pagina';
+      div.style.width = `${vp.width}px`;
+      div.style.height = `${vp.height}px`;
+      div.style.setProperty('--scale-factor', vp.scale);
+      const canvas = document.createElement('canvas');
+      const dpr = Math.min(2, devicePixelRatio || 1);
+      canvas.width = Math.floor(vp.width * dpr);
+      canvas.height = Math.floor(vp.height * dpr);
+      canvas.style.width = `${vp.width}px`;
+      canvas.style.height = `${vp.height}px`;
+      const capa = document.createElement('div');
+      capa.className = 'sb-cajas';
+      const texto = document.createElement('div');
+      texto.className = 'textLayer';
+      div.append(canvas, capa, texto);
+      hoja.append(div);
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null }).promise;
+      await new lib.TextLayer({ textContentSource: page.streamTextContent(), container: texto, viewport: vp }).render();
+      paginas.push({ n, div, capa, page, base });
+    }
+    pintarMarcasPdf();
+  };
+  // Recuadros (en fracciones de la página) de la selección, uno por línea
+  const cajasSeleccion = (r) => {
+    const out = [];
+    for (const rc of r.getClientRects()) {
+      if (rc.width < 1 || rc.height < 1) continue;
+      for (const pg of paginas) {
+        const b = pg.div.getBoundingClientRect();
+        if (rc.bottom <= b.top || rc.top >= b.bottom || rc.right <= b.left || rc.left >= b.right) continue;
+        const x = (Math.max(rc.left, b.left) - b.left) / b.width;
+        const y = (Math.max(rc.top, b.top) - b.top) / b.height;
+        const w = (Math.min(rc.right, b.right) - Math.max(rc.left, b.left)) / b.width;
+        const h = (Math.min(rc.bottom, b.bottom) - Math.max(rc.top, b.top)) / b.height;
+        // Un poco de margen para que no asome el borde de las letras
+        const mx = 1.5 / b.width;
+        const my = 1.5 / b.height;
+        out.push({ pagina: pg.n, x: Math.max(0, x - mx), y: Math.max(0, y - my), w: Math.min(1, w + 2 * mx), h: Math.min(1, h + 2 * my) });
+      }
+    }
+    return out;
+  };
+  const cruza = (a, b) => a.pagina === b.pagina && a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+  // ---------- Barra junto a la selección ----------
+  const seleccionEnHoja = () => {
+    const s = getSelection();
+    if (!s || s.isCollapsed || !s.rangeCount) return null;
+    const r = s.getRangeAt(0);
+    return hoja.contains(r.commonAncestorContainer) ? r : null;
+  };
+  const mostrarBarra = () => {
+    const r = seleccionEnHoja();
+    if (!r) { barra.hidden = true; return; }
+    const rc = r.getBoundingClientRect();
+    barra.hidden = false;
+    const top = rc.top - barra.offsetHeight - 8 < 8 ? rc.bottom + 8 : rc.top - barra.offsetHeight - 8;
+    barra.style.top = `${top}px`;
+    barra.style.left = `${Math.max(8, Math.min(innerWidth - barra.offsetWidth - 8, rc.left + rc.width / 2 - barra.offsetWidth / 2))}px`;
+  };
+  const alSoltar = () => setTimeout(mostrarBarra, 10);
+  hoja.addEventListener('mouseup', alSoltar);
+  hoja.addEventListener('touchend', alSoltar);
+  hoja.addEventListener('keyup', alSoltar);
+  const alMoverSeleccion = () => { if (!seleccionEnHoja()) barra.hidden = true; };
+  document.addEventListener('selectionchange', alMoverSeleccion);
+  const alDesplazar = () => { barra.hidden = true; };
+  addEventListener('scroll', alDesplazar, { passive: true });
+  addEventListener('hashchange', () => {
+    document.removeEventListener('selectionchange', alMoverSeleccion);
+    removeEventListener('scroll', alDesplazar);
+  }, { once: true });
+  barra.addEventListener('mousedown', (ev) => ev.preventDefault()); // que no se pierda la selección
+  barra.onclick = (ev) => {
+    const b = ev.target.closest('[data-sb]');
+    const r = seleccionEnHoja();
+    if (!b || !r) return;
+    // «Todas las veces»: cada aparición del texto seleccionado en el documento
+    if (b.dataset.sb === 'todas') {
+      const buscado = r.toString().trim();
+      if (!buscado) return;
+      let n = 0;
+      if (info.tipo === 'docx') {
+        for (const p of info.parrafos) {
+          for (let i = p.texto.indexOf(buscado); i >= 0; i = p.texto.indexOf(buscado, i + buscado.length)) {
+            sombrearDocx({ ini: p.ini + i, fin: p.ini + i + buscado.length }, true);
+            n++;
+          }
+        }
+        pintarDocx();
+      } else {
+        const w = document.createTreeWalker(hoja, NodeFilter.SHOW_TEXT);
+        const nodos = [];
+        for (let t = w.nextNode(); t; t = w.nextNode()) if (t.parentElement.closest('.textLayer')) nodos.push(t);
+        for (const t of nodos) {
+          for (let i = t.data.indexOf(buscado); i >= 0; i = t.data.indexOf(buscado, i + buscado.length)) {
+            const rr = document.createRange();
+            rr.setStart(t, i);
+            rr.setEnd(t, i + buscado.length);
+            const cajas = cajasSeleccion(rr).filter((c) => !marcas.some((m) => cruza(m, c) && Math.abs(m.x - c.x) < 0.002 && Math.abs(m.y - c.y) < 0.002));
+            marcas.push(...cajas.map((c) => ({ ...c, texto: buscado.slice(0, 300) })));
+            n++;
+          }
+        }
+        // Si el texto ocupa varias líneas no se encuentra trozo a trozo: al menos se sombrea la selección
+        if (!n) { marcas.push(...cajasSeleccion(r).map((c) => ({ ...c, texto: buscado.slice(0, 300) }))); n = 1; }
+        pintarMarcasPdf();
+      }
+      cambios = true;
+      toast(`Sombreado ${n} ${n === 1 ? 'vez' : 'veces'}`);
+      getSelection().removeAllRanges();
+      barra.hidden = true;
+      return;
+    }
+    const poner = b.dataset.sb === 'sombrear';
+    if (info.tipo === 'docx') {
+      const rango = rangoDocx(r);
+      if (!rango) return;
+      sombrearDocx(rango, poner);
+      cambios = true;
+      pintarDocx();
+    } else {
+      const cajas = cajasSeleccion(r);
+      if (!cajas.length) return;
+      if (poner) {
+        const texto = r.toString().trim().slice(0, 300);
+        marcas.push(...cajas.map((c) => ({ ...c, texto })));
+      } else {
+        marcas = marcas.filter((m) => !cajas.some((c) => cruza(m, c)));
+      }
+      cambios = true;
+      pintarMarcasPdf();
+    }
+    getSelection().removeAllRanges();
+    barra.hidden = true;
+  };
+
+  $('#sbQuitarTodo', el).onclick = () => {
+    if (!marcas.length) return;
+    marcas = [];
+    cambios = true;
+    if (info.tipo === 'docx') pintarDocx(); else pintarMarcasPdf();
+  };
+
+  // PDF tapado: cada página como imagen con los recuadros negros (el texto tapado no queda en el archivo)
+  const pdfTapado = async () => {
+    const { PDFDocument } = await cargarPdfLib();
+    const salida = await PDFDocument.create();
+    for (const pg of paginas) {
+      const vp = pg.page.getViewport({ scale: Math.min(2.2, 1800 / pg.base.width) });
+      const c = document.createElement('canvas');
+      c.width = Math.floor(vp.width);
+      c.height = Math.floor(vp.height);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      await pg.page.render({ canvasContext: ctx, viewport: vp }).promise;
+      ctx.fillStyle = '#000';
+      for (const m of marcas.filter((x) => x.pagina === pg.n)) ctx.fillRect(m.x * c.width, m.y * c.height, m.w * c.width, m.h * c.height);
+      const jpg = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.9));
+      const img = await salida.embedJpg(await jpg.arrayBuffer());
+      const p = salida.addPage([pg.base.width, pg.base.height]);
+      p.drawImage(img, { x: 0, y: 0, width: pg.base.width, height: pg.base.height });
+    }
+    return new Blob([await salida.save()], { type: 'application/pdf' });
+  };
+
+  $('#sbGuardar', el).onclick = async () => {
+    const b = $('#sbGuardar', el);
+    b.disabled = true;
+    b.innerHTML = `${ico('check')}Guardando…`;
+    try {
+      if (info.tipo === 'docx') {
+        await api(`/documentos/${id}/sombreado`, { method: 'PUT', body: { marcas } });
+      } else {
+        const form = new FormData();
+        form.append('marcas', JSON.stringify(marcas));
+        if (marcas.length) form.append('archivo', await pdfTapado(), 'tapado.pdf');
+        await api(`/documentos/${id}/sombreado-pdf`, { method: 'POST', form });
+      }
+      invalidar('documentos');
+      toast(marcas.length ? 'Sombreado guardado' : 'Sombreado quitado: el documento vuelve a ser el original');
+      go(volver);
+    } catch (err) {
+      toast(err.message, 'error');
+      b.disabled = false;
+      b.innerHTML = `${ico('check')}Guardar`;
+    }
+  };
+
+  if (info.tipo === 'docx') pintarDocx();
+  else {
+    // Se dibuja cuando la vista ya está en la página (hace falta su ancho)
+    setTimeout(() => cargarPdf().catch((err) => { hoja.innerHTML = `<div class="error">${esc(err.message || 'No se pudo abrir el PDF')}</div>`; }), 0);
+  }
+}
+
+function visor(doc) {
+  const ext = extDe(doc);
+  const url = `/api/documentos/${doc.id}/archivo`;
+  let html;
+  if (IMAGENES.includes(ext)) html = `<img class="visor-img" src="${url}" alt="${esc(doc.nombre)}">`;
+  else if (ext === 'pdf') html = `<iframe class="visor" src="${url}" title="${esc(doc.nombre)}"></iframe><p class="muted">Si no se ve (en algunos móviles pasa), usa el botón «Abrir».</p>`;
+  else html = `<div class="nota">${ico('file', 'sm')}<span>Los archivos ${esc(ext.toUpperCase())} no se pueden previsualizar aquí. Usa «Descargar» para abrirlo.</span></div>`;
+  const n = numFragmentos(doc);
+  const aviso = n ? `<p class="nota">${ico('file-pen-line', 'sm')}<span>Tiene ${n} fragmento${n === 1 ? '' : 's'} sombreado${n === 1 ? '' : 's'}: es lo que se ve, se descarga y se comparte. El original sigue en Venia; para cambiarlo usa «Sombrear».</span></p>` : '';
+  return `${aviso}${html}<p class="muted" style="margin-bottom:0">${esc(doc.nombre_original || '')} · ${fTam(doc.tamano)}</p>`;
+}
+
+async function vistaFicha(el, e, id, q = {}) {
+  const d = def(e);
+  const conPlantillas = e === 'clientes' || e === 'expedientes';
+  const [D, plantillas] = await Promise.all([datos(), conPlantillas ? api('/plantillas').catch(() => []) : null]);
+  const r = D[e].find((x) => x.id === id);
+  if (!r) throw new Error(`${d.singular} no encontrado`);
+
+  const acciones = [];
+  if (e === 'facturas') {
+    acciones.push(`<a class="btn" href="#/e/facturas/${id}/imprimir">${ico('printer')}Imprimir o PDF</a>`);
+    if (r.estado === 'Borrador') acciones.push(`<button class="btn primary" data-estado="Emitida">${ico('send')}Emitir factura</button>`);
+    if (r.estado === 'Emitida' && moduloVisible('pagos')) {
+      const q2 = new URLSearchParams({ cliente_id: r.cliente_id, factura_id: r.id, importe: String(pendienteFactura(D, r)), volver: `#/e/facturas/${r.id}` });
+      if (r.expediente_id) q2.set('expediente_id', r.expediente_id);
+      acciones.push(`<a class="btn primary" href="#/e/pagos/nuevo?${q2}">${ico('wallet')}Registrar pago</a>`);
+    }
+    if (r.estado === 'Emitida') acciones.push(`<button class="btn primary" data-estado="Pagada">${ico('circle-check')}Marcar como pagada</button>`);
+  }
+  if (e === 'documentos' && r.url) {
+    acciones.push(`<a class="btn primary" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${ico('external-link')}Abrir en ${esc(servicioEnlace(r.url))}</a>`);
+  } else if (e === 'documentos') {
+    acciones.push(`<a class="btn" href="/api/documentos/${id}/archivo" target="_blank" rel="noopener">${ico('external-link')}Abrir</a>`);
+    acciones.push(`<a class="btn" href="/api/documentos/${id}/archivo?descargar">${ico('download')}Descargar</a>`);
+    if (puedeSombrear(r)) acciones.push(`<a class="btn" href="#/e/documentos/${id}/sombrear">${ico('file-pen-line')}Sombrear</a>`);
+  }
+  if (e === 'plazos' && !r.completado) acciones.push(`<button class="btn primary" data-completar>${ico('check')}Marcar como hecho</button>`);
+  if (!(e === 'facturas' && r.estado === 'Anulada')) {
+    acciones.push(`<a class="btn" href="#/e/${e}/${id}/editar">${ico('pencil')}${e === 'facturas' && r.estado !== 'Borrador' ? 'Cambiar estado' : 'Editar'}</a>`);
+  }
+  if (!(e === 'facturas' && r.estado !== 'Borrador')) acciones.push(`<button class="btn danger" data-borrar>${ico('trash-2')}Borrar</button>`);
+
+  // El campo que da nombre a la ficha ya está en el título, no se repite.
+  const campos = d.fields.filter((f) => f.type !== 'lines' && !(e === 'facturas' && f.computed) && f.name !== d.display
+    && !(e === 'clientes' && f.name === 'nif') // el DNI ya va en la cabecera
+    && !f.soloEnlace // el enlace tiene su propio bloque
+    && r[f.name] != null && r[f.name] !== '' && !(f.type === 'checkbox' && !r[f.name]));
+  // Resumen (agenda y cobros) dentro del bloque de datos de la ficha de cliente o asunto
+  const ctxResumen = e === 'clientes' ? 'cliente' : e === 'expedientes' ? 'asunto' : null;
+  const resumenArriba = ctxResumen && visible(`${ctxResumen}:resumen-arriba`) ? resumenFicha(D, e, r) : '';
+  const pieRegistro = r.creado_por || r.created_at
+    ? `<p class="pie-registro">${ico('clock', 'sm')}<span>Creado</span>${r.creado_por ? ` <span>por</span> <strong>${esc(r.creado_por)}</strong>` : ''}${r.created_at ? ` · ${esc(fFechaHora(r.created_at))}` : ''}</p>`
+    : '';
+  // Cliente y asunto: las notas van a la derecha de los datos (aprovechan el hueco); debajo, el resumen
+  const notasAparte = !!ctxResumen && campos.some((f) => f.name === 'notas');
+  const celda = (f) => `
+    <div class="${f.type === 'textarea' && !notasAparte ? 'full' : ''}"><dt>${esc(f.label)}</dt><dd>${fmtValor(f, r[f.name], D)}</dd></div>`;
+  const datosHtml = `<dl class="ficha">${campos.filter((f) => !(notasAparte && f.name === 'notas')).map(celda).join('')}</dl>`;
+  const fNotas = campos.find((f) => f.name === 'notas');
+  let cuerpo = `<section class="seccion">${notasAparte
+    ? `<div class="ficha-con-notas">${datosHtml}<dl class="ficha ficha-notas">${celda(fNotas)}</dl></div>`
+    : datosHtml}${resumenArriba}${pieRegistro}</section>`;
+  if (e === 'facturas') {
+    cuerpo += seccion('Conceptos', `${tablaLineas(r)}<div class="totales">${htmlTotales(r, r.iva, r.irpf, r.provision_aplicada)}</div>`);
+  }
+  if (e === 'documentos' && r.url) {
+    cuerpo += seccion('Documento externo', `<p class="enlace-externo">${ico('external-link', 'sm')}<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.url)}</a></p>
+      <p class="muted" style="margin:0">Está guardado en ${esc(servicioEnlace(r.url))}. Para verlo necesitas tener acceso a ese sitio.</p>`);
+  } else if (e === 'documentos') cuerpo += seccion('Vista previa', visor(r));
+  // La documentación va primero, justo debajo de los datos.
+  // Solo las secciones visibles según Configuración (módulo y sección de esa ficha)
+  const ctx = e === 'clientes' ? 'cliente' : e === 'expedientes' ? 'asunto' : null;
+  const relacionadas = (d.related || []).filter((re) => (ctx ? seccionVisible(ctx, re) : moduloVisible(re)));
+  if (relacionadas[0] === 'documentos') cuerpo += seccionRelacionada(D, e, r, relacionadas.shift());
+  if (e === 'expedientes' || e === 'clientes') cuerpo += resumenEconomico(D, e, r);
+  for (const re of relacionadas) cuerpo += seccionRelacionada(D, e, r, re);
+
+  // Cliente: DNI en la cabecera (con aviso si falta) y dos vistas, general y por asuntos.
+  let sub = `<a href="#/e/${e}">${esc(d.label)}</a>${e === 'facturas' ? badgeEstado(r.estado) : ''}`;
+  let pestanas = '';
+  let avisoDni = '';
+  if (e === 'clientes') {
+    const tipoDoc = r.tipo === 'Empresa' ? 'CIF' : 'DNI';
+    sub += r.nif ? `<span class="dni">${tipoDoc} <strong>${esc(r.nif)}</strong></span>` : `<span class="badge warn">Falta ${tipoDoc}</span>`;
+    if (!r.nif) {
+      avisoDni = `
+        <form class="aviso aviso-dni" id="fDni" novalidate>
+          ${ico('triangle-alert', 'sm')}
+          <label for="dniRapido">Falta el ${tipoDoc} de este cliente. Añádelo para que salga en facturas y plantillas:</label>
+          <div class="fila"><input id="dniRapido" name="nif" placeholder="${r.tipo === 'Empresa' ? 'B12345678' : '12345678Z'}" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+          <button class="btn small primary" type="submit">Guardar</button></div>
+        </form>`;
+    }
+    const nAsuntos = D.expedientes.filter((x) => x.cliente_id === r.id).length;
+    // La pestaña «Por asuntos» se puede ocultar en Configuración
+    const conPestana = visible('cliente:por-asuntos');
+    const porAsuntos = conPestana && q.vista === 'asuntos';
+    pestanas = conPestana ? `
+      <div class="pestanas" role="tablist" aria-label="Vistas del cliente">
+        <a role="tab" href="#/e/clientes/${r.id}" aria-selected="${!porAsuntos}" ${porAsuntos ? '' : 'aria-current="page"'}>${ico('layout-dashboard', 'sm')}Vista general</a>
+        <a role="tab" href="#/e/clientes/${r.id}?vista=asuntos" aria-selected="${porAsuntos}" ${porAsuntos ? 'aria-current="page"' : ''}>${ico('folder-open', 'sm')}Por asuntos <span class="cuenta">${nAsuntos}</span></a>
+      </div>` : '';
+    if (porAsuntos) cuerpo = vistaPorAsuntos(D, r, q.asunto === 'sin' ? 'sin' : Number(q.asunto) || null);
+  }
+
+  el.innerHTML = `
+    <div class="page-head">
+      <div class="titulo-volver">${botonVolver(destinoVolver(`#/e/${e}/${id}`, `#/e/${e}`))}<div><h1>${ico(d.icon)}${esc(nombre(e, r))}</h1><div class="sub">${sub}</div></div></div>
+      <div class="acciones">${acciones.join('')}</div>
+    </div>
+    ${avisoDni}
+    ${pestanas}
+    ${cuerpo}`;
+
+  const fDni = $('#fDni', el);
+  if (fDni) {
+    fDni.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const nif = $('#dniRapido', el).value.trim().toUpperCase().replace(/[\s.-]/g, '');
+      if (!nif) return toast('Escribe el DNI, NIE o CIF', 'error');
+      const fallo = errorNif(nif);
+      if (fallo) return toast(fallo, 'error');
+      try {
+        await api(`/clientes/${r.id}`, { method: 'PUT', body: { nif } });
+        invalidar('clientes');
+        toast('DNI guardado');
+        render({ mantenerScroll: true });
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+  }
+  // Se hace después de que la vista entre en la página (render la inserta al terminar).
+  if (e === 'clientes' || e === 'expedientes') prepararPlegables(el);
+  for (const b of $$('.resumen-ficha [data-ir]', el)) {
+    b.onclick = () => {
+      if (b.dataset.ir === 'por-asuntos') return go(`#/e/clientes/${r.id}?vista=asuntos`);
+      const d2 = $(`[data-plegable="${b.dataset.ir}"]`, el);
+      if (!d2) return;
+      d2.open = true;
+      d2.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    };
+  }
+  if (q.asunto) setTimeout(() => document.getElementById(`asunto-${q.asunto === 'sin' ? 'sin' : Number(q.asunto)}`)?.scrollIntoView({ block: 'start' }), 0);
+
+  const borrar = $('[data-borrar]', el);
+  if (borrar && e === 'clientes') {
+    borrar.onclick = () => dialogoBorrarCliente(r);
+  } else if (borrar) {
+    borrar.onclick = async () => {
+      if (!(await confirmar(ING() ? `Delete “${nombre(e, r)}”? This cannot be undone.` : `¿Borrar ${d.singular.toLowerCase()} «${nombre(e, r)}»? No se puede deshacer.`))) return;
+      try {
+        await api(`/${e}/${id}`, { method: 'DELETE' });
+        invalidar(e, ...(e === 'facturas' ? ['gastos'] : e === 'pagos' ? ['facturas'] : []));
+        toast('Borrado');
+        const padre = r.expediente_id ? `#/e/expedientes/${r.expediente_id}` : r.cliente_id ? `#/e/clientes/${r.cliente_id}` : `#/e/${e}`;
+        go(destinoVolver(`#/e/${e}/${id}`, padre));
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+  }
+  for (const b of $$('[data-estado]', el)) {
+    b.onclick = async () => {
+      if (b.dataset.estado === 'Emitida' && !(await confirmar(t('Al emitirla se le asigna número y ya no se podrá modificar ni borrar (solo anular). ¿Emitir?'), { boton: t('Emitir') }))) return;
+      try {
+        await api(`/facturas/${id}`, { method: 'PUT', body: { estado: b.dataset.estado } });
+        invalidar('facturas', 'gastos');
+        toast(b.dataset.estado === 'Emitida' ? 'Factura emitida' : 'Factura marcada como pagada');
+        render({ mantenerScroll: true });
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+  }
+  const completar = $('[data-completar]', el);
+  if (completar) {
+    completar.onclick = async () => {
+      try {
+        await api(`/plazos/${id}`, { method: 'PUT', body: { completado: true } });
+        invalidar('plazos');
+        render({ mantenerScroll: true });
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+  }
+  if (conPlantillas) prepararGenerar(el, plantillas || []);
+}
+
+// Activa cada bloque «Generar documento desde plantilla» de la pantalla (puede haber uno por asunto).
+function prepararGenerar(el, plantillas) {
+  for (const bloque of $$('.generar[data-cliente]', el)) {
+    const sel = $('[data-g-plantilla]', bloque);
+    const btn = $('[data-g-btn]', bloque);
+    sel.innerHTML = plantillas.length
+      ? plantillas.map((p) => `<option value="${esc(p.id)}">${esc(p.nombre)}${p.base ? '' : ' (propia)'}</option>`).join('')
+      : '<option value="">No hay plantillas</option>';
+    const asunto = $('[data-g-asunto]', bloque);
+    const tapar = $('[data-g-sombrear]', bloque);
+    const campoNombre = $('[data-g-nombre]', bloque);
+    let formato = 'docx';
+    const textoBoton = () => `${ico('download')}Generar ${formato === 'pdf' ? 'PDF' : 'Word'}`;
+    // Nombre propuesto: plantilla - cliente - asunto (sin el cliente si los datos van tapados). Se puede cambiar.
+    const propuesto = () => {
+      const plantilla = plantillas.find((p) => p.id === sel.value)?.nombre || '';
+      const num = asunto.selectedOptions[0]?.dataset.numero;
+      return tapar.checked
+        ? `${plantilla}${num ? ` - ${num}` : ''} (datos tapados)`
+        : `${plantilla} - ${bloque.dataset.clienteNombre}${num ? ` - ${num}` : ''}`;
+    };
+    const proponer = () => { if (!campoNombre.dataset.editado) campoNombre.value = propuesto(); };
+    campoNombre.oninput = () => { campoNombre.dataset.editado = campoNombre.value.trim() ? '1' : ''; };
+    sel.addEventListener('change', proponer);
+    asunto.addEventListener('change', proponer);
+    tapar.addEventListener('change', proponer);
+    proponer();
+    for (const b of $$('[data-g-formato]', bloque)) {
+      b.onclick = () => {
+        formato = b.dataset.gFormato;
+        for (const x of $$('[data-g-formato]', bloque)) x.setAttribute('aria-pressed', String(x === b));
+        btn.innerHTML = textoBoton();
+      };
+    }
+    btn.onclick = async () => {
+      if (!sel.value) return;
+      btn.disabled = true;
+      btn.innerHTML = `${ico('download')}${formato === 'pdf' ? 'Creando PDF…' : 'Generando…'}`;
+      try {
+        const doc = await api(`/plantillas/${encodeURIComponent(sel.value)}/generar`, {
+          method: 'POST',
+          body: { cliente_id: Number(bloque.dataset.cliente), expediente_id: asunto.value || null, sombrear: tapar.checked, formato, nombre: campoNombre.value.trim() || propuesto() },
+        });
+        invalidar('documentos');
+        descargar(`/api/documentos/${doc.id}/archivo?descargar`);
+        toast('Documento generado y guardado en la documentación');
+        render({ mantenerScroll: true });
+      } catch (err) {
+        toast(err.message, 'error');
+        btn.disabled = false;
+        btn.innerHTML = textoBoton();
+      }
+    };
+  }
+}
+
+// ===================== Formularios =====================
+function valorPorDefecto(f) {
+  if (f.default === '@today') return hoy();
+  if (f.default === '@now') return ahora();
+  return f.default ?? '';
+}
+
+function campoHTML(f, v, D) {
+  const id = `f_${f.name}`;
+  const req = f.required ? 'required' : '';
+  const val = v ?? '';
+  const ph = f.placeholder ? `placeholder="${esc(f.placeholder)}"` : '';
+  const ayuda = f.help ? `<small>${esc(f.help)}</small>` : '';
+  if (f.type === 'checkbox') {
+    return `<div class="campo"><label class="check"><input type="checkbox" id="${id}" name="${f.name}" ${val ? 'checked' : ''}> ${esc(f.label)}</label>${ayuda}</div>`;
+  }
+  let input;
+  switch (f.type) {
+    case 'textarea':
+      input = `<textarea id="${id}" name="${f.name}" rows="3" ${req} ${ph}>${esc(val)}</textarea>`;
+      break;
+    case 'select':
+      input = `<select id="${id}" name="${f.name}" ${req}>
+        ${!f.required && f.default === undefined ? '<option value=""></option>' : ''}
+        ${f.options.map((o) => `<option ${o === val ? 'selected' : ''}>${esc(o)}</option>`).join('')}
+      </select>`;
+      break;
+    case 'ref': {
+      const opciones = [...(D[f.ref] || [])].sort((a, b) => nombre(f.ref, a).localeCompare(nombre(f.ref, b), 'es'));
+      input = `<select id="${id}" name="${f.name}" ${req} data-ref="${f.ref}">
+        <option value="">${f.required ? '— Selecciona —' : '— Ninguno —'}</option>
+        ${opciones.map((o) => `<option value="${o.id}" ${o.id === Number(val) ? 'selected' : ''} ${f.ref === 'expedientes' ? `data-cliente="${o.cliente_id ?? ''}" ${['Cerrado', 'Archivado'].includes(o.estado) ? 'data-cerrado="1"' : ''}` : ''}${f.ref === 'facturas' ? ` data-cliente="${o.cliente_id ?? ''}" data-pendiente="${pendienteFactura(D, o)}" ${['Emitida', 'Pagada'].includes(o.estado) ? '' : 'data-cerrado="1"'}` : ''}>${esc(nombre(f.ref, o))}</option>`).join('')}
+      </select>`;
+      break;
+    }
+    case 'number':
+    case 'money':
+      input = `<input type="number" id="${id}" name="${f.name}" step="${f.type === 'money' ? '0.01' : 'any'}" inputmode="decimal" value="${esc(val)}" ${req} ${ph}>`;
+      if (f.type === 'money') input = `<div class="con-unidad">${input}<span aria-hidden="true">€</span></div>`;
+      break;
+    case 'date': input = `<input type="date" id="${id}" name="${f.name}" value="${esc(val)}" ${req}>`; break;
+    case 'datetime': input = `<input type="datetime-local" id="${id}" name="${f.name}" value="${esc(val)}" ${req}>`; break;
+    case 'time': input = `<input type="time" id="${id}" name="${f.name}" value="${esc(val)}" ${req}>`; break;
+    case 'email': input = `<input type="email" id="${id}" name="${f.name}" value="${esc(val)}" autocomplete="off" ${req} ${ph}>`; break;
+    case 'url': input = `<input type="url" id="${id}" name="${f.name}" value="${esc(val)}" inputmode="url" autocapitalize="none" autocorrect="off" ${req} ${ph}>`; break;
+    case 'tel': input = `<input type="tel" id="${id}" name="${f.name}" value="${esc(val)}" ${req} ${ph}>`; break;
+    default: input = `<input type="text" id="${id}" name="${f.name}" value="${esc(val)}" ${req} ${ph}>`;
+  }
+  return `<div class="campo ${f.type === 'textarea' ? 'full' : ''}"><label for="${id}">${esc(f.label)}${f.required ? ' *' : ''}</label>${input}${ayuda}</div>`;
+}
+
+function leerFormulario(form, campos) {
+  const body = {};
+  for (const f of campos) {
+    if (f.type === 'lines' || f.readonly || f.computed) continue;
+    const input = form.elements.namedItem(f.name);
+    if (!input) continue;
+    body[f.name] = f.type === 'checkbox' ? input.checked : input.value;
+  }
+  return body;
+}
+
+const lineaHTML = (l = {}) => `
+  <div class="linea ${l.suplido ? 'es-suplido' : ''}" data-gasto="${l.gasto_id || ''}">
+    <input class="l-concepto" placeholder="Concepto" value="${esc(l.concepto || '')}" aria-label="Concepto">
+    <input class="l-cantidad" type="number" step="any" inputmode="decimal" value="${esc(l.cantidad ?? 1)}" aria-label="Cantidad">
+    <input class="l-precio" type="number" step="0.01" inputmode="decimal" value="${esc(l.precio ?? '')}" placeholder="Precio €" aria-label="Precio">
+    <label class="l-sup" title="Suplido: gasto pagado en nombre del cliente, sin IVA ni retención"><input type="checkbox" class="l-suplido" ${l.suplido ? 'checked' : ''}><span class="solo-movil">Suplido</span></label>
+    <button type="button" class="btn small icono l-quitar" aria-label="Quitar concepto">${ico('x', 'sm')}</button>
+  </div>`;
+
+function leerLineas(cont) {
+  return $$('.linea', cont).map((row) => ({
+    concepto: $('.l-concepto', row).value.trim(),
+    cantidad: Number($('.l-cantidad', row).value || 0),
+    precio: Number($('.l-precio', row).value || 0),
+    suplido: $('.l-suplido', row).checked,
+    gasto_id: Number(row.dataset.gasto) || null,
+  })).filter((l) => l.concepto || l.precio);
+}
+
+// Cliente y asunto coherentes en un formulario: el desplegable de asuntos solo muestra
+// los del cliente elegido, y al elegir un asunto se rellena su cliente.
+// Cliente y asunto enlazados: el desplegable de asuntos solo ofrece los abiertos del cliente elegido.
+// Si el registro no tiene campo cliente (juicios, plazos), hay un selector «Cliente» solo para filtrar.
+function enlazarFactura(form) {
+  const selF = form.elements.namedItem('factura_id');
+  const selC = form.elements.namedItem('cliente_id');
+  if (!selF || !selC) return;
+  const elegida = selF.value;
+  const filtrar = () => {
+    for (const o of selF.options) {
+      if (!o.value) continue;
+      o.hidden = (!!selC.value && o.dataset.cliente !== selC.value) || (o.dataset.cerrado === '1' && o.value !== elegida);
+    }
+    if (selF.selectedOptions[0]?.hidden) selF.value = '';
+  };
+  selC.addEventListener('change', filtrar);
+  selF.addEventListener('change', () => {
+    const o = selF.selectedOptions[0];
+    if (!o?.value) return;
+    if (o.dataset.cliente && selC.value !== o.dataset.cliente) { selC.value = o.dataset.cliente; selC.dispatchEvent(new Event('change', { bubbles: true })); }
+    const imp = form.elements.namedItem('importe');
+    if (imp && !imp.value && Number(o.dataset.pendiente) > 0) imp.value = o.dataset.pendiente;
+  });
+  filtrar();
+}
+
+function enlazarClienteAsunto(form) {
+  const filtro = form.querySelector('[data-filtro-cliente]');
+  const selCliente = form.elements.namedItem('cliente_id') || filtro;
+  const selExp = form.elements.namedItem('expediente_id');
+  if (!selExp) return;
+  const elegido = selExp.value;
+  const filtrar = () => {
+    const c = selCliente?.value || '';
+    for (const o of selExp.options) {
+      if (!o.value) continue;
+      const delCliente = c === '__sin' ? !o.dataset.cliente : !c || o.dataset.cliente === c || (!filtro && !o.dataset.cliente);
+      // Los cerrados y archivados no se ofrecen (salvo el que ya tenía el registro)
+      o.hidden = !delCliente || (o.dataset.cerrado === '1' && o.value !== elegido);
+    }
+    if (selExp.selectedOptions[0]?.hidden) selExp.value = '';
+  };
+  selExp.addEventListener('change', () => {
+    if (!selCliente) return;
+    const c = selExp.selectedOptions[0]?.dataset.cliente;
+    if (!selExp.value) return;
+    const nuevo = c || (filtro ? '__sin' : selCliente.value);
+    if (selCliente.value !== nuevo) { selCliente.value = nuevo; filtrar(); }
+  });
+  selCliente?.addEventListener('change', filtrar);
+  // Al editar, el filtro arranca en el cliente del asunto que ya tiene
+  if (filtro && selExp.value) filtro.value = selExp.selectedOptions[0]?.dataset.cliente || '__sin';
+  filtrar();
+}
+
+function provisionDisponible(D, clienteId, expId, facturaId) {
+  const k = expId ? 'expediente_id' : 'cliente_id';
+  const v = expId || clienteId;
+  if (!v) return 0;
+  const recibidas = sum(D.provisiones.filter((p) => p[k] === v), 'importe');
+  const aplicadas = sum(D.facturas.filter((f) => f[k] === v && f.id !== facturaId && f.estado !== 'Anulada'), 'provision_aplicada');
+  return red(recibidas - aplicadas);
+}
+
+// ----- Convertir citas, plazos y juicios entre sí -----
+const TIPOS_AGENDA = [['citas', 'Cita'], ['plazos', 'Plazo'], ['juicios', 'Juicio o vista']];
+// Registros que vienen de una cita importada: «Importado de Outlook» (o Google)
+const textoImportado = (proveedor) => `Importado de ${PROVEEDORES_CAL[proveedor]?.nombre || 'tu calendario'}`;
+const badgeImportado = (proveedor, cls = '') => `<span class="badge-origen ${cls}">${ico('calendar-days', 'sm')}<span>${esc(textoImportado(proveedor))}</span></span>`;
+// Cita importada (de /outlook/eventos) por su clave «uid|inicio»
+const claveExterno = (o) => `${o.uid}|${o.inicio}`;
+function valoresConvertidos(de, r, a) {
+  // Desde una cita importada: se toma como una cita (título, fecha, lugar y su nota)
+  if (de === 'externo') {
+    const fecha = r.todo_el_dia ? r.inicio.slice(0, 10) : r.inicio.slice(0, 16);
+    if (a === 'citas') return { titulo: r.titulo, fecha: fecha.length === 10 ? `${fecha}T10:00` : fecha, lugar: r.lugar || '', notas: r.nota || '' };
+    return valoresConvertidos('citas', { titulo: r.titulo, fecha, lugar: r.lugar, notas: r.nota }, a);
+  }
+  const texto = de === 'citas' ? r.titulo : de === 'plazos' ? r.descripcion : [r.tipo, r.juzgado].filter(Boolean).join(' · ');
+  const fechaHora = r.fecha?.length === 10 ? `${r.fecha}T10:00` : r.fecha;
+  const notas = [r.notas, de === 'juicios' && r.resultado ? `Resultado: ${r.resultado}` : '', de === 'citas' && r.lugar && a !== 'citas' ? `Lugar: ${r.lugar}` : '']
+    .filter(Boolean).join('\n');
+  const v = { expediente_id: r.expediente_id || '' };
+  if (a === 'citas') Object.assign(v, { titulo: texto, fecha: fechaHora, cliente_id: r.cliente_id || '', lugar: de === 'juicios' ? [r.juzgado, r.sala && `Sala ${r.sala}`].filter(Boolean).join(', ') : '', notas });
+  if (a === 'plazos') Object.assign(v, { descripcion: texto, fecha: (r.fecha || '').slice(0, 10), notas });
+  if (a === 'juicios') Object.assign(v, { tipo: 'Juicio', fecha: fechaHora, notas: [de === 'citas' ? r.titulo : r.descripcion, notas].filter(Boolean).join('\n') });
+  return v;
+}
+function enlaceConvertir(de, id, a, volver) {
+  if (a === de) return de === 'externo' ? volver || '#/agenda' : `#/e/${de}/${id}${volver ? `?volver=${encodeURIComponent(volver)}` : ''}`;
+  const params = new URLSearchParams({ convertir: `${de}:${id}` });
+  if (volver) params.set('volver', volver);
+  return `#/e/${a}/nuevo?${params}`;
+}
+
+async function vistaForm(el, e, id, q) {
+  const d = def(e);
+  const D = await datos();
+  const r = id ? D[e].find((x) => x.id === id) : null;
+  if (id && !r) throw new Error(`${d.singular} no encontrado`);
+  const bloqueada = e === 'facturas' && r && r.estado !== 'Borrador';
+  if (e === 'facturas' && r?.estado === 'Anulada') throw new Error('Una factura anulada no se puede modificar');
+  // Sin ficha propia (plazos, citas, juicios): al terminar se vuelve a la pantalla de la que se vino
+  const anterior = S.anterior && !S.anterior.startsWith(`#/e/${e}/${id}`) ? S.anterior : null;
+  const volver = volverValido(q.volver) || (SIN_FICHA.has(e) && id ? volverValido(anterior) : null);
+  const cancelar = volver || (id && !SIN_FICHA.has(e) ? `#/e/${e}/${id}` : `#/e/${e}`);
+
+  // Convertir: ?convertir=citas:12 en el formulario nuevo de otro tipo
+  const conv = String(q.convertir || '');
+  const deConv = conv.slice(0, conv.indexOf(':'));
+  const idConv = conv.slice(conv.indexOf(':') + 1);
+  const original = !r && SIN_FICHA.has(e) && deConv !== e
+    ? (deConv === 'externo' ? D.externos.find((x) => claveExterno(x) === idConv) : SIN_FICHA.has(deConv) ? D[deConv]?.find((x) => x.id === Number(idConv)) : null)
+    : null;
+  // De qué calendario viene (si viene de una cita importada)
+  const proveedorOrigen = r?.origen || (deConv === 'externo' && original ? D.calendario?.proveedor || 'outlook' : null);
+  const convertidos = original ? valoresConvertidos(deConv, original, e) : {};
+  const valores = {};
+  for (const f of d.fields) {
+    if (r) valores[f.name] = r[f.name];
+    else if (f.name in convertidos) valores[f.name] = convertidos[f.name];
+    else if (q[f.name] != null) valores[f.name] = q[f.name];
+    else valores[f.name] = valorPorDefecto(f);
+  }
+  // Selector «Tipo» (cita, plazo o juicio) al editar uno existente o al convertirlo
+  const tipoBase = original ? deConv : e;
+  const idBase = original ? (deConv === 'externo' ? claveExterno(original) : original.id) : id;
+  // El tipo es cita, plazo o juicio; que venga del calendario lo indica la etiqueta fija de arriba a la derecha
+  const opcionesTipo = TIPOS_AGENDA.filter(([t]) => moduloVisible(t));
+  const selectorTipo = SIN_FICHA.has(e) && (r || original) ? `
+    <div class="tipo-agenda campo full">
+      <span class="etiqueta-campo">Tipo de registro</span>
+      <div class="segmentado" role="group" aria-label="Tipo de registro">
+        ${opcionesTipo.map(([t, txt]) => `<a class="seg-opcion tipo-${t}" href="${enlaceConvertir(tipoBase, idBase, t, volver)}" aria-pressed="${t === e}">${esc(txt)}</a>`).join('')}
+      </div>
+      ${original ? `<p class="nota">${ico('refresh-cw', 'sm')}<span>${deConv === 'externo'
+        ? `La cita «${esc(original.titulo)}» pasa a ser ${esc(TIPOS_AGENDA.find(([t]) => t === e)[1].toLowerCase())}. Completa los datos y guarda. En tu calendario no cambia nada.`
+        : `Vas a convertir ${esc(def(deConv).singular.toLowerCase())} «${esc(nombre(deConv, original, false))}» en ${esc(TIPOS_AGENDA.find(([t]) => t === e)[1].toLowerCase())}. Revisa los datos: al guardar se crea con este tipo y se borra ${FEMENINOS.has(def(deConv).singular) ? 'la' : 'el'} ${esc(def(deConv).singular.toLowerCase())} anterior.`}</span></p>` : ''}
+    </div>` : '';
+
+  let campos = d.fields.filter((f) => !f.computed && !(f.readonly && !r) && !(f.soloEnlace && !r?.url));
+  if (bloqueada) campos = [{ ...campo('facturas', 'estado'), options: ['Emitida', 'Pagada', 'Anulada'] }];
+
+  const htmlCampo = (f) => {
+    if (f.readonly) return `<div class="campo"><label>${esc(f.label)}</label><div class="solo-lectura">${fmtValor(f, valores[f.name], D) || '—'}</div></div>`;
+    if (f.type === 'lines') {
+      const lineas = valores.lineas?.length ? valores.lineas : [{}];
+      return `<div class="campo full">
+        <label>${esc(f.label)}</label>
+        <div class="lineas" id="lineas">
+          <div class="linea-head"><span>Concepto</span><span>Cantidad</span><span>Precio (€)</span><span>Suplido</span><span></span></div>
+          ${lineas.map(lineaHTML).join('')}
+        </div>
+        <div class="lineas-acciones">
+          <button type="button" class="btn small" id="addLinea">${ico('plus', 'sm')}Concepto</button>
+          ${moduloVisible('gastos') ? `<button type="button" class="btn small" id="addGastos">${ico('banknote', 'sm')}Añadir gastos pendientes como suplidos</button>` : ''}
+        </div>
+        <small>Marca «Suplido» en los gastos pagados en nombre del cliente (tasas, procurador…): no llevan IVA ni retención.</small>
+        <div class="totales" id="totales"></div>
+        <div id="provHint"></div>
+      </div>`;
+    }
+    // Plazo: en lugar de la casilla «Completado», el botón verde «Marcar como hecho» (o deshacerlo si ya lo está)
+    if (e === 'plazos' && f.name === 'completado') {
+      if (!r) return '';
+      return `<div class="campo campo-hecho"><span class="etiqueta-campo">Estado</span>${r.completado
+        ? `<div class="hecho-fila"><span class="badge ok">${ico('check', 'sm')}Hecho</span><button type="button" class="btn small" data-hecho-form="0">${ico('refresh-cw', 'sm')}Marcar como pendiente</button></div>`
+        : `<div><button type="button" class="btn btn-completar" data-hecho-form="1">${ico('check')}Marcar como hecho</button></div>`}</div>`;
+    }
+    if (f.name === 'expediente_id' && !d.fields.some((x) => x.name === 'cliente_id')) {
+      // Clientes con algún asunto abierto (y el del asunto ya elegido)
+      const actual = D.expedientes.find((x) => x.id === Number(valores.expediente_id));
+      const abiertos = D.expedientes.filter((x) => !['Cerrado', 'Archivado'].includes(x.estado) || x === actual);
+      const ids = new Set(abiertos.map((x) => x.cliente_id).filter(Boolean));
+      const clientes = D.clientes.filter((c) => ids.has(c.id)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+      const haySinCliente = abiertos.some((x) => !x.cliente_id);
+      return `<div class="campo"><label for="filtroCliente">Cliente</label>
+        <select id="filtroCliente" data-filtro-cliente aria-describedby="filtroClienteAyuda">
+          <option value="">— Todos los clientes —</option>
+          ${haySinCliente ? '<option value="__sin">Asuntos sin cliente</option>' : ''}
+          ${clientes.map((c) => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('')}
+        </select><small id="filtroClienteAyuda">Para elegir entre sus asuntos abiertos</small></div>${campoHTML(f, valores[f.name], D)}`;
+    }
+    return campoHTML(f, valores[f.name], D);
+  };
+
+  el.innerHTML = `
+    <div class="page-head"><div class="titulo-volver">${botonVolver(cancelar)}<div><h1>${ico(d.icon)}${r ? esc(nombre(e, r)) : esc(nuevoTxt(d))}</h1><div class="sub"><a href="#/e/${e}">${esc(d.label)}</a>${r ? ` · ${bloqueada ? 'Cambiar estado' : 'Editar'}` : ''}</div></div></div></div>
+    <section class="seccion ${proveedorOrigen ? 'con-origen' : ''}">
+      ${proveedorOrigen ? badgeImportado(proveedorOrigen, 'esquina') : ''}
+      <form class="formulario" id="form" novalidate>
+        ${bloqueada ? '<p class="nota campo full">Esta factura ya está emitida: su contenido no se puede modificar. Puedes marcarla como pagada o anularla (si hay un error, anúlala y crea una nueva).</p>' : ''}
+        ${selectorTipo}
+        ${campos.map(htmlCampo).join('')}
+        <div class="form-acciones">
+          ${r && SIN_FICHA.has(e) ? `<button type="button" class="btn danger form-borrar" id="bBorrarForm">${ico('trash-2', 'sm')}Borrar</button>` : ''}
+          <a class="btn" href="${cancelar}">Cancelar</a>
+          <button class="btn primary" type="submit">Guardar</button>
+        </div>
+      </form>
+    </section>`;
+
+  const form = $('#form', el);
+  // El estado del plazo se cambia con su botón, no con el formulario
+  const camposLeer = e === 'plazos' ? campos.filter((f) => f.name !== 'completado') : campos;
+  // Plazo: completarlo directamente (el mismo botón verde que en el panel y en la lista)
+  const bHecho = $('[data-hecho-form]', el);
+  if (bHecho) {
+    bHecho.onclick = async () => {
+      const hecho = bHecho.dataset.hechoForm === '1';
+      bHecho.disabled = true;
+      try {
+        // Se guardan también los cambios que hubiera en el formulario
+        await api(`/plazos/${id}`, { method: 'PUT', body: { ...leerFormulario(form, camposLeer), completado: hecho } });
+        invalidar('plazos');
+        toast(hecho ? 'Plazo marcado como hecho' : 'Plazo marcado como pendiente');
+        go(volver || '#/e/plazos');
+      } catch (err) {
+        toast(err.message, 'error');
+        bHecho.disabled = false;
+      }
+    };
+  }
+  const bBorrar = $('#bBorrarForm', el);
+  if (bBorrar) {
+    bBorrar.onclick = async () => {
+      if (!(await confirmar(ING() ? `Delete “${nombre(e, r)}”? This cannot be undone.` : `¿Borrar ${d.singular.toLowerCase()} «${nombre(e, r)}»? No se puede deshacer.`))) return;
+      try {
+        await api(`/${e}/${id}`, { method: 'DELETE' });
+        invalidar(e);
+        toast('Borrado');
+        go(volver || `#/e/${e}`);
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+  }
+  enlazarClienteAsunto(form);
+  if (e === 'pagos') enlazarFactura(form);
+  if (e === 'facturas' && !bloqueada) prepararFactura(form, D, r);
+
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    if (!form.reportValidity()) return;
+    const body = leerFormulario(form, camposLeer);
+    if (e === 'facturas' && !bloqueada) body.lineas = leerLineas(form);
+    const btn = $('button[type=submit]', form);
+    btn.disabled = true;
+    try {
+      const guardado = original
+        ? await api('/convertir', { method: 'POST', body: deConv === 'externo'
+          ? { de: 'externo', uid: original.uid, inicio: original.inicio, a: e, datos: body }
+          : { de: deConv, id: original.id, a: e, datos: body } })
+        : await api(id ? `/${e}/${id}` : `/${e}`, { method: id ? 'PUT' : 'POST', body });
+      invalidar(e, ...(e === 'facturas' ? ['gastos'] : e === 'pagos' ? ['facturas'] : []), ...(original && deConv !== 'externo' ? [deConv] : []));
+      if (deConv === 'externo') delete S.cache.calendario;
+      toast(original ? 'Convertido' : 'Guardado');
+      go(volver || (SIN_FICHA.has(e) ? `#/e/${e}` : `#/e/${e}/${guardado.id}`));
+    } catch (err) {
+      toast(err.message, 'error');
+      btn.disabled = false;
+    }
+  };
+}
+
+function prepararFactura(form, D, r) {
+  const cont = $('#lineas', form);
+  const num = (n) => Number(form.elements.namedItem(n)?.value || 0);
+  const selCliente = form.elements.namedItem('cliente_id');
+  const selExp = form.elements.namedItem('expediente_id');
+
+  const actualizar = () => {
+    for (const row of $$('.linea', cont)) row.classList.toggle('es-suplido', $('.l-suplido', row).checked);
+    const t = calcularTotales(leerLineas(form), num('iva'), num('irpf'), num('provision_aplicada'));
+    $('#totales', form).innerHTML = htmlTotales(t, num('iva'), num('irpf'), num('provision_aplicada'));
+    const disp = provisionDisponible(D, Number(selCliente.value), Number(selExp.value), r?.id);
+    $('#provHint', form).innerHTML = disp > 0 && moduloVisible('provisiones') ? `<p class="nota">${ico('piggy-bank', 'sm')}<span>Provisión de fondos disponible ${selExp.value ? 'en este asunto' : 'de este cliente'}: <strong>${esc(fDinero(disp))}</strong>. Puedes aplicarla en «Provisión de fondos aplicada».</span></p>` : '';
+  };
+
+  cont.addEventListener('input', actualizar);
+  cont.addEventListener('change', actualizar);
+  cont.addEventListener('click', (ev) => {
+    const b = ev.target.closest('.l-quitar');
+    if (!b) return;
+    b.closest('.linea').remove();
+    if (!$('.linea', cont)) cont.insertAdjacentHTML('beforeend', lineaHTML());
+    actualizar();
+  });
+  for (const n of ['iva', 'irpf', 'provision_aplicada']) form.elements.namedItem(n)?.addEventListener('input', actualizar);
+
+  $('#addLinea', form).onclick = () => {
+    cont.insertAdjacentHTML('beforeend', lineaHTML());
+    $$('.l-concepto', cont).pop().focus();
+  };
+
+  if ($('#addGastos', form)) $('#addGastos', form).onclick = () => {
+    const cli = Number(selCliente.value);
+    const exp = Number(selExp.value);
+    if (!cli && !exp) return toast('Elige primero el cliente o el asunto', 'error');
+    const yaIncluidos = new Set(leerLineas(form).map((l) => l.gasto_id).filter(Boolean));
+    const candidatos = D.gastos.filter((g) => g.repercutible && (!g.factura_id || g.factura_id === r?.id)
+      && !yaIncluidos.has(g.id) && (exp ? g.expediente_id === exp : g.cliente_id === cli));
+    if (!candidatos.length) return toast('No hay gastos pendientes de facturar para este cliente o asunto');
+    for (const row of $$('.linea', cont)) if (!$('.l-concepto', row).value && !$('.l-precio', row).value) row.remove();
+    for (const g of candidatos) {
+      cont.insertAdjacentHTML('beforeend', lineaHTML({ concepto: `${g.concepto} (${fFecha(g.fecha)})`, cantidad: 1, precio: g.importe, suplido: true, gasto_id: g.id }));
+    }
+    toast(`${candidatos.length} gasto${candidatos.length === 1 ? '' : 's'} añadido${candidatos.length === 1 ? '' : 's'} como suplido`);
+    actualizar();
+  };
+
+  if (!r) {
+    // Sugerencias al crear: retención si el cliente es empresa y honorarios del asunto.
+    selCliente.addEventListener('change', () => {
+      const c = D.clientes.find((x) => x.id === Number(selCliente.value));
+      const irpf = form.elements.namedItem('irpf');
+      if (c?.tipo === 'Empresa' && Number(irpf.value) === 0) {
+        irpf.value = 15;
+        toast('Cliente empresa: se aplica retención de IRPF del 15 % (puedes cambiarla)');
+      }
+      actualizar();
+    });
+    selExp.addEventListener('change', () => {
+      const x = D.expedientes.find((ex) => ex.id === Number(selExp.value));
+      if (x && !leerLineas(form).length) {
+        $$('.linea', cont).forEach((row) => row.remove());
+        $('.linea-head', cont).insertAdjacentHTML('afterend', lineaHTML({ concepto: `Honorarios profesionales: ${x.titulo}`, cantidad: 1, precio: x.honorarios ?? '' }));
+      }
+      actualizar();
+    });
+    // Si el cliente o el asunto llegan ya elegidos (desde su ficha), aplica las sugerencias.
+    if (selCliente.value) selCliente.dispatchEvent(new Event('change'));
+    if (selExp.value) selExp.dispatchEvent(new Event('change'));
+  } else {
+    selCliente.addEventListener('change', actualizar);
+    selExp.addEventListener('change', actualizar);
+  }
+  actualizar();
+}
+
+// ===================== Subida de documentos =====================
+async function comprimirImagen(file) {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 1.5 * 1048576) return file;
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const escala = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * escala);
+    c.height = Math.round(bmp.height * escala);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], `${file.name.replace(/\.[^.]+$/, '')}.jpg`, { type: 'image/jpeg' });
+  } catch {
+    return file;
+  }
+}
+
+async function vistaSubida(el, q) {
+  const D = await datos();
+  const d = def('documentos');
+  const volver = volverValido(q.volver);
+  const valores = Object.fromEntries(d.fields.map((f) => [f.name, q[f.name] ?? valorPorDefecto(f)]));
+
+  el.innerHTML = `
+    <div class="page-head"><div class="titulo-volver">${botonVolver(volver || destinoVolver('#/e/documentos/nuevo', '#/e/documentos'))}<div><h1>${ico('paperclip')}Añadir documento</h1><div class="sub"><a href="#/e/documentos">Documentos</a></div></div></div></div>
+    <section class="seccion">
+      <div class="segmentado modo-doc" role="group" aria-label="Tipo de documento">
+        <button type="button" class="seg-opcion" data-modo="archivo" aria-pressed="${q.modo !== 'enlace'}">${ico('upload', 'sm')}Subir archivo</button>
+        <button type="button" class="seg-opcion" data-modo="enlace" aria-pressed="${q.modo === 'enlace'}">${ico('external-link', 'sm')}Añadir enlace</button>
+      </div>
+      <form class="formulario" id="fDoc" novalidate>
+        <div class="subida solo-archivo">
+          <button type="button" class="btn big primary" data-abrir="foto">${ico('camera')}Hacer foto</button>
+          <button type="button" class="btn big" data-abrir="archivo">${ico('upload')}Elegir archivo</button>
+          <input type="file" accept="image/*" capture="environment" hidden data-archivo="foto">
+          <input type="file" accept="${ACCEPT}" hidden data-archivo="archivo">
+        </div>
+        <div class="preview solo-archivo" id="preview"><div class="vacio">Ningún archivo seleccionado (máximo ${MAX_MB} MB).</div></div>
+        <p class="nota solo-enlace">${ico('external-link', 'sm')}<span>Para documentos que ya tienes en OneDrive, Google Drive, Dropbox… Pega su enlace: se abrirá en otra pestaña y quien lo abra necesitará acceso a ese sitio.</span></p>
+        ${d.fields.filter((f) => f.soloEnlace).map((f) => campoHTML({ ...f, type: 'url', label: `${f.label} *` }, valores[f.name], D).replace('<div class="campo ', '<div class="campo full solo-enlace ')).join('')}
+        ${d.fields.filter((f) => !f.soloEnlace).map((f) => campoHTML(f, valores[f.name], D)).join('')}
+        <div class="form-acciones">
+          <a class="btn" href="${volver || '#/e/documentos'}">Cancelar</a>
+          <button class="btn primary" type="submit">${ico('upload')}Subir documento</button>
+        </div>
+      </form>
+    </section>`;
+
+  const form = $('#fDoc', el);
+  enlazarClienteAsunto(form);
+  let archivo = null;
+  // Archivo o enlace: se muestra lo de cada modo
+  let modo = q.modo === 'enlace' ? 'enlace' : 'archivo';
+  const ponerModo = (m) => {
+    modo = m;
+    for (const b of $$('[data-modo]', el)) b.setAttribute('aria-pressed', String(b.dataset.modo === m));
+    for (const x of $$('.solo-archivo', el)) x.hidden = m !== 'archivo';
+    for (const x of $$('.solo-enlace', el)) x.hidden = m !== 'enlace';
+    const urlInp = form.elements.namedItem('url');
+    if (urlInp) urlInp.required = m === 'enlace';
+    $('button[type=submit]', form).innerHTML = m === 'enlace' ? `${ico('external-link')}Guardar enlace` : `${ico('upload')}Subir documento`;
+  };
+  for (const b of $$('[data-modo]', el)) b.onclick = () => ponerModo(b.dataset.modo);
+  ponerModo(modo);
+  for (const b of $$('[data-abrir]', el)) b.onclick = () => $(`[data-archivo="${b.dataset.abrir}"]`, el).click();
+  for (const inp of $$('[data-archivo]', el)) {
+    inp.onchange = async () => {
+      const f = inp.files[0];
+      if (!f) return;
+      $('#preview', el).innerHTML = '<div class="vacio">Preparando…</div>';
+      archivo = await comprimirImagen(f);
+      const esImg = archivo.type.startsWith('image/') && !/hei[cf]/.test(archivo.type);
+      $('#preview', el).innerHTML = `${esImg ? `<img src="${URL.createObjectURL(archivo)}" alt="Vista previa">` : ''}
+        <div class="muted">${esImg ? '' : ico('file-text', 'sm')} ${esc(archivo.name)} · ${fTam(archivo.size)}</div>`;
+      const nom = form.elements.namedItem('nombre');
+      if (!nom.value) nom.value = inp.dataset.archivo === 'foto' ? `Foto ${fFechaHora(ahora())}` : f.name.replace(/\.[^.]+$/, '');
+      inp.value = '';
+    };
+  }
+
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    if (modo === 'enlace') {
+      if (!form.reportValidity()) return;
+      const btn = $('button[type=submit]', form);
+      btn.disabled = true;
+      try {
+        const doc = await api('/documentos/enlace', { method: 'POST', body: leerFormulario(form, d.fields) });
+        invalidar('documentos');
+        toast('Enlace guardado');
+        go(volver || `#/e/documentos/${doc.id}`);
+      } catch (err) {
+        toast(err.message, 'error');
+        btn.disabled = false;
+      }
+      return;
+    }
+    if (!archivo) return toast('Haz una foto o elige un archivo', 'error');
+    if (archivo.size > MAX_MB * 1048576) return toast(`El archivo supera ${MAX_MB} MB`, 'error');
+    if (!form.reportValidity()) return;
+    const fd = new FormData();
+    fd.append('nombre_original', archivo.name);
+    for (const [k, v] of Object.entries(leerFormulario(form, d.fields))) fd.append(k, typeof v === 'boolean' ? (v ? '1' : '0') : v);
+    fd.append('archivo', archivo, archivo.name);
+    const btn = $('button[type=submit]', form);
+    btn.disabled = true;
+    btn.innerHTML = `${ico('upload')}Subiendo…`;
+    try {
+      const doc = await api('/documentos', { method: 'POST', form: fd });
+      invalidar('documentos');
+      toast('Documento guardado');
+      go(volver || `#/e/documentos/${doc.id}`);
+    } catch (err) {
+      toast(err.message, 'error');
+      btn.disabled = false;
+      btn.innerHTML = `${ico('upload')}Subir documento`;
+    }
+  };
+}
+
+// ===================== Plantillas =====================
+async function vistaPlantillas(el) {
+  const [plantillas, marcadores] = await Promise.all([api('/plantillas'), api('/plantillas/marcadores')]);
+  const categorias = campo('documentos', 'categoria').options;
+  el.innerHTML = `
+    <div class="page-head"><div><h1>${ico('file-pen-line')}Plantillas</h1><div class="sub">Documentos Word que se rellenan con los datos del cliente. Se generan desde la ficha de cada cliente, en «Documentos».</div></div></div>
+    <div class="config-lista">
+    ${plegable('pl-disponibles', 'Plantillas disponibles', 'file-text', `${plantillas.filter((p) => p.base).length} de serie · ${plantillas.filter((p) => !p.base).length} propias`, `
+      ${listaItems(plantillas.map((p) => `
+        <div class="item">
+          <span class="item-fecha">${p.base ? '<span class="badge info">De serie</span>' : '<span class="badge ok">Propia</span>'}</span>
+          <span class="item-texto">${esc(p.nombre)}<span class="item-sub">${esc(p.descripcion || '')}${p.categoria ? ` · se guarda como «${esc(p.categoria)}»` : ''}</span></span>
+          <span class="acciones">
+            <a class="btn small" href="/api/plantillas/${encodeURIComponent(p.id)}/archivo">Descargar</a>
+            ${p.base ? '' : `<button class="btn small danger" data-borrar="${esc(p.id)}">Borrar</button>`}
+          </span>
+        </div>`), 'No hay plantillas.')}
+      <p class="nota" style="margin:1rem 0 0">${ico('triangle-alert', 'sm')}<span>Las plantillas de serie son modelos orientativos: revísalas y adáptalas. Para personalizar una, descárgala, edítala en Word y súbela como plantilla propia.</span></p>`)}
+    ${plegable('pl-subir', 'Subir plantilla propia', 'upload', 'Un archivo Word (.docx) con marcadores', `
+      <form class="formulario" id="fPlantilla" novalidate>
+        <div class="campo full"><span class="etiqueta-campo">Archivo Word (.docx) *</span>${campoSubida({ id: 'pArchivo', accept: '.docx', titulo: 'Elige un archivo Word', pista: 'o arrástralo aquí · .docx' })}</div>
+        <div class="campo"><label for="pNombre">Nombre</label><input id="pNombre" placeholder="Ej.: Demanda de desahucio"></div>
+        <div class="campo"><label for="pCategoria">Al generarla, se guarda como</label><select id="pCategoria">${categorias.map((c) => `<option ${c === 'Otro' ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+        <div class="campo full"><label for="pDesc">Descripción</label><input id="pDesc"></div>
+        <div class="form-acciones"><button class="btn primary" type="submit">Subir plantilla</button></div>
+      </form>`)}
+    ${plegable('pl-marcadores', 'Marcadores que puedes usar', 'file-pen-line', `${marcadores.length} marcadores, como {cliente_nombre}`, `
+      <p class="muted">Escribe estos marcadores en tu documento Word, con las llaves, donde quieras que aparezca cada dato. Si un dato está vacío, se deja una línea para rellenarlo a mano.</p>
+      <div class="tabla-wrap"><table class="tabla">
+        <thead><tr><th>Marcador</th><th>Se sustituye por</th></tr></thead>
+        <tbody>${marcadores.map((m) => `<tr style="cursor:default"><td><code>{${esc(m.tag)}}</code></td><td data-label="">${esc(m.descripcion)}</td></tr>`).join('')}</tbody>
+      </table></div>`)}
+    </div>`;
+  // Recuerda qué apartados están abiertos (subir una plantilla repinta la vista)
+  for (const d of $$('details.plegable', el)) d.addEventListener('toggle', () => (d.open ? CONFIG_ABIERTAS.add(d.id) : CONFIG_ABIERTAS.delete(d.id)));
+
+  for (const b of $$('[data-borrar]', el)) {
+    b.onclick = async () => {
+      if (!(await confirmar(t('¿Borrar esta plantilla? Los documentos ya generados no se borran.')))) return;
+      try {
+        await api(`/plantillas/${encodeURIComponent(b.dataset.borrar)}`, { method: 'DELETE' });
+        toast('Plantilla borrada');
+        render({ mantenerScroll: true });
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+  }
+  const form = $('#fPlantilla', el);
+  prepararSubidas(form);
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const file = $('#pArchivo', el).files[0];
+    if (!file) return toast('Elige un archivo .docx', 'error');
+    const fd = new FormData();
+    fd.append('nombre', $('#pNombre', el).value);
+    fd.append('descripcion', $('#pDesc', el).value);
+    fd.append('categoria', $('#pCategoria', el).value);
+    fd.append('nombre_original', file.name);
+    fd.append('archivo', file, file.name);
+    const btn = $('button[type=submit]', form);
+    btn.disabled = true;
+    try {
+      await api('/plantillas', { method: 'POST', form: fd });
+      toast('Plantilla subida');
+      render();
+    } catch (err) {
+      toast(err.message, 'error');
+      btn.disabled = false;
+    }
+  };
+}
+
+// ===================== Perfil y avisos =====================
+// «hace 3 min», «hace 2 h»… a partir de una fecha ISO en UTC
+// ===================== Usuarios e invitaciones (solo administradores) =====================
+const ESTADO_INVITACION = { pendiente: ['warn', 'Pendiente'], usada: ['ok', 'Usada'], caducada: ['', 'Caducada'], revocada: ['', 'Anulada'] };
+// created_at llega como «AAAA-MM-DD HH:MM:SS» en UTC
+const isoUtc = (t) => (t && !t.includes('T') ? `${t.replace(' ', 'T')}Z` : t);
+
+async function vistaUsuarios(el) {
+  if (!S.user?.es_admin) throw new Error('Solo un administrador puede ver esta página');
+  const [usuarios, invitaciones, accesos] = await Promise.all([api('/admin/usuarios'), api('/admin/invitaciones'), api('/admin/accesos')]);
+  const interruptor = (u, campo, txt) => `
+    <label class="interruptor-mini" title="${u.yo ? 'No puedes cambiarlo en tu propia cuenta' : ''}">
+      <input type="checkbox" role="switch" data-usuario="${u.id}" data-campo="${campo}" ${u[campo] ? 'checked' : ''} ${u.yo ? 'disabled' : ''} aria-label="${esc(txt)} · ${esc(u.nombre || u.email)}">
+    </label>`;
+  el.innerHTML = `
+    <div class="page-head"><div><h1>${ico('users')}Usuarios e invitaciones</h1>
+      <div class="sub">Solo pueden darse de alta los abogados a los que invites. Desde aquí no se ven los datos de sus clientes: para entrar en una cuenta, pide acceso y espera a que el abogado lo apruebe.</div></div></div>
+    ${seccion('Invitar a un abogado', `
+      <form class="invitar" id="fInvitar" novalidate>
+        <input type="email" id="invEmail" placeholder="email@despacho.es" aria-label="Email del abogado" autocomplete="off" required>
+        <button class="btn primary" type="submit">${ico('send', 'sm')}Crear invitación</button>
+      </form>
+      <div id="invResultado"></div>
+      <p class="muted" style="margin:.6rem 0 0">El enlace solo sirve para ese email, se puede usar una vez y caduca en 7 días.</p>`, { icon: 'mail' })}
+    ${seccion('Usuarios', `
+      <div class="tabla-wrap"><table class="tabla tabla-usuarios">
+        <thead><tr><th>Usuario</th><th>Alta</th><th>Último acceso</th><th>Administrador</th><th>Cuenta activa</th><th>Acciones</th></tr></thead>
+        <tbody>${usuarios.map((u) => `
+          <tr class="${u.activo ? '' : 'inactiva'}" style="cursor:default">
+            <td data-label=""><div class="celda-usuario"><strong>${esc(u.nombre || '—')}${u.yo ? ' <span class="badge info">Tú</span>' : ''}</strong><small class="muted">${esc(u.email)}</small></div></td>
+            <td data-label="Alta">${esc(fFecha(String(u.created_at || '').slice(0, 10)))}</td>
+            <td data-label="Último acceso">${u.ultimo_acceso ? esc(hace(u.ultimo_acceso)) : '<span class="muted">Nunca</span>'}</td>
+            <td data-label="Administrador">${interruptor(u, 'es_admin', 'Administrador')}</td>
+            <td data-label="Cuenta activa">${interruptor(u, 'activo', 'Cuenta activa')}</td>
+            <td data-label="Acciones">${u.yo || !u.activo ? '' : `<div class="acciones-usuario">
+              <button type="button" class="btn small" data-restablecer="${u.id}" title="Genera un enlace para que ponga una contraseña nueva">${ico('key-round', 'sm')}Enlace nueva</button>
+              ${celdaAcceso(u, accesos)}</div>`}</td>
+          </tr>`).join('')}</tbody>
+      </table></div>`, { icon: 'users' })}
+    ${seccion('Invitaciones enviadas', invitaciones.length ? `
+      <div class="tabla-wrap"><table class="tabla">
+        <thead><tr><th>Email</th><th>Estado</th><th>Creada</th><th>Caduca</th><th></th></tr></thead>
+        <tbody>${invitaciones.map((i) => {
+          const [cls, txt] = ESTADO_INVITACION[i.estado] || ['', i.estado];
+          return `<tr style="cursor:default">
+            <td data-label="">${esc(i.email)}</td>
+            <td data-label="Estado"><span class="badge ${cls}">${txt}</span></td>
+            <td data-label="Creada">${esc(hace(isoUtc(i.creada)))}${i.creada_por ? ` · ${esc(i.creada_por)}` : ''}</td>
+            <td data-label="Caduca">${i.estado === 'pendiente' ? esc(fFechaHora(ahora(new Date(Number(i.caduca))))) : '—'}</td>
+            <td data-label="">${i.estado === 'pendiente' ? `<button type="button" class="btn small danger" data-anular="${i.id}">${ico('x', 'sm')}Anular</button>` : ''}</td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table></div>` : '<div class="vacio">Todavía no has invitado a nadie.</div>', { icon: 'send' })}`;
+
+  $('#fInvitar', el).onsubmit = async (ev) => {
+    ev.preventDefault();
+    const email = $('#invEmail', el).value.trim();
+    if (!email) return toast('Escribe el email del abogado', 'error');
+    const btn = $('#fInvitar button', el);
+    btn.disabled = true;
+    try {
+      const r = await api('/admin/invitaciones', { method: 'POST', body: { email } });
+      $('#invResultado', el).innerHTML = `
+        <div class="nota ok invitacion-lista">
+          ${ico('circle-check', 'sm')}
+          <div>
+            <strong>Invitación creada para ${esc(r.email)}</strong>
+            <span>${r.enviado ? 'Se le ha enviado por email. También puedes copiar el enlace:' : 'Copia este enlace y envíaselo (por email o WhatsApp). Solo se muestra ahora:'}</span>
+            <div class="enlace-copiar"><input type="text" readonly value="${esc(r.enlace)}" aria-label="Enlace de invitación" id="invEnlace"><button type="button" class="btn small" id="invCopiar">${ico('check', 'sm')}Copiar</button></div>
+          </div>
+        </div>`;
+      $('#invEmail', el).value = '';
+      $('#invCopiar', el).onclick = async () => {
+        const campo = $('#invEnlace', el);
+        try { await navigator.clipboard.writeText(campo.value); } catch { campo.select(); document.execCommand('copy'); }
+        toast('Enlace copiado');
+      };
+      // La lista de invitaciones se actualiza sin perder el enlace que se acaba de mostrar
+      const resultado = $('#invResultado', el).innerHTML;
+      await render({ mantenerScroll: true });
+      const nuevo = $('#invResultado');
+      if (nuevo) {
+        nuevo.innerHTML = resultado;
+        $('#invCopiar').onclick = async () => {
+          const campo = $('#invEnlace');
+          try { await navigator.clipboard.writeText(campo.value); } catch { campo.select(); document.execCommand('copy'); }
+          toast('Enlace copiado');
+        };
+      }
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    btn.disabled = false;
+  };
+
+  enlazarAccesos(el, usuarios);
+  for (const c of $$('[data-usuario]', el)) {
+    c.onchange = async () => {
+      try {
+        await api(`/admin/usuarios/${c.dataset.usuario}`, { method: 'PUT', body: { [c.dataset.campo]: c.checked } });
+        toast(c.dataset.campo === 'activo' ? (c.checked ? 'Cuenta activada' : 'Cuenta desactivada') : (c.checked ? 'Ahora es administrador' : 'Ya no es administrador'));
+        c.closest('tr').classList.toggle('inactiva', c.dataset.campo === 'activo' && !c.checked);
+      } catch (err) {
+        c.checked = !c.checked;
+        toast(err.message, 'error');
+      }
+    };
+  }
+  // Enlace para que un abogado ponga una contraseña nueva: se copia y se le envía
+  for (const b of $$('[data-restablecer]', el)) {
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const r = await api(`/admin/usuarios/${b.dataset.restablecer}/restablecer`, { method: 'POST' });
+        const dlg = document.createElement('dialog');
+        dlg.className = 'dialogo';
+        dlg.setAttribute('aria-labelledby', 'dlgTitulo');
+        dlg.innerHTML = `
+          <form method="dialog">
+            <h2 id="dlgTitulo" class="dlg-neutro">${ico('key-round')}Enlace para nueva contraseña</h2>
+            <p>Envíaselo a <strong>${esc(r.email)}</strong>. Caduca en 1 hora y solo se puede usar una vez.</p>
+            <div class="enlace-copiar"><input type="text" readonly value="${esc(r.enlace)}" aria-label="Enlace para nueva contraseña"><button type="button" class="btn small" data-copiar>${ico('check', 'sm')}Copiar</button></div>
+            <div class="dialogo-acciones"><button class="btn" value="cerrar" autofocus>Cerrar</button></div>
+          </form>`;
+        document.body.append(dlg);
+        $('[data-copiar]', dlg).onclick = async () => {
+          const campo = $('input', dlg);
+          try { await navigator.clipboard.writeText(campo.value); } catch { campo.select(); document.execCommand('copy'); }
+          toast('Enlace copiado');
+        };
+        dlg.addEventListener('close', () => dlg.remove());
+        dlg.showModal();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+      b.disabled = false;
+    };
+  }
+  for (const b of $$('[data-anular]', el)) {
+    b.onclick = async () => {
+      try {
+        await api(`/admin/invitaciones/${b.dataset.anular}`, { method: 'DELETE' });
+        toast('Invitación anulada');
+        render({ mantenerScroll: true });
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+  }
+}
+
+function hace(isoUtc) {
+  if (!isoUtc) return '';
+  const min = Math.round((Date.now() - new Date(isoUtc).getTime()) / 60000);
+  if (min < 1) return 'hace un momento';
+  if (min < 60) return `hace ${min} min`;
+  if (min < 48 * 60) return `hace ${Math.round(min / 60)} h`;
+  return `el ${fFechaHora(ahora(new Date(isoUtc)))}`;
+}
+
+function htmlEstadoCalendario(ol) {
+  if (!ol.conectado) return '<p class="muted">Todavía no has conectado ningún calendario. Elige el tuyo:</p>';
+  const citas = `${ol.total} cita${ol.total === 1 ? '' : 's'} importada${ol.total === 1 ? '' : 's'}`;
+  if (ol.error) {
+    return `<p class="aviso">${ico('triangle-alert', 'sm')}<span>${esc(nombreCal(ol))}: no se pudo actualizar. ${esc(ol.error)}${ol.ultima ? ` Última actualización correcta ${hace(ol.ultima)} (${citas}).` : ''}</span></p>`;
+  }
+  return `<p class="nota ok">${ico('circle-check', 'sm')}<span>${esc(PROVEEDORES_CAL[ol.proveedor]?.largo || 'Calendario')} conectado · ${citas} · actualizado ${hace(ol.ultima)}. Se actualiza solo cada 15 minutos.</span></p>`;
+}
+
+// Apartados plegables de Configuración (cerrados de entrada)
+const CONFIG_ABIERTAS = new Set();
+const plegable = (id, titulo, icon, pista, contenido) => `
+  <details class="plegable" id="${id}" ${CONFIG_ABIERTAS.has(id) ? 'open' : ''}>
+    <summary>
+      <span class="plegable-icono">${ico(icon)}</span>
+      <span class="plegable-titulo"><strong>${titulo}</strong><small>${esc(pista)}</small></span>
+      ${ico('chevron-right', 'sm plegable-flecha')}
+    </summary>
+    <div class="plegable-cuerpo">${contenido}</div>
+  </details>`;
+
+function resumenSoporte() {
+  const e = S.soporteEstado || { pendientes: [], activos: [] };
+  if (e.pendientes.length) return 'Tienes una solicitud por responder';
+  if (e.activos.length) return `${e.activos[0].admin_nombre || 'Un administrador'} tiene acceso hasta las ${horaMs(e.activos[0].hasta)}`;
+  return 'Nadie tiene acceso a tu cuenta';
+}
+
+async function vistaPerfil(el, q = {}) {
+  const [u, estado, ol, fc] = await Promise.all([api('/auth/me'), api('/avisos/estado'), api('/outlook'), api('/festivos/config')]);
+  S.user = u;
+  const { profileFields, avisosFields } = S.schema;
+  // Todo plegado; cada apartado se abre al pulsarlo. Un enlace con ?seccion= abre el suyo.
+  if (q.seccion) CONFIG_ABIERTAS.add(q.seccion === 'outlook' ? 'calendario' : q.seccion);
+  // Recién registrado: los datos del despacho hacen falta para facturar, así que se abren solos
+  if (!u.nif && !u.despacho) CONFIG_ABIERTAS.add('despacho');
+  const nOcultos = ocultos().size;
+  const regionFest = fc.regiones.find((r) => r.codigo === fc.region)?.nombre;
+  const resumenFestivos = fc.pais
+    ? [fc.paises.find((p) => p.codigo === fc.pais)?.nombre || fc.pais, regionFest || 'solo nacionales',
+      fc.locales.length ? `${fc.locales.length} local${fc.locales.length === 1 ? '' : 'es'}` : ''].filter(Boolean).join(' · ')
+    : 'Sin festivos';
+  el.innerHTML = `
+    <div class="page-head"><h1>${ico('settings')}Configuración</h1></div>
+    <div class="config-lista">
+    ${plegable('despacho', 'Datos del despacho', 'building-2', u.despacho || u.nombre || 'Sin completar', `
+      <p class="muted">Aparecen en las facturas y en las plantillas. Email de acceso: <strong>${esc(u.email)}</strong></p>
+      <form class="formulario" id="fPerfil" novalidate>
+        ${profileFields.map((f) => campoHTML(f, u[f.name], {})).join('')}
+        <div class="form-acciones"><button class="btn primary" type="submit">Guardar datos</button></div>
+      </form>`)}
+    ${plegable('apartados', 'Apartados visibles', 'layout-dashboard', nOcultos ? `${nOcultos} oculto${nOcultos === 1 ? '' : 's'}` : 'Todo visible', htmlApartados())}
+    ${plegable('avisos', 'Avisos por email', 'mail', u.avisos_activos ? `Activados · cada día a las ${u.avisos_hora || '08:00'}` : 'Desactivados', `
+      ${estado.smtp ? '' : `<p class="aviso">${ico('triangle-alert', 'sm')}<span>El servidor de correo todavía no está configurado (datos SMTP en el archivo <code>.env</code>). Puedes dejar aquí tus preferencias y se aplicarán cuando esté listo.</span></p>`}
+      <form class="formulario" id="fAvisos" novalidate>
+        ${avisosFields.map((f) => campoHTML(f, u[f.name] ?? f.default, {})).join('')}
+        <div class="form-acciones">
+          <button type="button" class="btn" id="bPrueba" ${estado.smtp ? '' : 'disabled'}>Enviar aviso de prueba</button>
+          <button class="btn primary" type="submit">Guardar avisos</button>
+        </div>
+      </form>
+      <p class="muted" style="margin-bottom:0">El resumen incluye plazos próximos o vencidos, juicios de la semana, citas de hoy y mañana, documentos que caducan en 30 días y facturas vencidas. Solo se envía si hay algo pendiente.</p>`)}
+    ${plegable('calendario', 'Calendario de Outlook o Google', 'calendar-days', ol.conectado ? `${nombreCal(ol)} conectado${ol.error ? ' · con errores' : ''}` : 'Sin conectar', `
+      <div id="olEstado">${htmlEstadoCalendario(ol)}</div>
+      ${ol.conectado ? `
+        <div class="acciones cal-acciones">
+          <button type="button" class="btn" id="olSync">${ico('refresh-cw')}Actualizar ahora</button>
+          <button type="button" class="btn danger" id="olQuitar">${ico('x')}Desconectar</button>
+        </div>
+        <p class="muted">Para cambiar el enlace o pasar a otro calendario, elige el proveedor:</p>` : ''}
+      ${conectorCalendario(ol)}`)}
+    ${plegable('festivos', 'Festivos de la agenda', 'party-popper', resumenFestivos, htmlFestivosConfig(fc))}
+    ${plegable('soporte', 'Acceso de soporte', 'headset', resumenSoporte(), `
+      <p class="muted" style="margin-top:0">Un administrador de Venia solo puede entrar en tu cuenta si tú lo apruebas, durante el tiempo que elijas. Todo lo que haga queda registrado.</p>
+      <a class="btn" href="#/soporte">${ico('history', 'sm')}Ver solicitudes e historial</a>`)}
+    </div>`;
+  // Recuerda qué apartados están abiertos para que guardar (que repinta la vista) no los cierre
+  for (const d of $$('details.plegable', el)) d.addEventListener('toggle', () => (d.open ? CONFIG_ABIERTAS.add(d.id) : CONFIG_ABIERTAS.delete(d.id)));
+
+  const guardarPerfil = (form, campos, msg) => async (ev) => {
+    ev.preventDefault();
+    if (!form.reportValidity()) return;
+    try {
+      S.user = await api('/auth/me', { method: 'PUT', body: leerFormulario(form, campos) });
+      pintarUsuario();
+      toast(msg);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+  const fPerfil = $('#fPerfil', el);
+  const fAvisos = $('#fAvisos', el);
+  fPerfil.onsubmit = guardarPerfil(fPerfil, profileFields, 'Datos del despacho guardados');
+  fAvisos.onsubmit = guardarPerfil(fAvisos, avisosFields, 'Preferencias de avisos guardadas');
+  $('#bPrueba', el).onclick = async (ev) => {
+    const b = ev.currentTarget;
+    b.disabled = true;
+    try {
+      const r = await api('/avisos/prueba', { method: 'POST' });
+      toast(`Email enviado a ${r.para} (${r.total} aviso${r.total === 1 ? '' : 's'})`);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    b.disabled = false;
+  };
+  prepararApartados(el);
+  if (q.seccion === 'apartados') setTimeout(() => document.getElementById('apartados')?.scrollIntoView({ block: 'start' }), 0);
+  // Calendario de Outlook o Google
+  prepararConector($('#calendario', el));
+  const origen = nombreCal(ol);
+  const accionCal = async (boton, texto, peticion, mensaje) => {
+    const antes = boton.innerHTML;
+    boton.disabled = true;
+    boton.classList.add('girando');
+    boton.innerHTML = `${ico('refresh-cw')}${texto}`;
+    try {
+      const r = await peticion();
+      delete S.cache.calendario;
+      toast(mensaje(r));
+      render({ mantenerScroll: true });
+    } catch (err) {
+      toast(err.message, 'error');
+      boton.disabled = false;
+      boton.classList.remove('girando');
+      boton.innerHTML = antes;
+    }
+  };
+  const olSync = $('#olSync', el);
+  if (olSync) {
+    olSync.onclick = () => accionCal(olSync, 'Actualizando…', () => api('/outlook/sincronizar', { method: 'POST' }),
+      (r) => `${origen} sincronizado: ${r.total} cita${r.total === 1 ? '' : 's'}`);
+  }
+  const olQuitar = $('#olQuitar', el);
+  if (olQuitar) {
+    olQuitar.onclick = async () => {
+      if (!(await confirmar(t(`¿Desconectar tu calendario de ${origen}? Sus citas dejarán de verse en el ERP (en ${origen} no se borra nada).`)))) return;
+      accionCal(olQuitar, 'Desconectando…', () => api('/outlook', { method: 'DELETE' }), () => `Calendario de ${origen} desconectado`);
+    };
+  }
+  if (q.seccion === 'calendario' || q.seccion === 'outlook') setTimeout(() => document.getElementById('calendario')?.scrollIntoView({ block: 'start' }), 0);
+  prepararFestivos($('#festivos', el));
+  if (q.seccion === 'festivos') setTimeout(() => document.getElementById('festivos')?.scrollIntoView({ block: 'start' }), 0);
+
+}
+
+// ===================== Factura imprimible =====================
+async function vistaImprimir(el, id) {
+  const [D, u] = await Promise.all([datos(), api('/auth/me')]);
+  S.user = u;
+  const f = D.facturas.find((x) => x.id === id);
+  if (!f) throw new Error('Factura no encontrada');
+  const c = D.clientes.find((x) => x.id === f.cliente_id) || {};
+  const exp = D.expedientes.find((x) => x.id === f.expediente_id);
+  const honorarios = f.lineas.filter((l) => !l.suplido);
+  const suplidos = f.lineas.filter((l) => l.suplido);
+  const filas = (ls) => ls.map((l) => `<tr><td>${esc(l.concepto)}</td><td class="num">${fNum(l.cantidad)}</td><td class="num">${fDinero(l.precio)}</td><td class="num">${fDinero(red(l.cantidad * l.precio))}</td></tr>`).join('');
+  const cabecera = '<thead><tr><th>Concepto</th><th class="num">Cant.</th><th class="num">Precio</th><th class="num">Importe</th></tr></thead>';
+  const faltan = !u.nif || !u.direccion;
+  const br = (s) => (s ? `<br>${esc(s)}` : '');
+
+  el.innerHTML = `
+    <div class="barra-imp no-print">
+      <a class="btn" href="#/e/facturas/${id}">${ico('arrow-left')}Volver</a>
+      <button class="btn primary" id="bImprimir">${ico('printer')}Imprimir o guardar PDF</button>
+      ${faltan ? `<span class="aviso">${ico('triangle-alert', 'sm')}<span>Faltan datos del despacho (NIF, dirección…). Complétalos en <a href="#/perfil">Perfil</a>.</span></span>` : ''}
+    </div>
+    <article class="factura-doc" translate="no" lang="es">
+      ${f.estado === 'Borrador' ? '<div class="marca-agua">BORRADOR</div>' : f.estado === 'Anulada' ? '<div class="marca-agua">ANULADA</div>' : ''}
+      <header class="fd-head">
+        <div class="fd-emisor">
+          <strong>${esc(u.despacho || u.nombre)}</strong>
+          ${u.despacho ? br(u.nombre) : ''}${u.nif ? br(`NIF: ${u.nif}`) : ''}${br(u.direccion)}${br([u.telefono, u.email].filter(Boolean).join(' · '))}
+          ${u.num_colegiado ? br(`Colegiado/a n.º ${u.num_colegiado}${u.colegio ? ` · ${u.colegio}` : ''}`) : ''}
+        </div>
+        <div class="fd-titulo">
+          <h1>FACTURA</h1>
+          <table>
+            <tr><td>Número</td><td><strong>${esc(f.numero || '—')}</strong></td></tr>
+            <tr><td>Fecha</td><td>${fFecha(f.fecha)}</td></tr>
+            ${f.vencimiento ? `<tr><td>Vencimiento</td><td>${fFecha(f.vencimiento)}</td></tr>` : ''}
+          </table>
+        </div>
+      </header>
+      <section class="fd-cliente">
+        <h3>Cliente</h3>
+        <strong>${esc(c.nombre)}</strong>${c.nif ? br(`NIF: ${c.nif}`) : ''}${br(c.direccion)}${br(c.email)}
+      </section>
+      ${exp ? `<p><strong>Asunto:</strong> ${esc(exp.numero)} · ${esc(exp.titulo)}${exp.num_procedimiento ? ` (proc. ${esc(exp.num_procedimiento)})` : ''}</p>` : ''}
+      <table class="fd-lineas">${cabecera}<tbody>${filas(honorarios) || '<tr><td colspan="4">—</td></tr>'}</tbody></table>
+      ${suplidos.length ? `<div class="fd-sub">Suplidos: gastos pagados en nombre y por cuenta del cliente (no sujetos a IVA)</div>
+        <table class="fd-lineas">${cabecera}<tbody>${filas(suplidos)}</tbody></table>` : ''}
+      <table class="fd-totales"><tbody>
+        <tr><td>Base imponible</td><td>${fDinero(f.base)}</td></tr>
+        <tr><td>IVA ${fNum(f.iva)} %</td><td>${fDinero(f.cuota_iva)}</td></tr>
+        ${f.cuota_irpf ? `<tr><td>Retención IRPF ${fNum(f.irpf)} %</td><td>−${fDinero(f.cuota_irpf)}</td></tr>` : ''}
+        ${f.suplidos ? `<tr><td>Suplidos</td><td>${fDinero(f.suplidos)}</td></tr>` : ''}
+        <tr class="fuerte"><td>Total factura</td><td>${fDinero(f.total)}</td></tr>
+        ${f.provision_aplicada ? `<tr><td>Provisión de fondos recibida</td><td>−${fDinero(f.provision_aplicada)}</td></tr>
+          <tr class="fuerte"><td>Total a pagar</td><td>${fDinero(f.a_pagar)}</td></tr>` : ''}
+      </tbody></table>
+      <div class="fd-pie">
+        ${u.iban ? `<p><strong>Forma de pago:</strong> transferencia bancaria a la cuenta ${esc(u.iban)}${f.vencimiento ? `, antes del ${fFecha(f.vencimiento)}` : ''}.</p>` : ''}
+        ${f.notas ? `<p>${esc(f.notas).replace(/\n/g, '<br>')}</p>` : ''}
+      </div>
+    </article>`;
+  $('#bImprimir', el).onclick = () => window.print();
+}
+
+// ===================== Acceso de soporte =====================
+// Un administrador solo entra en la cuenta de un abogado si este lo aprueba, el tiempo que elija.
+const DURACIONES_SOPORTE = [[30, '30 min'], [60, '1 hora'], [240, '4 horas'], [1440, '24 horas']];
+const ESTADO_ACCESO = {
+  pendiente: ['warn', 'Pendiente'], aprobado: ['ok', 'Activo'], rechazado: ['', 'Rechazado'], cancelado: ['', 'Cancelado'],
+  caducado: ['', 'Caducado'], terminado: ['', 'Terminado'],
+};
+const FIN_ACCESO = { usuario: 'Lo terminaste tú', admin: 'Lo terminó el administrador', tiempo: 'Se acabó el tiempo' };
+const horaMs = (ms) => ahora(new Date(Number(ms))).slice(11, 16);
+const fechaHoraMs = (ms) => fFechaHora(ahora(new Date(Number(ms))));
+
+// Recarga la app entera (con otra identidad) y muestra un aviso al volver
+function recargarCon(mensaje, hash = '#/') {
+  try { sessionStorage.setItem('venia-aviso', mensaje); } catch { /* sin almacenamiento */ }
+  S.cache = {};
+  location.hash = hash;
+  location.reload();
+}
+
+async function salirSoporte(mensaje = 'Has vuelto a tu cuenta') {
+  await api('/soporte/salir', { method: 'POST' }).catch(() => null);
+  recargarCon(mensaje, '#/usuarios');
+}
+
+// Barra inferior fija: «estás dentro de la cuenta de…» (administrador) o «X pide / tiene acceso» (abogado)
+function pintarBandaSoporte() {
+  const b = $('#bandaSoporte');
+  if (!b) return;
+  const s = S.user?.soporte;
+  const e = S.soporteEstado || { pendientes: [], activos: [] };
+  document.body.classList.toggle('modo-soporte', !!s);
+  if (s) {
+    b.className = 'banda-soporte suplantando';
+    b.innerHTML = `
+      ${ico('headset')}
+      <span class="banda-texto"><span>Estás dentro de la cuenta de</span> <strong>${esc(S.user.nombre || S.user.email)}</strong> <span class="banda-hasta"><span>hasta las</span> ${horaMs(s.hasta)}</span></span>
+      <button type="button" class="btn small" id="bSalirSoporte">${ico('log-out', 'sm')}Volver a mi cuenta</button>`;
+    $('#bSalirSoporte', b).onclick = () => salirSoporte();
+  } else if (e.pendientes.length) {
+    const a = e.pendientes[0];
+    b.className = 'banda-soporte pide';
+    b.innerHTML = `
+      ${ico('headset')}
+      <span class="banda-texto"><strong>${esc(a.admin_nombre || 'El administrador')}</strong> <span>pide acceso a tu cuenta</span></span>
+      <a class="btn small" href="#/soporte">Revisar</a>`;
+  } else if (e.activos.length) {
+    const a = e.activos[0];
+    b.className = 'banda-soporte activo';
+    b.innerHTML = `
+      ${ico('shield-check')}
+      <span class="banda-texto"><strong>${esc(a.admin_nombre || 'El administrador')}</strong> <span>tiene acceso a tu cuenta</span> <span class="banda-hasta"><span>hasta las</span> ${horaMs(a.hasta)}</span></span>
+      <a class="btn small" href="#/soporte">Ver</a>`;
+  } else {
+    b.className = 'banda-soporte';
+    b.innerHTML = '';
+  }
+  b.hidden = !b.innerHTML;
+  document.body.classList.toggle('con-banda', !b.hidden);
+}
+
+// Se consulta al entrar y cada minuto. Con un acceso de soporte también sirve para notar que ha terminado.
+async function actualizarSoporte() {
+  if (!S.user) return;
+  const s = S.user.soporte;
+  if (s && Date.now() >= s.hasta) return salirSoporte('Se ha acabado el tiempo del acceso de soporte');
+  S.soporteConsultado = Date.now();
+  try {
+    S.soporteEstado = await api('/soporte/estado');
+  } catch { /* sin conexión: se reintenta en el siguiente minuto */ }
+  pintarBandaSoporte();
+}
+
+// ----- Abogado: solicitudes, acceso en curso e historial -----
+async function vistaSoporte(el) {
+  const accesos = await api('/soporte/accesos');
+  const pendientes = accesos.filter((a) => a.estado === 'pendiente');
+  const activos = accesos.filter((a) => a.estado === 'aprobado');
+  const enSoporte = !!S.user.soporte;
+  const tarjetaPendiente = (a) => `
+    <div class="acceso-tarjeta" data-acceso="${a.id}">
+      <div class="acceso-quien">${ico('headset')}<div><strong>${esc(a.admin_nombre || '')}</strong><small>${esc(a.admin_email || '')} · ${esc(hace(new Date(a.pedido).toISOString()))}</small></div></div>
+      <blockquote class="acceso-motivo">${esc(a.motivo)}</blockquote>
+      <div class="acceso-elegir">
+        <span class="acceso-etiqueta">Durante cuánto tiempo</span>
+        <div class="segmentado" role="group" aria-label="Duración del acceso">
+          ${DURACIONES_SOPORTE.map(([m, txt]) => `<button type="button" class="seg-opcion" data-minutos="${m}" aria-pressed="${m === 60}">${txt}</button>`).join('')}
+        </div>
+      </div>
+      <div class="acceso-acciones">
+        <button type="button" class="btn" data-rechazar="${a.id}" ${enSoporte ? 'disabled' : ''}>${ico('x', 'sm')}Rechazar</button>
+        <button type="button" class="btn primary" data-aprobar="${a.id}" ${enSoporte ? 'disabled' : ''}>${ico('check', 'sm')}Aprobar acceso</button>
+      </div>
+    </div>`;
+  const tarjetaActiva = (a) => `
+    <div class="acceso-tarjeta activo">
+      <div class="acceso-quien">${ico('shield-check')}<div><strong>${esc(a.admin_nombre || '')}</strong><small><span>Puede entrar hasta las</span> ${horaMs(a.hasta)} · ${a.cambios || 0} <span>${a.cambios === 1 ? 'cambio' : 'cambios'}</span></small></div></div>
+      <blockquote class="acceso-motivo">${esc(a.motivo)}</blockquote>
+      <div class="acceso-acciones">
+        <button type="button" class="btn" data-ver="${a.id}">${ico('history', 'sm')}Ver lo que ha hecho</button>
+        <button type="button" class="btn danger" data-terminar="${a.id}" ${enSoporte ? 'disabled' : ''}>${ico('x', 'sm')}Terminar ahora</button>
+      </div>
+      <div class="acceso-cambios" id="cambios-${a.id}" hidden></div>
+    </div>`;
+  const historial = accesos.filter((a) => !['pendiente', 'aprobado'].includes(a.estado));
+  el.innerHTML = `
+    <div class="page-head"><div class="titulo-volver">${botonVolver('#/perfil')}<div><h1>${ico('headset')}Acceso de soporte</h1>
+      <div class="sub">Un administrador de Venia solo puede entrar en tu cuenta si tú lo apruebas y durante el tiempo que elijas. Todo lo que haga queda registrado aquí y te lo enviamos por email al terminar.</div></div></div></div>
+    ${enSoporte ? `<div class="aviso">${ico('triangle-alert', 'sm')}<span>Estás usando un acceso de soporte: solo el titular de la cuenta puede aprobar, rechazar o terminar accesos.</span></div>` : ''}
+    ${pendientes.length ? seccion('Solicitudes por responder', pendientes.map(tarjetaPendiente).join(''), { icon: 'mail' }) : ''}
+    ${activos.length ? seccion('Acceso en curso', activos.map(tarjetaActiva).join(''), { icon: 'shield-check' }) : ''}
+    ${seccion('Historial', historial.length ? `
+      <div class="tabla-wrap"><table class="tabla tabla-accesos">
+        <thead><tr><th>Pedido</th><th>Administrador</th><th>Motivo</th><th>Estado</th><th>Duración</th><th>Cambios</th></tr></thead>
+        <tbody>${historial.map((a) => {
+          const [cls, txt] = ESTADO_ACCESO[a.estado] || ['', a.estado];
+          return `<tr style="cursor:default">
+            <td data-label="Pedido">${esc(fechaHoraMs(a.pedido))}</td>
+            <td data-label="Administrador">${esc(a.admin_nombre || '—')}</td>
+            <td data-label="Motivo" class="celda-motivo">${esc(a.motivo)}</td>
+            <td data-label="Estado"><span class="badge ${cls}">${txt}</span>${a.fin ? `<small class="muted bloque">${FIN_ACCESO[a.fin] || ''}</small>` : ''}</td>
+            <td data-label="Duración">${a.respondido && a.estado === 'terminado' ? `${esc(fechaHoraMs(a.respondido))} – ${horaMs(a.terminado)}` : '—'}</td>
+            <td data-label="Cambios">${a.estado === 'terminado' ? (a.cambios ? `<button type="button" class="btn small" data-ver="${a.id}">${ico('eye', 'sm')}${a.cambios}</button>` : '<span class="muted">Ninguno</span>') : '—'}</td>
+          </tr>
+          <tr class="fila-cambios" hidden><td colspan="6"><div class="acceso-cambios" id="cambios-${a.id}"></div></td></tr>`;
+        }).join('')}</tbody>
+      </table></div>` : `<div class="vacio">${pendientes.length || activos.length ? 'Todavía no hay accesos terminados.' : 'Nadie ha pedido nunca acceso a tu cuenta.'}</div>`, { icon: 'history' })}`;
+
+  for (const tarjeta of $$('.acceso-tarjeta[data-acceso]', el)) {
+    for (const b of $$('[data-minutos]', tarjeta)) {
+      b.onclick = () => { for (const x of $$('[data-minutos]', tarjeta)) x.setAttribute('aria-pressed', String(x === b)); };
+    }
+  }
+  const accion = async (b, ruta, body, msg) => {
+    b.disabled = true;
+    try {
+      await api(ruta, { method: 'POST', body });
+      toast(msg);
+      await actualizarSoporte();
+      render({ mantenerScroll: true });
+    } catch (err) {
+      toast(err.message, 'error');
+      b.disabled = false;
+    }
+  };
+  for (const b of $$('[data-aprobar]', el)) {
+    b.onclick = () => {
+      const tarjeta = b.closest('.acceso-tarjeta');
+      const minutos = Number($('[data-minutos][aria-pressed="true"]', tarjeta)?.dataset.minutos || 60);
+      accion(b, `/soporte/accesos/${b.dataset.aprobar}/aprobar`, { minutos }, 'Acceso aprobado');
+    };
+  }
+  for (const b of $$('[data-rechazar]', el)) b.onclick = () => accion(b, `/soporte/accesos/${b.dataset.rechazar}/rechazar`, undefined, 'Solicitud rechazada');
+  for (const b of $$('[data-terminar]', el)) {
+    b.onclick = async () => {
+      if (!(await confirmar(t('El administrador dejará de tener acceso a tu cuenta ahora mismo. ¿Continuar?'), { boton: t('Terminar ahora'), peligro: true }))) return;
+      accion(b, `/soporte/accesos/${b.dataset.terminar}/terminar`, undefined, 'Acceso terminado');
+    };
+  }
+  // Lista de cambios de un acceso (se carga al abrirla)
+  for (const b of $$('[data-ver]', el)) {
+    b.onclick = async () => {
+      const caja = $(`#cambios-${b.dataset.ver}`, el);
+      const contenedor = caja.closest('.fila-cambios') || caja;
+      if (!contenedor.hidden && caja.dataset.cargado) { contenedor.hidden = true; return; }
+      try {
+        const cambios = await api(`/soporte/accesos/${b.dataset.ver}/cambios`);
+        caja.innerHTML = cambios.length
+          ? `<ol class="lista-cambios">${cambios.map((c) => `<li><span class="cambio-hora">${esc(fechaHoraMs(c.fecha))}</span><span class="cambio-texto ${c.accion}">${esc(c.descripcion)}</span></li>`).join('')}</ol>`
+          : '<div class="vacio">Todavía no ha creado, cambiado ni borrado nada.</div>';
+        caja.dataset.cargado = '1';
+        contenedor.hidden = false;
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+  }
+}
+
+// ----- Administrador: pedir acceso y entrar -----
+function dialogoPedirAcceso(u) {
+  dialogoFormulario({
+    titulo: 'Pedir acceso a la cuenta',
+    icono: 'headset',
+    boton: 'Enviar solicitud',
+    cuerpo: `
+      <p class="dlg-quien"><strong>${esc(u.nombre || u.email)}</strong> <span class="muted">${esc(u.email)}</span></p>
+      <div class="campo"><label for="motivoAcceso">Motivo *</label><textarea id="motivoAcceso" rows="3" minlength="5" maxlength="500" required placeholder="Para qué necesitas entrar: revisar una factura, configurar las plantillas…"></textarea></div>
+      <p class="muted">Recibirá un email y un aviso en Venia. Podrás entrar cuando lo apruebe, durante el tiempo que elija. Todo lo que hagas quedará registrado y se le enviará al terminar.</p>`,
+    alAbrir: (dlg) => setTimeout(() => $('#motivoAcceso', dlg).focus(), 50),
+    alEnviar: async (form) => {
+      const r = await api('/admin/accesos', { method: 'POST', body: { user_id: u.id, motivo: $('#motivoAcceso', form).value.trim() } });
+      toast(r.enviado ? 'Solicitud enviada por email y en Venia' : 'Solicitud enviada: la verá al entrar en Venia');
+      render({ mantenerScroll: true });
+    },
+  });
+}
+
+// Celda de la tabla de usuarios con el acceso de soporte de este administrador a esa cuenta
+function celdaAcceso(u, accesos) {
+  if (u.yo || !u.activo) return '';
+  const a = accesos.find((x) => x.user_id === u.id && (x.estado === 'pendiente' || x.estado === 'aprobado'));
+  if (!a) return `<button type="button" class="btn small" data-pedir="${u.id}">${ico('headset', 'sm')}Pedir acceso</button>`;
+  if (a.estado === 'pendiente') {
+    return `<div class="celda-acceso"><span class="badge warn">Esperando respuesta</span>
+      <button type="button" class="btn small" data-cancelar-acceso="${a.id}">${ico('x', 'sm')}Cancelar</button></div>`;
+  }
+  return `<div class="celda-acceso">
+    <button type="button" class="btn small primary" data-entrar="${a.id}">${ico('log-in', 'sm')}Entrar</button>
+    <small class="muted"><span>hasta las</span> ${horaMs(a.hasta)}</small>
+    <button type="button" class="btn small" data-cancelar-acceso="${a.id}" title="Terminar el acceso">${ico('x', 'sm')}Terminar</button></div>`;
+}
+
+function enlazarAccesos(el, usuarios) {
+  for (const b of $$('[data-pedir]', el)) b.onclick = () => dialogoPedirAcceso(usuarios.find((u) => u.id === Number(b.dataset.pedir)));
+  for (const b of $$('[data-cancelar-acceso]', el)) {
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await api(`/admin/accesos/${b.dataset.cancelarAcceso}`, { method: 'DELETE' });
+        toast('Hecho');
+        render({ mantenerScroll: true });
+      } catch (err) {
+        toast(err.message, 'error');
+        b.disabled = false;
+      }
+    };
+  }
+  for (const b of $$('[data-entrar]', el)) {
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await api(`/admin/accesos/${b.dataset.entrar}/entrar`, { method: 'POST' });
+        recargarCon('Has entrado con el acceso de soporte. Todo lo que hagas quedará registrado.', '#/');
+      } catch (err) {
+        toast(err.message, 'error');
+        b.disabled = false;
+      }
+    };
+  }
+}
+
+// ===================== Arranque =====================
+async function iniciar() {
+  aplicarTema();
+  try {
+    const cfg = await api('/auth/config');
+    S.registroAbierto = cfg.registroAbierto;
+    if (cfg.zona) fijarZona(cfg.zona);
+    if (cfg.usuario) {
+      S.schema = await api('/schema');
+      S.user = cfg.usuario;
+    }
+  } catch {
+    S.user = null; // sin conexión: se verá al intentar entrar
+  }
+  window.addEventListener('hashchange', (ev) => {
+    // Pantalla de la que se viene (para volver a ella al guardar un plazo, una cita o un juicio)
+    try { S.anterior = new URL(ev.oldURL).hash || null; } catch { S.anterior = null; }
+    render();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarMenu(); });
+  await render();
+  try {
+    const aviso = sessionStorage.getItem('venia-aviso');
+    if (aviso) { sessionStorage.removeItem('venia-aviso'); toast(aviso); }
+  } catch { /* sin almacenamiento */ }
+  actualizarSoporte();
+  setInterval(actualizarSoporte, 60_000);
+}
+
+iniciar();

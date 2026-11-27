@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "public/styles.css"
+        ],
+        "createdAt": "2026-11-25T15:34:40.145Z",
+        "reason": "Agent: the user asked for each calendar record to carry its type colour; the type bar on chips, agenda items and the day-window cards is a deliberate calendar colour code (as in Google/Outlook)"
+      }
+    ]
+  }
+}

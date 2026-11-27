@@ -1,0 +1,25 @@
+{
+  "name": "Venia",
+  "short_name": "Venia",
+  "description": "Gestión del despacho para abogados: clientes, asuntos, agenda, documentación y facturas",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f1f5f9",
+  "theme_color": "#0f172a",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "marca/venia-icono-movil.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

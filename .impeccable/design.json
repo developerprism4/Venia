@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-19T00:00:00Z",
+  "title": "Design System: ERP Abogacía",
+  "extensions": {
+    "colorMeta": {
+      "primary": { "role": "primary", "displayName": "Azul Acción", "canonical": "#2563eb", "tonalRamp": ["#172554", "#1e3a8a", "#1d4ed8", "#2563eb", "#60a5fa", "#93c5fd", "#bfdbfe", "#eff6ff"] },
+      "primary-hover": { "role": "primary", "displayName": "Azul Acción Profundo", "canonical": "#1d4ed8", "tonalRamp": ["#172554", "#1e3a8a", "#1e40af", "#1d4ed8", "#3b82f6", "#93c5fd", "#dbeafe", "#eff6ff"] },
+      "primary-soft": { "role": "primary", "displayName": "Azul Bruma", "canonical": "#eff6ff", "tonalRamp": ["#1e3a8a", "#1d4ed8", "#3b82f6", "#93c5fd", "#bfdbfe", "#dbeafe", "#eff6ff", "#f8fbff"] },
+      "primary-text": { "role": "primary", "displayName": "Azul Enlace", "canonical": "#1d4ed8", "tonalRamp": ["#172554", "#1e3a8a", "#1e40af", "#1d4ed8", "#3b82f6", "#93c5fd", "#dbeafe", "#eff6ff"] },
+      "nav": { "role": "neutral", "displayName": "Azul Noche", "canonical": "#0f172a", "tonalRamp": ["#020617", "#0f172a", "#1e293b", "#334155", "#64748b", "#94a3b8", "#cbd5e1", "#f1f5f9"] },
+      "nav-2": { "role": "neutral", "displayName": "Pizarra Noche", "canonical": "#1e293b", "tonalRamp": ["#020617", "#0f172a", "#1e293b", "#334155", "#64748b", "#94a3b8", "#cbd5e1", "#f1f5f9"] },
+      "nav-text": { "role": "neutral", "displayName": "Niebla de Navegación", "canonical": "#cbd5e1", "tonalRamp": ["#0f172a", "#1e293b", "#334155", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0", "#f8fafc"] },
+      "nav-muted": { "role": "neutral", "displayName": "Gris Navegación", "canonical": "#8090a8", "tonalRamp": ["#0f172a", "#1e293b", "#334155", "#55657a", "#8090a8", "#a7b3c4", "#cfd7e2", "#f1f5f9"] },
+      "bg": { "role": "neutral", "displayName": "Pizarra Clara", "canonical": "#f1f5f9", "tonalRamp": ["#0f172a", "#1e293b", "#334155", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0", "#f1f5f9"] },
+      "surface": { "role": "neutral", "displayName": "Blanco", "canonical": "#ffffff", "tonalRamp": ["#0f172a", "#334155", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0", "#f8fafc", "#ffffff"] },
+      "surface-2": { "role": "neutral", "displayName": "Pizarra Tenue", "canonical": "#f8fafc", "tonalRamp": ["#0f172a", "#334155", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0", "#f1f5f9", "#f8fafc"] },
+      "surface-3": { "role": "neutral", "displayName": "Pizarra Hundida", "canonical": "#f1f5f9", "tonalRamp": ["#0f172a", "#1e293b", "#334155", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0", "#f1f5f9"] },
+      "border": { "role": "neutral", "displayName": "Línea", "canonical": "#e2e8f0", "tonalRamp": ["#0f172a", "#1e293b", "#334155", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0", "#f8fafc"] },
+      "border-strong": { "role": "neutral", "displayName": "Línea Firme", "canonical": "#cbd5e1", "tonalRamp": ["#0f172a", "#1e293b", "#334155", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0", "#f8fafc"] },
+      "text": { "role": "neutral", "displayName": "Tinta", "canonical": "#0f172a", "tonalRamp": ["#020617", "#0f172a", "#1e293b", "#334155", "#64748b", "#94a3b8", "#cbd5e1", "#f1f5f9"] },
+      "text-2": { "role": "neutral", "displayName": "Tinta Secundaria", "canonical": "#334155", "tonalRamp": ["#020617", "#0f172a", "#1e293b", "#334155", "#64748b", "#94a3b8", "#cbd5e1", "#f1f5f9"] },
+      "muted": { "role": "neutral", "displayName": "Gris Apagado", "canonical": "#55657a", "tonalRamp": ["#0f172a", "#1e293b", "#334155", "#55657a", "#8090a8", "#a7b3c4", "#cfd7e2", "#f1f5f9"] },
+      "danger": { "role": "status", "displayName": "Rojo Vencido", "canonical": "#dc2626", "tonalRamp": ["#450a0a", "#7f1d1d", "#b91c1c", "#dc2626", "#f87171", "#fca5a5", "#fecaca", "#fef2f2"] },
+      "danger-text": { "role": "status", "displayName": "Rojo Vencido (texto)", "canonical": "#b91c1c", "tonalRamp": ["#450a0a", "#7f1d1d", "#991b1b", "#b91c1c", "#ef4444", "#fca5a5", "#fecaca", "#fef2f2"] },
+      "danger-soft": { "role": "status", "displayName": "Rojo Vencido (fondo)", "canonical": "#fef2f2", "tonalRamp": ["#7f1d1d", "#b91c1c", "#ef4444", "#fca5a5", "#fecaca", "#fee2e2", "#fef2f2", "#fffafa"] },
+      "warn": { "role": "status", "displayName": "Ámbar Pronto", "canonical": "#d97706", "tonalRamp": ["#451a03", "#78350f", "#b45309", "#d97706", "#fbbf24", "#fcd34d", "#fde68a", "#fffbeb"] },
+      "warn-text": { "role": "status", "displayName": "Ámbar Pronto (texto)", "canonical": "#b45309", "tonalRamp": ["#451a03", "#78350f", "#92400e", "#b45309", "#f59e0b", "#fcd34d", "#fde68a", "#fffbeb"] },
+      "warn-soft": { "role": "status", "displayName": "Ámbar Pronto (fondo)", "canonical": "#fffbeb", "tonalRamp": ["#78350f", "#b45309", "#f59e0b", "#fcd34d", "#fde68a", "#fef3c7", "#fffbeb", "#fffdf7"] },
+      "ok": { "role": "status", "displayName": "Verde Hecho", "canonical": "#16a34a", "tonalRamp": ["#052e16", "#14532d", "#15803d", "#16a34a", "#4ade80", "#86efac", "#bbf7d0", "#f0fdf4"] },
+      "ok-text": { "role": "status", "displayName": "Verde Hecho (texto)", "canonical": "#15803d", "tonalRamp": ["#052e16", "#14532d", "#166534", "#15803d", "#22c55e", "#86efac", "#bbf7d0", "#f0fdf4"] },
+      "ok-soft": { "role": "status", "displayName": "Verde Hecho (fondo)", "canonical": "#f0fdf4", "tonalRamp": ["#14532d", "#15803d", "#22c55e", "#86efac", "#bbf7d0", "#dcfce7", "#f0fdf4", "#f9fffb"] }
+    },
+    "typographyMeta": {
+      "headline": { "displayName": "Título de página", "purpose": "Un título por pantalla, con icono Lucide de 24px en gris apagado." },
+      "figure": { "displayName": "Cifra", "purpose": "Cifras del panel; tabulares; 1.3rem dentro de una sección, 1.25rem en móvil." },
+      "title": { "displayName": "Título de sección", "purpose": "Cabecera de tarjeta o sección, con icono apagado y contador." },
+      "body": { "displayName": "Texto", "purpose": "Texto general a 15px; tablas a 0.92rem." },
+      "label": { "displayName": "Etiqueta de campo", "purpose": "Etiquetas de formulario en tinta secundaria." },
+      "table-head": { "displayName": "Cabecera de tabla", "purpose": "Cabecera discreta en caja normal, al estilo Stripe." },
+      "nav-group": { "displayName": "Rótulo de grupo", "purpose": "Solo los grupos de la barra lateral (Despacho, Economía, Herramientas)." },
+      "code": { "displayName": "Code / marcadores", "purpose": "Monoespaciada ui-monospace, \"Cascadia Mono\", Consolas, monospace a 0.88em, en text-2 sobre surface-3 con borde y radio 6px; solo contenido literal: marcadores de plantillas Word ({cliente_nombre}) en Plantillas y la mención a .env en Perfil. No es voz de interfaz." }
+    },
+    "shadows": [
+      { "name": "asiento", "value": "0 1px 3px rgba(15, 23, 42, .07), 0 1px 2px rgba(15, 23, 42, .04)", "purpose": "Tarjetas, secciones, cifras, tablas y factura en pantalla (--shadow)." },
+      { "name": "flotante", "value": "0 10px 30px rgba(15, 23, 42, .16), 0 2px 6px rgba(15, 23, 42, .06)", "purpose": "Cajón móvil abierto, menú de creación y avisos flotantes (--shadow-lg)." },
+      { "name": "boton", "value": "0 1px 2px rgba(15, 23, 42, .05)", "purpose": "Relieve mínimo del botón secundario." },
+      { "name": "boton-primario", "value": "0 1px 2px rgba(37, 99, 235, .25)", "purpose": "Relieve del botón primario." },
+      { "name": "fab", "value": "0 6px 18px rgba(37, 99, 235, .35), 0 2px 4px rgba(15, 23, 42, .12)", "purpose": "Botón flotante de creación en móvil." },
+      { "name": "foco", "value": "0 0 0 3px rgba(37, 99, 235, .35)", "purpose": "Anillo de foco de campos (--focus); el foco de teclado general es outline 3px del mismo color con offset 2px." }
+    ],
+    "motion": [
+      { "name": "ease-out", "value": "cubic-bezier(.23, 1, .32, 1)", "purpose": "Única curva del sistema (--ease-out)." },
+      { "name": "press", "value": "100ms", "purpose": "Pulsación: scale(.97) en botones, .98 en tarjetas de documento, .94 en botón de icono y FAB." },
+      { "name": "hover", "value": "160ms", "purpose": "Color de fondo, borde y sombra en hover (solo puntero fino); 120ms en filas de tabla." },
+      { "name": "menu", "value": "160ms", "purpose": "Menú de creación: opacity + scale(.94) translateY(6px) desde la esquina inferior derecha." },
+      { "name": "row-exit", "value": "200ms / 220ms", "purpose": "Plazo marcado como hecho: opacidad y translateX(12px) en 200ms, altura y relleno en 220ms." },
+      { "name": "toast", "value": "220ms", "purpose": "Entrada de aviso: desde opacity 0, translateY(8px) scale(.98)." },
+      { "name": "drawer", "value": "240ms", "purpose": "Cajón de navegación móvil y fondo velado." },
+      { "name": "reduced-motion", "value": "0ms", "purpose": "prefers-reduced-motion anula transiciones y animaciones; la fila del plazo se re-renderiza sin espera." }
+    ],
+    "breakpoints": [
+      { "name": "mobile-sm", "value": "600px", "purpose": "Filas de lista: la fecha pasa a línea propia." },
+      { "name": "mobile", "value": "640px", "purpose": "Cifras 2x2, formulario a una columna con acciones fijas, calendario con puntos." },
+      { "name": "table-cards", "value": "720px", "purpose": "Tablas a tarjetas apiladas." },
+      { "name": "drawer", "value": "900px", "purpose": "Barra superior, cajón de navegación y botón flotante." },
+      { "name": "panel-cols", "value": "1100px", "purpose": "Panel de dos columnas a una." }
+    ]
+  },
+  "components": [
+    {
+      "name": "Botón primario",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Acción primaria; como mucho uno por cabecera de página.",
+      "html": "<button class=\"ds-btn ds-btn-primary\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14\"/><path d=\"M12 5v14\"/></svg>Expediente</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; gap: .45rem; min-height: 38px; padding: .45rem .9rem; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font: 600 .9rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; cursor: pointer; box-shadow: 0 1px 2px rgba(15,23,42,.05); transition: background-color 160ms cubic-bezier(.23,1,.32,1), border-color 160ms cubic-bezier(.23,1,.32,1), transform 100ms cubic-bezier(.23,1,.32,1); } .ds-btn-primary { background: #2563eb; border-color: #2563eb; color: #fff; box-shadow: 0 1px 2px rgba(37,99,235,.25); } .ds-btn-primary:hover { background: #1d4ed8; border-color: #1d4ed8; } .ds-btn-primary:active { transform: scale(.97); background: #1d4ed8; } .ds-btn-primary:focus-visible { outline: 3px solid rgba(37,99,235,.35); outline-offset: 2px; }"
+    },
+    {
+      "name": "Botón secundario",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Resto de acciones: blanco con borde firme.",
+      "html": "<button class=\"ds-btn2\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14\"/><path d=\"M12 5v14\"/></svg>Cita</button>",
+      "css": ".ds-btn2 { display: inline-flex; align-items: center; gap: .45rem; min-height: 38px; padding: .45rem .9rem; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; color: #0f172a; font: 600 .9rem/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; cursor: pointer; box-shadow: 0 1px 2px rgba(15,23,42,.05); transition: background-color 160ms cubic-bezier(.23,1,.32,1), border-color 160ms cubic-bezier(.23,1,.32,1), transform 100ms cubic-bezier(.23,1,.32,1); } .ds-btn2:hover { background: #f8fafc; border-color: #94a3b8; } .ds-btn2:active { transform: scale(.97); background: #f1f5f9; } .ds-btn2:focus-visible { outline: 3px solid rgba(37,99,235,.35); outline-offset: 2px; }"
+    },
+    {
+      "name": "Campo de texto",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Campo con etiqueta en tinta secundaria y anillo de foco azul.",
+      "html": "<label class=\"ds-campo\"><span>Cliente</span><input class=\"ds-input\" placeholder=\"Nombre o NIF\"></label>",
+      "css": ".ds-campo { display: flex; flex-direction: column; gap: .35rem; font: 600 .86rem system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #334155; } .ds-input { font: 15px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #0f172a; background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: .55rem .75rem; min-height: 40px; transition: border-color 160ms cubic-bezier(.23,1,.32,1), box-shadow 160ms cubic-bezier(.23,1,.32,1); } .ds-input::placeholder { color: #64748b; } .ds-input:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.35); }"
+    },
+    {
+      "name": "Navegación lateral",
+      "kind": "nav",
+      "refersTo": "nav-link",
+      "description": "Barra lateral azul noche con grupos y elemento activo.",
+      "html": "<nav class=\"ds-nav\"><div class=\"ds-nav-sep\">Despacho</div><a class=\"ds-nav-a ds-activo\" href=\"#\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\"/></svg>Panel</a><a class=\"ds-nav-a\" href=\"#\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/></svg>Clientes</a></nav>",
+      "css": ".ds-nav { background: #0f172a; padding: .75rem; width: 248px; display: flex; flex-direction: column; gap: 2px; border-radius: 12px; } .ds-nav-sep { font: 600 .7rem system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; text-transform: uppercase; letter-spacing: .08em; color: #8090a8; padding: .6rem .75rem .35rem; } .ds-nav-a { display: flex; align-items: center; gap: .7rem; color: #cbd5e1; padding: .5rem .75rem; border-radius: 8px; font: 500 .92rem/1.3 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; text-decoration: none; transition: background-color 160ms cubic-bezier(.23,1,.32,1), color 160ms cubic-bezier(.23,1,.32,1); } .ds-nav-a svg { color: #8090a8; } .ds-nav-a:hover { background: #1e293b; color: #fff; } .ds-nav-a:hover svg { color: #93c5fd; } .ds-activo { background: #1e293b; color: #fff; } .ds-activo svg { color: #60a5fa; } .ds-nav-a:focus-visible { outline: 3px solid rgba(37,99,235,.35); outline-offset: 2px; }"
+    },
+    {
+      "name": "Insignias de estado",
+      "kind": "chip",
+      "refersTo": "badge-ok",
+      "description": "Píldoras con significado: vencido, pronto, pagado, informativo.",
+      "html": "<div class=\"ds-row\"><span class=\"ds-badge ds-danger\">Vencida</span><span class=\"ds-badge ds-warn\">Hoy</span><span class=\"ds-badge ds-ok\">Pagada</span><span class=\"ds-badge ds-info\">Emitida</span></div>",
+      "css": ".ds-row { display: flex; gap: .5rem; flex-wrap: wrap; } .ds-badge { display: inline-flex; align-items: center; padding: .1rem .55rem; border-radius: 999px; font: 600 .78rem/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; } .ds-danger { background: #fef2f2; color: #b91c1c; } .ds-warn { background: #fffbeb; color: #b45309; } .ds-ok { background: #f0fdf4; color: #15803d; } .ds-info { background: #eff6ff; color: #1d4ed8; }"
+    },
+    {
+      "name": "Sección con lista de plazos",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Tarjeta blanca con cabecera y filas separadas por línea; la fecha toma el color del estado.",
+      "html": "<section class=\"ds-card\"><div class=\"ds-card-head\"><h2>Plazos <span class=\"ds-cuenta\">3</span></h2><a href=\"#\">Ver todos</a></div><div class=\"ds-item ds-vencido\"><span class=\"ds-fecha\">18 nov · vencido</span><span class=\"ds-texto\">Recurso de apelación<small>García López · 2026/014</small></span></div><div class=\"ds-item ds-hoy\"><span class=\"ds-fecha\">Hoy</span><span class=\"ds-texto\">Contestación a la demanda<small>Martín Ruiz · 2026/021</small></span></div><div class=\"ds-item\"><span class=\"ds-fecha\">24 nov · en 5 días</span><span class=\"ds-texto\">Escrito de conclusiones<small>Pérez Sanz · 2026/009</small></span></div></section>",
+      "css": ".ds-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 1px 3px rgba(15,23,42,.07), 0 1px 2px rgba(15,23,42,.04); padding: 1.1rem 1.25rem; font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #0f172a; } .ds-card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: .6rem; } .ds-card-head h2 { font-size: 1rem; font-weight: 600; margin: 0; } .ds-card-head a { font-size: .85rem; font-weight: 500; color: #1d4ed8; text-decoration: none; } .ds-card-head a:hover { text-decoration: underline; } .ds-cuenta { color: #55657a; font-weight: 500; } .ds-item { display: grid; grid-template-columns: 7.75rem minmax(0,1fr); gap: .9rem; align-items: center; padding: .65rem .5rem; margin: 0 -.5rem; border-top: 1px solid #e2e8f0; border-radius: 8px; transition: background-color 160ms cubic-bezier(.23,1,.32,1); } .ds-item:first-of-type { border-top-color: transparent; } .ds-item:hover { background: #f8fafc; } .ds-fecha { color: #55657a; font-size: .85rem; font-variant-numeric: tabular-nums; } .ds-texto { font-weight: 500; } .ds-texto small { display: block; color: #55657a; font-size: .84rem; font-weight: 400; } .ds-vencido .ds-fecha { color: #b91c1c; font-weight: 600; } .ds-hoy .ds-fecha { color: #b45309; font-weight: 600; }"
+    },
+    {
+      "name": "Tabla de listado",
+      "kind": "custom",
+      "description": "Tabla al estilo Stripe: cabecera discreta en caja normal, importes tabulares a la derecha.",
+      "html": "<div class=\"ds-tabla-wrap\"><table class=\"ds-tabla\"><thead><tr><th>Número</th><th>Cliente</th><th>Fecha</th><th class=\"ds-num\">Total</th></tr></thead><tbody><tr><td>2026-0041</td><td>García López</td><td>12/11/2026</td><td class=\"ds-num\">1.210,00 €</td></tr><tr><td>2026-0040</td><td>Martín Ruiz</td><td>04/11/2026</td><td class=\"ds-num\">484,00 €</td></tr></tbody></table></div>",
+      "css": ".ds-tabla-wrap { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 1px 3px rgba(15,23,42,.07), 0 1px 2px rgba(15,23,42,.04); overflow: hidden; } .ds-tabla { width: 100%; border-collapse: collapse; font: .92rem/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #0f172a; } .ds-tabla th { text-align: left; font-size: .78rem; color: #55657a; font-weight: 600; letter-spacing: .02em; padding: .7rem 1rem; background: #f8fafc; border-bottom: 1px solid #e2e8f0; } .ds-tabla td { padding: .75rem 1rem; border-bottom: 1px solid #e2e8f0; } .ds-tabla tr:last-child td { border-bottom: 0; } .ds-tabla td:first-child { font-weight: 500; } .ds-tabla tbody tr { cursor: pointer; transition: background-color 120ms cubic-bezier(.23,1,.32,1); } .ds-tabla tbody tr:hover { background: #f8fafc; } .ds-num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }"
+    },
+    {
+      "name": "Cifra del panel",
+      "kind": "card",
+      "description": "Cifra tabular con etiqueta y contexto; rojo solo si hay vencidos.",
+      "html": "<div class=\"ds-stat\"><div class=\"ds-valor ds-rojo\">2</div><div class=\"ds-etq\">Plazos vencidos</div><div class=\"ds-ctx\">3 vencen esta semana</div></div>",
+      "css": ".ds-stat { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 1rem 1.15rem; box-shadow: 0 1px 3px rgba(15,23,42,.07), 0 1px 2px rgba(15,23,42,.04); font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #0f172a; width: 200px; transition: border-color 160ms cubic-bezier(.23,1,.32,1); } .ds-stat:hover { border-color: #93c5fd; } .ds-valor { font-size: 1.6rem; font-weight: 650; letter-spacing: -.01em; line-height: 1.2; font-variant-numeric: tabular-nums; } .ds-rojo { color: #b91c1c; } .ds-etq { color: #334155; font-size: .85rem; font-weight: 500; margin-top: .2rem; } .ds-ctx { color: #55657a; font-size: .8rem; margin-top: .1rem; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "El despacho en orden",
+    "overview": "La convención del software de gestión (barra lateral oscura, tarjetas blancas, acento azul) ejecutada al nivel de Holded y del panel de Stripe. El usuario eligió a propósito el estándar del sector frente a direcciones más expresivas: la herramienta no debe llamar la atención sobre sí misma, sino sobre lo urgente del despacho. Su valor está en el acabado: cifras tabulares, estados con significado, tablas con cabecera discreta y un azul que solo aparece donde hay una acción, un foco o una selección.\n\nTema claro únicamente. Se usa en despachos y juzgados con luz de día y delante del cliente, así que todo lo que se ve en pantalla o se imprime tiene que transmitir seriedad profesional. La densidad es media: listas respiradas con filas separadas por una línea fina, nunca cajas dentro de cajas. El móvil no es una versión recortada; tiene sus propias reglas nativas (barra superior, botón flotante, tablas que pasan a tarjetas).\n\nRechazo confirmado: el programa de gestión antiguo, gris, denso, burocrático, con cajas por todas partes y tablas sin jerarquía.",
+    "keyCharacteristics": [
+      "Barra lateral azul noche con navegación agrupada; contenido sobre fondo pizarra claro.",
+      "Superficies blancas con borde fino, radio 12px y sombra apenas perceptible.",
+      "Un único acento azul, reservado a acción primaria, foco y selección.",
+      "Rojo, ámbar y verde solo con significado: vencido, hoy/pronto, pagado/hecho.",
+      "Fuente del sistema, cifras tabulares en todo número que se compara.",
+      "Movimiento corto (100–240 ms) con salida suave; nada se mueve sin motivo."
+    ],
+    "rules": [
+      { "name": "The One Blue Rule", "body": "El azul primario solo marca la acción primaria, el foco y la selección. En una cabecera de página hay como mucho un botón azul; el resto son secundarios blancos.", "section": "colors" },
+      { "name": "The Meaningful State Rule", "body": "Rojo, ámbar y verde significan vencido, hoy/pronto y hecho/pagado. Nunca se usan para decorar, para categorizar libremente ni para dar variedad a una pantalla.", "section": "colors" },
+      { "name": "The Light Only Rule", "body": "No hay tema oscuro. `color-scheme: light` es una decisión de uso (luz de día, delante del cliente), no una omisión.", "section": "colors" },
+      { "name": "The Tabular Figures Rule", "body": "Todo número que se lee en columna o se compara (cifras, importes, fechas de lista, insignias, días del calendario, totales, la factura entera) usa `font-variant-numeric: tabular-nums`.", "section": "typography" },
+      { "name": "The Short Date Rule", "body": "Las listas usan fechas cortas y relativas: «Hoy · 17:00», «Mañana», «21 nov», «18 nov · vencido», «24 nov · en 5 días»; el año solo aparece si no es el actual. Formularios, tablas y la factura impresa conservan dd/mm/aaaa.", "section": "typography" },
+      { "name": "The No Nested Cards Rule", "body": "Dentro de una sección no hay tarjetas: las cifras se vuelven una fila plana sin borde ni sombra y las listas se separan con líneas, no con cajas.", "section": "elevation" }
+    ],
+    "dos": [
+      "**Do** reservar el azul #2563eb a la acción primaria, el foco y la selección.",
+      "**Do** usar cifras tabulares en todo número que se compara o se alinea.",
+      "**Do** mostrar fechas cortas y relativas en las listas («Hoy · 17:00», «18 nov · vencido») y dd/mm/aaaa en formularios, tablas y factura.",
+      "**Do** mantener el movimiento entre 100 y 240 ms con `cubic-bezier(.23, 1, .32, 1)`, y anularlo con `prefers-reduced-motion`.",
+      "**Do** limitar el hover a `(hover: hover) and (pointer: fine)` y dar a cada control una pulsación (`scale(.97)` o `.94`).",
+      "**Do** separar las filas de una lista con una línea de 1px, no con cajas.",
+      "**Do** convertir tablas en tarjetas apiladas por debajo de 720px."
+    ],
+    "donts": [
+      "**Don't** parecer un programa de gestión antiguo: gris, denso, cajas por todas partes, tablas sin jerarquía.",
+      "**Don't** usar rojo, ámbar o verde sin el significado de vencido, pronto u hecho.",
+      "**Don't** anidar tarjetas dentro de secciones.",
+      "**Don't** usar emoji ni iconos que no sean Lucide en SVG.",
+      "**Don't** poner cabeceras de tabla en mayúsculas espaciadas; las mayúsculas espaciadas son solo para los rótulos de grupo de la navegación y la factura impresa.",
+      "**Don't** añadir un tema oscuro."
+    ]
+  }
+}
