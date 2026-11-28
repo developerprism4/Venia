@@ -116,7 +116,7 @@ function buildData(d, body, existing) {
 
 function validarObligatorios(d, merged) {
   for (const f of d.fields) {
-    if (f.required && (merged[f.name] == null || merged[f.name] === '')) {
+    if (f.required && !(f.requiredUnless && merged[f.requiredUnless] != null) && (merged[f.name] == null || merged[f.name] === '')) {
       throw new HttpError(400, `El campo «${f.label}» es obligatorio`);
     }
   }
@@ -358,7 +358,8 @@ async function referencias(entity, id, userId) {
   const out = [];
   for (const [name, d2] of Object.entries(ENTITIES)) {
     for (const f of d2.fields) {
-      if (f.type !== 'ref' || f.ref !== entity || f.readonly) continue;
+      // Los que se borran con el registro (justificantes de un gasto) no impiden borrarlo
+      if (f.type !== 'ref' || f.ref !== entity || f.readonly || f.cascade) continue;
       const { n } = await db.get(`SELECT COUNT(*) AS n FROM ${name} WHERE user_id = ? AND ${f.name} = ?`, userId, id);
       if (n) out.push(`${n} ${n === 1 ? d2.singular.toLowerCase() : d2.label.toLowerCase()}`);
     }
@@ -395,6 +396,12 @@ async function alcanceCliente(clienteId, userId) {
     if (name !== 'expedientes' && campos.has('expediente_id') && asuntos.length) {
       cond.push(`expediente_id IN (${asuntos.map(() => '?').join(', ')})`);
       params.push(...asuntos);
+    }
+    // Justificantes de los gastos del cliente (también los que no tienen cliente ni asunto propios)
+    if (name === 'documentos') {
+      const deGastos = ['cliente_id = ?', ...(asuntos.length ? [`expediente_id IN (${asuntos.map(() => '?').join(', ')})`] : [])].join(' OR ');
+      cond.push(`gasto_id IN (SELECT id FROM gastos WHERE user_id = ? AND (${deGastos}))`);
+      params.push(userId, clienteId, ...asuntos);
     }
     if (cond.length) out.push({ name, where: `user_id = ? AND (${cond.join(' OR ')})`, params: [userId, ...params] });
   }

@@ -913,6 +913,15 @@ a.stat-link:active { transform: scale(.98); }
 .subida-cambiar { font-size: .85rem; font-weight: 600; color: var(--primary-text); }
 .subida.con-archivo { border-style: solid; border-color: var(--ok); background: var(--ok-soft); }
 .subida.con-archivo .subida-icono { background: var(--ok); color: #fff; }
+/* Justificantes elegidos en el formulario del gasto */
+.justificantes { display: flex; flex-direction: column; gap: .5rem; }
+.j-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .4rem; }
+.j-lista:empty { display: none; }
+.j-lista li { display: flex; align-items: center; gap: .65rem; padding: .4rem .5rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.j-lista img, .j-icono { width: 2.75rem; height: 2.75rem; flex: none; border-radius: 6px; object-fit: cover; background: var(--surface-3); display: grid; place-items: center; color: var(--muted); }
+.j-nombre { flex: 1; min-width: 0; font-size: .88rem; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-tam { font-size: .8rem; font-variant-numeric: tabular-nums; }
+.j-clip { display: inline-flex; align-items: center; gap: .15rem; margin-right: .5rem; color: var(--muted); font-size: .82rem; }
 @media (hover: hover) and (pointer: fine) { .subida:hover { border-color: var(--primary); } }
 
 /* Calendario: cada registro con fondo de su color y letra blanca (los mismos colores que los botones de crear) */
@@ -1483,7 +1492,29 @@ select.select-abierto { border-color: var(--primary); box-shadow: 0 0 0 3px var(
 .cal-festivo > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------------- Editor de sombreado ---------------- */
-.sb-estado { margin: .2rem 0 .8rem; font-size: .88rem; }
+.sb-estado { font-size: .88rem; }
+/* Instrucciones en tres pasos */
+.sb-pasos { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .6rem; }
+.sb-pasos li { display: flex; gap: .6rem; align-items: flex-start; padding: .7rem .8rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); font-size: .88rem; line-height: 1.45; color: var(--text-2); }
+.sb-pasos strong { color: var(--text); }
+.sb-num { flex: none; width: 1.5rem; height: 1.5rem; border-radius: 50%; display: grid; place-items: center; background: #111827; color: #fff; font-size: .78rem; font-weight: 700; }
+.solo-raton { display: inline; } .solo-tactil { display: none; }
+@media (pointer: coarse) { .solo-raton { display: none; } .solo-tactil { display: inline; } }
+/* Buscador, estado y deshacer: se quedan a la vista al bajar por el documento */
+.sb-herramientas {
+  position: sticky; top: var(--barra-alto, 0px); z-index: 20; margin-bottom: .75rem;
+  display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: .5rem .6rem;
+  background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.sb-buscar { display: flex; gap: .4rem; flex: 1 1 280px; min-width: 0; }
+.sb-buscar input { flex: 1; min-width: 0; }
+.sb-herr-fin { display: flex; align-items: center; gap: .6rem; margin-left: auto; }
+.sb-pie { font-size: .84rem; margin: .75rem 0 0; }
+/* Se toca para tapar: en pantallas táctiles el texto no se selecciona con un toque corto */
+.sb-hoja { cursor: pointer; }
+.sb-hoja .sb-marca { cursor: pointer; }
+@media (max-width: 900px) { .sb-herramientas { top: calc(56px + env(safe-area-inset-top, 0px)); } }
 .sb-hoja { background: var(--surface-3); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; display: flex; flex-direction: column; align-items: center; gap: 1rem; min-height: 50vh; }
 /* Word: el texto en una hoja blanca */
 .sb-hoja.docx { align-items: stretch; }
@@ -1503,6 +1534,11 @@ select.select-abierto { border-color: var(--primary); box-shadow: 0 0 0 3px var(
 .sb-barra { position: fixed; z-index: 150; display: flex; gap: .35rem; padding: .35rem; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); animation: menu-entra 120ms var(--ease-out); }
 .sb-barra[hidden] { display: none; }
 .sb-barra .sb-sombrear { background: #111827; border-color: #111827; color: #fff; }
+/* En el móvil la barra va fija abajo, lejos del menú del sistema que sale junto a la selección */
+@media (pointer: coarse) {
+  .sb-barra { left: .75rem; right: .75rem; top: auto; bottom: calc(.75rem + env(safe-area-inset-bottom, 0px)); justify-content: center; padding: .5rem; }
+  .sb-barra .btn { flex: 1; justify-content: center; min-height: 44px; }
+}
 @media (max-width: 640px) {
   .sb-hoja { padding: .6rem; }
   .sb-hoja.docx { padding: 1.25rem 1rem; font-size: 14px; }

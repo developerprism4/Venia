@@ -2405,7 +2405,8 @@ async function vistaLista(el, e, q = {}) {
     }
     if (accion === 'borrar') {
       const n = ids.length;
-      const txt = ING() ? `Delete ${n} record${n === 1 ? '' : 's'}? This cannot be undone.` : `¿Borrar ${n} registro${n === 1 ? '' : 's'}? No se puede deshacer.`;
+      const conJust = e === 'gastos' ? (ING() ? ' Their receipts will also be deleted.' : ' También se borrarán sus justificantes.') : '';
+      const txt = ING() ? `Delete ${n} record${n === 1 ? '' : 's'}?${conJust} This cannot be undone.` : `¿Borrar ${n} registro${n === 1 ? '' : 's'}?${conJust} No se puede deshacer.`;
       if (!(await confirmar(txt))) return;
     }
     for (const x of $$('button', barra)) x.disabled = true;
@@ -2421,7 +2422,7 @@ async function vistaLista(el, e, q = {}) {
         errores.push(err.message);
       }
     }
-    invalidar(e, ...(e === 'facturas' ? ['gastos'] : e === 'pagos' ? ['facturas'] : []));
+    invalidar(e, ...(e === 'facturas' ? ['gastos'] : e === 'pagos' ? ['facturas'] : e === 'gastos' ? ['documentos'] : []));
     const hecho = accion === 'borrar' ? (bien === 1 ? 'borrado' : 'borrados')
       : accion === 'activo' ? (bien === 1 ? 'marcado como activo' : 'marcados como activos')
       : accion === 'inactivo' ? (bien === 1 ? 'marcado como inactivo' : 'marcados como inactivos')
@@ -2446,7 +2447,9 @@ function itemRelacionado(D, re, x) {
   let extra = '';
   let sub = '';
   if (re === 'facturas') extra = `${esc(fDinero(x.total))} ${badgeEstado(x.estado)}`;
-  else if (re === 'gastos') { extra = esc(fDinero(x.importe)); sub = esc([x.tipo, x.factura_id ? `Facturado en ${refTxt(D, 'facturas', x.factura_id)}` : x.repercutible ? 'Por facturar' : ''].filter(Boolean).join(' · ')); }
+  else if (re === 'gastos') {
+    const nJust = (D.documentos || []).filter((doc) => doc.gasto_id === x.id).length;
+    extra = `${nJust ? `<span class="j-clip" title="${nJust} ${nJust === 1 ? 'justificante' : 'justificantes'}">${ico('paperclip', 'sm')}${nJust}</span>` : ''}${esc(fDinero(x.importe))}`; sub = esc([x.tipo, x.factura_id ? `Facturado en ${refTxt(D, 'facturas', x.factura_id)}` : x.repercutible ? 'Por facturar' : ''].filter(Boolean).join(' · ')); }
   else if (re === 'provisiones') extra = esc(fDinero(x.importe));
   else if (re === 'pagos') { extra = esc(fDinero(x.importe)); sub = x.factura_id ? esc(`Factura ${refTxt(D, 'facturas', x.factura_id)}`) : 'A cuenta'; }
   else if (re === 'expedientes') { extra = badgeEstado(x.estado); sub = esc(x.materia || ''); }
@@ -2478,7 +2481,7 @@ function timeline(filas, D) {
 }
 
 // Documentos en tarjetas + generador de plantillas. `ctx` dice a qué cliente (y asunto) pertenecen.
-function bloqueDocumentos(filas, D, { clienteId, expedienteId = null, mostrarAsunto = true }) {
+function bloqueDocumentos(filas, D, { clienteId, expedienteId = null, mostrarAsunto = true, vacio = 'Todavía no hay documentos. Sube un archivo, haz una foto o añade un enlace.' }) {
   const h = hoy();
   const cards = filas.map((doc) => {
     const ext = extDe(doc);
@@ -2510,7 +2513,7 @@ function bloqueDocumentos(filas, D, { clienteId, expedienteId = null, mostrarAsu
   });
   const exps = D.expedientes.filter((x) => x.cliente_id === clienteId);
   return `
-    ${filas.length ? `<div class="docs-grid">${cards.join('')}</div>` : '<div class="vacio">Todavía no hay documentos. Sube un archivo, haz una foto o añade un enlace.</div>'}
+    ${filas.length ? `<div class="docs-grid">${cards.join('')}</div>` : `<div class="vacio">${esc(vacio)}</div>`}
     ${moduloVisible('plantillas') && clienteId ? `<details class="generar" data-cliente="${clienteId}" data-cliente-nombre="${esc(D.clientes.find((x) => x.id === clienteId)?.nombre || '')}">
       <summary>${ico('file-pen-line')}Generar documento desde plantilla${ico('chevron-right', 'sm')}</summary>
       <div class="cuerpo">
@@ -2546,10 +2549,22 @@ function seccionRelacionada(D, e, r, re, opts = {}) {
   const filas = opts.filas || D[re].filter((x) => x[f.name] === r.id);
   const volver = encodeURIComponent(opts.volver || `#/e/${e}/${r.id}`);
   // Al crear desde un asunto, el cliente también va ya elegido.
-  const extra = e === 'expedientes' && r.cliente_id && d2.fields.some((x) => x.name === 'cliente_id') ? `&cliente_id=${r.cliente_id}` : '';
+  let extra = e === 'expedientes' && r.cliente_id && d2.fields.some((x) => x.name === 'cliente_id') ? `&cliente_id=${r.cliente_id}` : '';
+  // Justificante de un gasto: con el cliente, el asunto y el concepto del gasto ya puestos
+  if (e === 'gastos') {
+    const p = new URLSearchParams({ categoria: 'Justificante', nombre: r.concepto || '', fecha: r.fecha || hoy() });
+    if (r.cliente_id) p.set('cliente_id', r.cliente_id);
+    if (r.expediente_id) p.set('expediente_id', r.expediente_id);
+    extra = `&${p}`;
+  }
   const nuevo = `#/e/${re}/nuevo?${f.name}=${r.id}${extra}&volver=${volver}`;
   let accion = f.readonly ? '' : `<a class="btn small" href="${nuevo}" aria-label="Añadir ${esc(d2.singular.toLowerCase())}">${ico('plus', 'sm')}Añadir</a>`;
   let contenido;
+  if (re === 'documentos' && e === 'gastos') {
+    accion = `<a class="btn small primary" href="${nuevo}">${ico('camera', 'sm')}Foto o archivo</a>`;
+    contenido = bloqueDocumentos(filas, D, { clienteId: null, mostrarAsunto: false, vacio: 'Sin justificantes. Haz una foto del ticket o sube la factura del gasto.' });
+    return seccion(`Justificantes <span class="cuenta">${filas.length}</span>`, contenido, { accion, icon: 'paperclip' });
+  }
   if (re === 'documentos') {
     accion = `<a class="btn small primary" href="${nuevo}">${ico('camera', 'sm')}Foto o archivo</a>`;
     contenido = e === 'expedientes'
@@ -2876,22 +2891,45 @@ async function vistaSombrear(el, id) {
         <button type="button" class="btn primary" id="sbGuardar">${ico('check')}Guardar</button>
       </div>
     </div>
-    <p class="nota">${ico('file-pen-line', 'sm')}<span>Selecciona palabras con el ratón (o el dedo) y pulsa «Sombrear». Para quitarlo, selecciónalas y pulsa «Desombrear». Al abrir, descargar o compartir el documento saldrá con lo sombreado tapado; el original se conserva en Venia y lo puedes cambiar cuando quieras.</span></p>
-    <div class="sb-estado muted" id="sbEstado"></div>
+    <ol class="sb-pasos">
+      <li><span class="sb-num">1</span><span><strong>Toca una palabra</strong> para taparla. Tócala otra vez para destaparla.</span></li>
+      <li><span class="sb-num">2</span><span><strong>¿Un trozo más largo?</strong> <span class="solo-tactil">Mantén el dedo pulsado sobre el texto, ajusta la selección y pulsa «Tapar» abajo.</span><span class="solo-raton">Selecciónalo arrastrando el ratón y pulsa «Tapar».</span></span></li>
+      <li><span class="sb-num">3</span><span><strong>¿Un nombre o DNI que se repite?</strong> Escríbelo en el buscador y pulsa «Tapar todas».</span></li>
+    </ol>
+    <div class="sb-herramientas" id="sbHerr">
+      <form class="sb-buscar" id="sbBuscar" role="search">
+        <input type="search" id="sbTexto" placeholder="Nombre, DNI, teléfono…" aria-label="Texto que tapar en todo el documento" enterkeyhint="done" autocomplete="off" spellcheck="false">
+        <button class="btn small" type="submit">${ico('eye-off', 'sm')}Tapar todas</button>
+      </form>
+      <div class="sb-herr-fin">
+        <span class="sb-estado muted" id="sbEstado" aria-live="polite"></span>
+        <button type="button" class="btn small" id="sbDeshacer" disabled>${ico('undo-2', 'sm')}Deshacer</button>
+      </div>
+    </div>
     <div class="sb-hoja ${info.tipo}" id="sbHoja"><div class="cargando">Cargando…</div></div>
-    <div class="sb-barra" id="sbBarra" hidden role="toolbar" aria-label="Sombreado">
-      <button type="button" class="btn small sb-sombrear" data-sb="sombrear">${ico('eye', 'sm')}Sombrear</button>
-      <button type="button" class="btn small" data-sb="todas" title="Sombrea todas las veces que aparece este texto en el documento">${ico('eye', 'sm')}Todas las veces</button>
-      <button type="button" class="btn small" data-sb="desombrear">${ico('rotate-ccw', 'sm')}Desombrear</button>
+    <p class="muted sb-pie">Al abrir, descargar o compartir el documento, lo tapado sale en negro y no se puede leer. El original se conserva en Venia y lo puedes cambiar cuando quieras.</p>
+    <div class="sb-barra" id="sbBarra" hidden role="toolbar" aria-label="Texto seleccionado">
+      <button type="button" class="btn small sb-sombrear" data-sb="sombrear">${ico('eye-off', 'sm')}Tapar</button>
+      <button type="button" class="btn small" data-sb="todas" title="Tapa todas las veces que aparece este texto en el documento">${ico('eye-off', 'sm')}Todas las veces</button>
+      <button type="button" class="btn small" data-sb="desombrear">${ico('eye', 'sm')}Destapar</button>
     </div>`;
   const hoja = $('#sbHoja', el);
   const barra = $('#sbBarra', el);
   let cambios = false;
+  // Deshacer: copia de las marcas antes de cada cambio
+  const historial = [];
+  const apuntar = () => {
+    historial.push(marcas.map((m) => ({ ...m })));
+    if (historial.length > 100) historial.shift();
+    cambios = true;
+  };
   const estado = () => {
     $('#sbEstado', el).textContent = marcas.length
       ? `${marcas.length} fragmento${marcas.length === 1 ? '' : 's'} sombreado${marcas.length === 1 ? '' : 's'}${cambios ? ' · sin guardar' : ''}`
       : (cambios ? 'Nada sombreado · sin guardar' : 'Nada sombreado');
+    $('#sbDeshacer', el).disabled = !historial.length;
   };
+  const repintar = () => (info.tipo === 'docx' ? pintarDocx() : pintarMarcasPdf());
 
   // ---------- Word: el texto por párrafos; cada trozo sabe su posición en el texto completo ----------
   const pintarDocx = () => {
@@ -3015,7 +3053,126 @@ async function vistaSombrear(el, id) {
   };
   const cruza = (a, b) => a.pagina === b.pagina && a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
-  // ---------- Barra junto a la selección ----------
+  // ---------- Tapar todas las veces que aparece un texto ----------
+  const taparTodas = (buscado, seleccion = null) => {
+    let n = 0;
+    if (info.tipo === 'docx') {
+      for (const p of info.parrafos) {
+        for (let i = p.texto.indexOf(buscado); i >= 0; i = p.texto.indexOf(buscado, i + buscado.length)) {
+          if (!n) apuntar();
+          sombrearDocx({ ini: p.ini + i, fin: p.ini + i + buscado.length }, true);
+          n++;
+        }
+      }
+    } else {
+      const w = document.createTreeWalker(hoja, NodeFilter.SHOW_TEXT);
+      const nodos = [];
+      for (let t = w.nextNode(); t; t = w.nextNode()) if (t.parentElement.closest('.textLayer')) nodos.push(t);
+      for (const t of nodos) {
+        for (let i = t.data.indexOf(buscado); i >= 0; i = t.data.indexOf(buscado, i + buscado.length)) {
+          const rr = document.createRange();
+          rr.setStart(t, i);
+          rr.setEnd(t, i + buscado.length);
+          const cajas = cajasSeleccion(rr).filter((c) => !marcas.some((m) => cruza(m, c) && Math.abs(m.x - c.x) < 0.002 && Math.abs(m.y - c.y) < 0.002));
+          if (!n) apuntar();
+          marcas.push(...cajas.map((c) => ({ ...c, texto: buscado.slice(0, 300) })));
+          n++;
+        }
+      }
+      // Si el texto ocupa varias líneas no se encuentra trozo a trozo: al menos se tapa la selección
+      if (!n && seleccion) {
+        apuntar();
+        marcas.push(...cajasSeleccion(seleccion).map((c) => ({ ...c, texto: buscado.slice(0, 300) })));
+        n = 1;
+      }
+    }
+    repintar();
+    return n;
+  };
+
+  // ---------- Tocar una palabra: la tapa; tocar algo tapado: lo destapa ----------
+  const LETRA = /[\p{L}\p{N}@._\-/]/u;
+  const BORDE = /[._\-/]/;
+  const palabraEn = (s, i) => {
+    let a = Math.min(i, s.length);
+    if (!LETRA.test(s[a] ?? '') && LETRA.test(s[a - 1] ?? '')) a--; // tocado justo al final de la palabra
+    if (!LETRA.test(s[a] ?? '')) return null;
+    let b = a;
+    while (a > 0 && LETRA.test(s[a - 1])) a--;
+    while (b < s.length && LETRA.test(s[b])) b++;
+    // Sin el punto final ni guiones sueltos en los extremos
+    while (b > a && BORDE.test(s[b - 1])) b--;
+    while (a < b && BORDE.test(s[a])) a++;
+    return b > a ? { a, b } : null;
+  };
+  const caretEn = (x, y) => {
+    if (document.caretPositionFromPoint) {
+      const p = document.caretPositionFromPoint(x, y);
+      return p?.offsetNode ? { nodo: p.offsetNode, off: p.offset } : null;
+    }
+    const r = document.caretRangeFromPoint?.(x, y);
+    return r ? { nodo: r.startContainer, off: r.startOffset } : null;
+  };
+  // La palabra tiene que estar bajo el dedo (no la más cercana a un margen en blanco)
+  const bajoElDedo = (rango, x, y) => [...rango.getClientRects()].some((rc) => x >= rc.left - 6 && x <= rc.right + 6 && y >= rc.top - 6 && y <= rc.bottom + 6);
+
+  const tocar = (ev) => {
+    const { clientX: x, clientY: y } = ev;
+    if (info.tipo === 'docx') {
+      const tapada = ev.target.closest?.('.sb-marca');
+      if (tapada) {
+        const pos = Number(tapada.dataset.ini);
+        const m = marcas.find((mm) => pos >= mm.ini && pos < mm.fin);
+        if (!m) return;
+        apuntar();
+        sombrearDocx({ ini: m.ini, fin: m.fin }, false);
+        return repintar();
+      }
+      const c = caretEn(x, y);
+      if (!c || c.nodo.nodeType !== 3 || !hoja.contains(c.nodo)) return;
+      const w = palabraEn(c.nodo.data, c.off);
+      if (!w) return;
+      const rr = document.createRange();
+      rr.setStart(c.nodo, w.a);
+      rr.setEnd(c.nodo, w.b);
+      if (!bajoElDedo(rr, x, y)) return;
+      // La palabra puede seguir en el trozo de al lado (si una parte ya estaba tapada): se amplía en el párrafo
+      const pos = posicion(c.nodo, c.off);
+      const p = info.parrafos.find((pp) => pos >= pp.ini && pos <= pp.ini + pp.texto.length);
+      const wp = p && palabraEn(p.texto, pos - p.ini);
+      if (!wp) return;
+      apuntar();
+      sombrearDocx({ ini: p.ini + wp.a, fin: p.ini + wp.b }, true);
+      return repintar();
+    }
+    const pg = paginas.find((pp) => pp.div.contains(ev.target));
+    if (!pg) return;
+    const b = pg.div.getBoundingClientRect();
+    const fx = (x - b.left) / b.width;
+    const fy = (y - b.top) / b.height;
+    const tocadas = marcas.filter((m) => m.pagina === pg.n && fx >= m.x && fx <= m.x + m.w && fy >= m.y && fy <= m.y + m.h);
+    if (tocadas.length) {
+      apuntar();
+      marcas = marcas.filter((m) => !tocadas.includes(m));
+      return repintar();
+    }
+    const c = caretEn(x, y);
+    if (!c || c.nodo.nodeType !== 3 || !c.nodo.parentElement?.closest('.textLayer')) return;
+    const w = palabraEn(c.nodo.data, c.off);
+    if (!w) return;
+    const rr = document.createRange();
+    rr.setStart(c.nodo, w.a);
+    rr.setEnd(c.nodo, w.b);
+    if (!bajoElDedo(rr, x, y)) return;
+    const cajas = cajasSeleccion(rr);
+    if (!cajas.length) return;
+    apuntar();
+    marcas.push(...cajas.map((cj) => ({ ...cj, texto: c.nodo.data.slice(w.a, w.b) })));
+    repintar();
+  };
+
+  // ---------- Barra para el texto seleccionado (junto a la selección; en el móvil, fija abajo) ----------
+  const tactil = matchMedia('(pointer: coarse)');
   const seleccionEnHoja = () => {
     const s = getSelection();
     if (!s || s.isCollapsed || !s.rangeCount) return null;
@@ -3025,61 +3182,47 @@ async function vistaSombrear(el, id) {
   const mostrarBarra = () => {
     const r = seleccionEnHoja();
     if (!r) { barra.hidden = true; return; }
-    const rc = r.getBoundingClientRect();
     barra.hidden = false;
+    if (tactil.matches) { barra.style.top = ''; barra.style.left = ''; return; }
+    const rc = r.getBoundingClientRect();
     const top = rc.top - barra.offsetHeight - 8 < 8 ? rc.bottom + 8 : rc.top - barra.offsetHeight - 8;
     barra.style.top = `${top}px`;
     barra.style.left = `${Math.max(8, Math.min(innerWidth - barra.offsetWidth - 8, rc.left + rc.width / 2 - barra.offsetWidth / 2))}px`;
   };
   const alSoltar = () => setTimeout(mostrarBarra, 10);
   hoja.addEventListener('mouseup', alSoltar);
-  hoja.addEventListener('touchend', alSoltar);
   hoja.addEventListener('keyup', alSoltar);
-  const alMoverSeleccion = () => { if (!seleccionEnHoja()) barra.hidden = true; };
+  // En el móvil la selección se ajusta con los tiradores del sistema: la barra sigue a la selección
+  let esperaSel = 0;
+  const alMoverSeleccion = () => {
+    if (tactil.matches) { clearTimeout(esperaSel); esperaSel = setTimeout(mostrarBarra, 120); return; }
+    if (!seleccionEnHoja()) barra.hidden = true;
+  };
   document.addEventListener('selectionchange', alMoverSeleccion);
-  const alDesplazar = () => { barra.hidden = true; };
+  const alDesplazar = () => { if (!tactil.matches) barra.hidden = true; };
   addEventListener('scroll', alDesplazar, { passive: true });
   addEventListener('hashchange', () => {
     document.removeEventListener('selectionchange', alMoverSeleccion);
     removeEventListener('scroll', alDesplazar);
   }, { once: true });
+
+  // Un toque (sin selección en curso) tapa o destapa la palabra
+  let habiaSeleccion = false;
+  hoja.addEventListener('pointerdown', () => { habiaSeleccion = !!seleccionEnHoja(); });
+  hoja.addEventListener('click', (ev) => {
+    if (habiaSeleccion || ev.detail > 1 || seleccionEnHoja()) return;
+    tocar(ev);
+  });
+
   barra.addEventListener('mousedown', (ev) => ev.preventDefault()); // que no se pierda la selección
   barra.onclick = (ev) => {
     const b = ev.target.closest('[data-sb]');
     const r = seleccionEnHoja();
     if (!b || !r) return;
-    // «Todas las veces»: cada aparición del texto seleccionado en el documento
     if (b.dataset.sb === 'todas') {
       const buscado = r.toString().trim();
       if (!buscado) return;
-      let n = 0;
-      if (info.tipo === 'docx') {
-        for (const p of info.parrafos) {
-          for (let i = p.texto.indexOf(buscado); i >= 0; i = p.texto.indexOf(buscado, i + buscado.length)) {
-            sombrearDocx({ ini: p.ini + i, fin: p.ini + i + buscado.length }, true);
-            n++;
-          }
-        }
-        pintarDocx();
-      } else {
-        const w = document.createTreeWalker(hoja, NodeFilter.SHOW_TEXT);
-        const nodos = [];
-        for (let t = w.nextNode(); t; t = w.nextNode()) if (t.parentElement.closest('.textLayer')) nodos.push(t);
-        for (const t of nodos) {
-          for (let i = t.data.indexOf(buscado); i >= 0; i = t.data.indexOf(buscado, i + buscado.length)) {
-            const rr = document.createRange();
-            rr.setStart(t, i);
-            rr.setEnd(t, i + buscado.length);
-            const cajas = cajasSeleccion(rr).filter((c) => !marcas.some((m) => cruza(m, c) && Math.abs(m.x - c.x) < 0.002 && Math.abs(m.y - c.y) < 0.002));
-            marcas.push(...cajas.map((c) => ({ ...c, texto: buscado.slice(0, 300) })));
-            n++;
-          }
-        }
-        // Si el texto ocupa varias líneas no se encuentra trozo a trozo: al menos se sombrea la selección
-        if (!n) { marcas.push(...cajasSeleccion(r).map((c) => ({ ...c, texto: buscado.slice(0, 300) }))); n = 1; }
-        pintarMarcasPdf();
-      }
-      cambios = true;
+      const n = taparTodas(buscado, r);
       toast(`Sombreado ${n} ${n === 1 ? 'vez' : 'veces'}`);
       getSelection().removeAllRanges();
       barra.hidden = true;
@@ -3089,30 +3232,49 @@ async function vistaSombrear(el, id) {
     if (info.tipo === 'docx') {
       const rango = rangoDocx(r);
       if (!rango) return;
+      apuntar();
       sombrearDocx(rango, poner);
-      cambios = true;
-      pintarDocx();
     } else {
       const cajas = cajasSeleccion(r);
       if (!cajas.length) return;
+      apuntar();
       if (poner) {
         const texto = r.toString().trim().slice(0, 300);
         marcas.push(...cajas.map((c) => ({ ...c, texto })));
       } else {
         marcas = marcas.filter((m) => !cajas.some((c) => cruza(m, c)));
       }
-      cambios = true;
-      pintarMarcasPdf();
     }
+    repintar();
     getSelection().removeAllRanges();
     barra.hidden = true;
   };
 
+  // Buscador: tapa todas las veces que aparece lo escrito
+  $('#sbBuscar', el).onsubmit = (ev) => {
+    ev.preventDefault();
+    const inp = $('#sbTexto', el);
+    const buscado = inp.value.trim();
+    if (!buscado) { inp.focus(); return; }
+    if (info.tipo === 'pdf' && !paginas.length) return toast('Espera a que se cargue el documento', 'error');
+    const n = taparTodas(buscado);
+    if (!n) return toast(`No aparece «${buscado}» en el documento`, 'error');
+    toast(`Sombreado ${n} ${n === 1 ? 'vez' : 'veces'}`);
+    inp.value = '';
+    inp.blur();
+  };
+
+  $('#sbDeshacer', el).onclick = () => {
+    if (!historial.length) return;
+    marcas = historial.pop();
+    repintar();
+  };
+
   $('#sbQuitarTodo', el).onclick = () => {
     if (!marcas.length) return;
+    apuntar();
     marcas = [];
-    cambios = true;
-    if (info.tipo === 'docx') pintarDocx(); else pintarMarcasPdf();
+    repintar();
   };
 
   // PDF tapado: cada página como imagen con los recuadros negros (el texto tapado no queda en el archivo)
@@ -3319,10 +3481,13 @@ async function vistaFicha(el, e, id, q = {}) {
     borrar.onclick = () => dialogoBorrarCliente(r);
   } else if (borrar) {
     borrar.onclick = async () => {
-      if (!(await confirmar(ING() ? `Delete “${nombre(e, r)}”? This cannot be undone.` : `¿Borrar ${d.singular.toLowerCase()} «${nombre(e, r)}»? No se puede deshacer.`))) return;
+      // Un gasto se borra con sus justificantes
+      const nJust = e === 'gastos' ? D.documentos.filter((x) => x.gasto_id === r.id).length : 0;
+      const conJust = nJust ? (ING() ? ` Its ${nJust === 1 ? 'receipt' : `${nJust} receipts`} will also be deleted.` : ` También se ${nJust === 1 ? 'borrará su justificante' : `borrarán sus ${nJust} justificantes`}.`) : '';
+      if (!(await confirmar(ING() ? `Delete “${nombre(e, r)}”?${conJust} This cannot be undone.` : `¿Borrar ${d.singular.toLowerCase()} «${nombre(e, r)}»?${conJust} No se puede deshacer.`))) return;
       try {
         await api(`/${e}/${id}`, { method: 'DELETE' });
-        invalidar(e, ...(e === 'facturas' ? ['gastos'] : e === 'pagos' ? ['facturas'] : []));
+        invalidar(e, ...(e === 'facturas' ? ['gastos'] : e === 'pagos' ? ['facturas'] : e === 'gastos' ? ['documentos'] : []));
         toast('Borrado');
         const padre = r.expediente_id ? `#/e/expedientes/${r.expediente_id}` : r.cliente_id ? `#/e/clientes/${r.cliente_id}` : `#/e/${e}`;
         go(destinoVolver(`#/e/${e}/${id}`, padre));
@@ -3421,6 +3586,9 @@ function valorPorDefecto(f) {
   if (f.default === '@now') return ahora();
   return f.default ?? '';
 }
+
+// Campo obligatorio solo si no hay otro (`requiredUnless`): el cliente de un justificante de gasto
+const segunValores = (f, valores) => (f.required && f.requiredUnless && valores[f.requiredUnless] ? { ...f, required: false } : f);
 
 function campoHTML(f, v, D) {
   const id = `f_${f.name}`;
@@ -3637,8 +3805,10 @@ async function vistaForm(el, e, id, q) {
         : `Vas a convertir ${esc(def(deConv).singular.toLowerCase())} «${esc(nombre(deConv, original, false))}» en ${esc(TIPOS_AGENDA.find(([t]) => t === e)[1].toLowerCase())}. Revisa los datos: al guardar se crea con este tipo y se borra ${FEMENINOS.has(def(deConv).singular) ? 'la' : 'el'} ${esc(def(deConv).singular.toLowerCase())} anterior.`}</span></p>` : ''}
     </div>` : '';
 
-  let campos = d.fields.filter((f) => !f.computed && !(f.readonly && !r) && !(f.soloEnlace && !r?.url));
+  let campos = d.fields.filter((f) => !f.computed && !(f.readonly && !r) && !(f.soloEnlace && !r?.url)).map((f) => segunValores(f, valores));
   if (bloqueada) campos = [{ ...campo('facturas', 'estado'), options: ['Emitida', 'Pagada', 'Anulada'] }];
+  // Gastos: fotos y archivos (tickets, facturas…) que se suben como justificantes al guardar
+  const conJustificantes = e === 'gastos' && moduloVisible('documentos');
 
   const htmlCampo = (f) => {
     if (f.readonly) return `<div class="campo"><label>${esc(f.label)}</label><div class="solo-lectura">${fmtValor(f, valores[f.name], D) || '—'}</div></div>`;
@@ -3691,6 +3861,7 @@ async function vistaForm(el, e, id, q) {
         ${bloqueada ? '<p class="nota campo full">Esta factura ya está emitida: su contenido no se puede modificar. Puedes marcarla como pagada o anularla (si hay un error, anúlala y crea una nueva).</p>' : ''}
         ${selectorTipo}
         ${campos.map(htmlCampo).join('')}
+        ${conJustificantes ? bloqueJustificantes(D, r) : ''}
         <div class="form-acciones">
           ${r && SIN_FICHA.has(e) ? `<button type="button" class="btn danger form-borrar" id="bBorrarForm">${ico('trash-2', 'sm')}Borrar</button>` : ''}
           <a class="btn" href="${cancelar}">Cancelar</a>
@@ -3737,10 +3908,12 @@ async function vistaForm(el, e, id, q) {
   enlazarClienteAsunto(form);
   if (e === 'pagos') enlazarFactura(form);
   if (e === 'facturas' && !bloqueada) prepararFactura(form, D, r);
+  const justificantes = conJustificantes ? prepararJustificantes(form) : null;
 
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     if (!form.reportValidity()) return;
+    if (justificantes?.ocupado()) return toast('Espera a que se preparen los archivos', 'error');
     const body = leerFormulario(form, camposLeer);
     if (e === 'facturas' && !bloqueada) body.lineas = leerLineas(form);
     const btn = $('button[type=submit]', form);
@@ -3751,8 +3924,19 @@ async function vistaForm(el, e, id, q) {
           ? { de: 'externo', uid: original.uid, inicio: original.inicio, a: e, datos: body }
           : { de: deConv, id: original.id, a: e, datos: body } })
         : await api(id ? `/${e}/${id}` : `/${e}`, { method: id ? 'PUT' : 'POST', body });
-      invalidar(e, ...(e === 'facturas' ? ['gastos'] : e === 'pagos' ? ['facturas'] : []), ...(original && deConv !== 'externo' ? [deConv] : []));
+      // Al cambiar el cliente o el asunto de un gasto, sus justificantes cambian con él
+      invalidar(e, ...(e === 'facturas' ? ['gastos'] : e === 'pagos' ? ['facturas'] : e === 'gastos' ? ['documentos'] : []), ...(original && deConv !== 'externo' ? [deConv] : []));
       if (deConv === 'externo') delete S.cache.calendario;
+      if (justificantes?.archivos().length) {
+        // El gasto ya está guardado: si falla algún archivo se avisa, pero no se pierde el gasto
+        btn.textContent = t('Subiendo justificantes…');
+        const fallos = await justificantes.subir(guardado);
+        invalidar('documentos');
+        if (fallos.length) toast(`Gasto guardado, pero no se pudo subir «${fallos[0].nombre}»: ${fallos[0].error}`, 'error');
+        else toast('Gasto y justificantes guardados');
+        go(volver || `#/e/${e}/${guardado.id}`);
+        return;
+      }
       toast(original ? 'Convertido' : 'Guardado');
       go(volver || (SIN_FICHA.has(e) ? `#/e/${e}` : `#/e/${e}/${guardado.id}`));
     } catch (err) {
@@ -3837,6 +4021,94 @@ function prepararFactura(form, D, r) {
   actualizar();
 }
 
+// ===================== Justificantes en el formulario del gasto =====================
+// Fotos y archivos elegidos mientras se rellena el gasto; se suben como documentos («Justificante») al guardarlo.
+function bloqueJustificantes(D, r) {
+  const n = r ? D.documentos.filter((x) => x.gasto_id === r.id).length : 0;
+  return `
+    <div class="campo full justificantes">
+      <span class="etiqueta-campo">Justificantes</span>
+      <div class="subida">
+        <button type="button" class="btn" data-j-abrir="foto">${ico('camera')}Hacer foto</button>
+        <button type="button" class="btn" data-j-abrir="archivo">${ico('upload')}Elegir archivos</button>
+        <input type="file" accept="image/*" capture="environment" hidden data-j-archivo="foto">
+        <input type="file" accept="${ACCEPT}" multiple hidden data-j-archivo="archivo">
+      </div>
+      <ul class="j-lista" id="jLista"></ul>
+      ${n ? `<small><span>Ya tiene</span> <a href="#/e/gastos/${r.id}">${n} ${n === 1 ? 'justificante' : 'justificantes'}</a>. <span>Los que añadas aquí se suman a los que ya hay.</span></small>` : ''}
+      <small>Ticket, factura del procurador, recibo de la tasa… Si el gasto es de un cliente, quedan también en su documentación.</small>
+    </div>`;
+}
+
+function prepararJustificantes(form) {
+  const lista = []; // { archivo, url }
+  let preparando = 0;
+  const ul = $('#jLista', form);
+  const pintar = () => {
+    ul.innerHTML = lista.map((x, i) => {
+      const esImg = x.archivo.type.startsWith('image/') && !/hei[cf]/.test(x.archivo.type);
+      return `<li>
+        ${esImg ? `<img src="${x.url}" alt="">` : `<span class="j-icono">${ico('file-text', 'sm')}</span>`}
+        <span class="j-nombre" title="${esc(x.archivo.name)}">${esc(x.archivo.name)}</span>
+        <span class="muted j-tam">${fTam(x.archivo.size)}</span>
+        <button type="button" class="btn small icono" data-j-quitar="${i}" aria-label="Quitar ${esc(x.archivo.name)}">${ico('x', 'sm')}</button>
+      </li>`;
+    }).join('');
+  };
+  for (const b of $$('[data-j-abrir]', form)) b.onclick = () => $(`[data-j-archivo="${b.dataset.jAbrir}"]`, form).click();
+  for (const inp of $$('[data-j-archivo]', form)) {
+    inp.onchange = async () => {
+      const elegidos = [...inp.files];
+      const esFoto = inp.dataset.jArchivo === 'foto';
+      inp.value = '';
+      preparando++;
+      try {
+        for (const f of elegidos) {
+          const archivo = await comprimirImagen(f);
+          if (archivo.size > MAX_MB * 1048576) { toast(`«${f.name}» supera ${MAX_MB} MB`, 'error'); continue; }
+          // Las fotos de la cámara llegan como «image.jpg»: se les pone un nombre con la fecha
+          const nombreFinal = esFoto ? new File([archivo], `Foto ${fFechaHora(ahora()).replace(/[/:]/g, '-')}.jpg`, { type: archivo.type }) : archivo;
+          lista.push({ archivo: nombreFinal, url: URL.createObjectURL(nombreFinal) });
+        }
+      } finally {
+        preparando--;
+      }
+      pintar();
+    };
+  }
+  ul.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-j-quitar]');
+    if (!b) return;
+    const [x] = lista.splice(Number(b.dataset.jQuitar), 1);
+    if (x) URL.revokeObjectURL(x.url);
+    pintar();
+  });
+  return {
+    ocupado: () => preparando > 0,
+    archivos: () => lista.map((x) => x.archivo),
+    // Sube uno a uno (el servidor admite un archivo por petición). Devuelve los que fallaron.
+    async subir(gasto) {
+      const fallos = [];
+      for (const [i, { archivo }] of lista.entries()) {
+        const fd = new FormData();
+        fd.append('nombre_original', archivo.name);
+        fd.append('nombre', lista.length > 1 ? `${gasto.concepto} (${i + 1})` : gasto.concepto);
+        fd.append('categoria', 'Justificante');
+        fd.append('gasto_id', String(gasto.id));
+        if (gasto.fecha) fd.append('fecha', gasto.fecha);
+        fd.append('archivo', archivo, archivo.name);
+        try {
+          await api('/documentos', { method: 'POST', form: fd });
+        } catch (err) {
+          fallos.push({ nombre: archivo.name, error: err.message });
+        }
+      }
+      for (const x of lista) URL.revokeObjectURL(x.url);
+      return fallos;
+    },
+  };
+}
+
 // ===================== Subida de documentos =====================
 async function comprimirImagen(file) {
   if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 1.5 * 1048576) return file;
@@ -3860,9 +4132,11 @@ async function vistaSubida(el, q) {
   const d = def('documentos');
   const volver = volverValido(q.volver);
   const valores = Object.fromEntries(d.fields.map((f) => [f.name, q[f.name] ?? valorPorDefecto(f)]));
+  const campos = d.fields.map((f) => segunValores(f, valores));
+  const gasto = valores.gasto_id ? D.gastos.find((g) => g.id === Number(valores.gasto_id)) : null;
 
   el.innerHTML = `
-    <div class="page-head"><div class="titulo-volver">${botonVolver(volver || destinoVolver('#/e/documentos/nuevo', '#/e/documentos'))}<div><h1>${ico('paperclip')}Añadir documento</h1><div class="sub"><a href="#/e/documentos">Documentos</a></div></div></div></div>
+    <div class="page-head"><div class="titulo-volver">${botonVolver(volver || destinoVolver('#/e/documentos/nuevo', '#/e/documentos'))}<div><h1>${ico('paperclip')}${gasto ? 'Añadir justificante' : 'Añadir documento'}</h1><div class="sub">${gasto ? `<a href="#/e/gastos/${gasto.id}">${esc(nombre('gastos', gasto))}</a>` : '<a href="#/e/documentos">Documentos</a>'}</div></div></div></div>
     <section class="seccion">
       <div class="segmentado modo-doc" role="group" aria-label="Tipo de documento">
         <button type="button" class="seg-opcion" data-modo="archivo" aria-pressed="${q.modo !== 'enlace'}">${ico('upload', 'sm')}Subir archivo</button>
@@ -3877,8 +4151,8 @@ async function vistaSubida(el, q) {
         </div>
         <div class="preview solo-archivo" id="preview"><div class="vacio">Ningún archivo seleccionado (máximo ${MAX_MB} MB).</div></div>
         <p class="nota solo-enlace">${ico('external-link', 'sm')}<span>Para documentos que ya tienes en OneDrive, Google Drive, Dropbox… Pega su enlace: se abrirá en otra pestaña y quien lo abra necesitará acceso a ese sitio.</span></p>
-        ${d.fields.filter((f) => f.soloEnlace).map((f) => campoHTML({ ...f, type: 'url', label: `${f.label} *` }, valores[f.name], D).replace('<div class="campo ', '<div class="campo full solo-enlace ')).join('')}
-        ${d.fields.filter((f) => !f.soloEnlace).map((f) => campoHTML(f, valores[f.name], D)).join('')}
+        ${campos.filter((f) => f.soloEnlace).map((f) => campoHTML({ ...f, type: 'url', label: `${f.label} *` }, valores[f.name], D).replace('<div class="campo ', '<div class="campo full solo-enlace ')).join('')}
+        ${campos.filter((f) => !f.soloEnlace).map((f) => campoHTML(f, valores[f.name], D)).join('')}
         <div class="form-acciones">
           <a class="btn" href="${volver || '#/e/documentos'}">Cancelar</a>
           <button class="btn primary" type="submit">${ico('upload')}Subir documento</button>

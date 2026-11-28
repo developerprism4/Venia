@@ -5,8 +5,9 @@ import { Router } from 'express';
 import multer from 'multer';
 import { randomBytes } from 'node:crypto';
 import { extname, basename } from 'node:path';
-import { guardar, getOwned, registerHooks } from './crud.js';
+import { guardar, getOwned, registerHooks, borrar } from './crud.js';
 import { guardarArchivo, leerArchivo, borrarArchivos } from './almacen.js';
+import { db } from './db.js';
 import { HttpError } from './util.js';
 
 export const MAX_MB = Number(process.env.MAX_SUBIDA_MB || 25);
@@ -91,7 +92,15 @@ export function urlValida(texto) {
 
 // Al borrar un documento se borra también su archivo. Un enlace sigue siendo enlace y un archivo, archivo.
 registerHooks('documentos', {
-  async beforeSave(data, existing, _userId, merged) {
+  async beforeSave(data, existing, userId, merged) {
+    // Justificante de un gasto sin cliente ni asunto elegidos: toma los del gasto
+    if (merged.gasto_id && merged.cliente_id == null && merged.expediente_id == null) {
+      const g = await db.get('SELECT cliente_id, expediente_id FROM gastos WHERE id = ? AND user_id = ?', merged.gasto_id, userId);
+      if (g) {
+        data.cliente_id = merged.cliente_id = g.cliente_id;
+        data.expediente_id = merged.expediente_id = g.expediente_id;
+      }
+    }
     const esEnlace = existing ? !!existing.url : !!merged.url;
     if (!esEnlace) { delete data.url; return; }
     if ('url' in data) {
@@ -102,6 +111,19 @@ registerHooks('documentos', {
   async afterDelete(row, userId) {
     const rutas = [row.archivo, row.archivo_original].filter(Boolean).map((a) => rutaUsuario(userId, a));
     if (rutas.length) await borrarArchivos(rutas);
+  },
+});
+
+// Justificantes de los gastos: siguen al gasto si cambia de cliente o asunto, y se borran con él.
+registerHooks('gastos', {
+  async afterSave(row, existing, userId) {
+    if (!existing || (existing.cliente_id === row.cliente_id && existing.expediente_id === row.expediente_id)) return;
+    await db.run('UPDATE documentos SET cliente_id = ?, expediente_id = ? WHERE gasto_id = ? AND user_id = ?',
+      row.cliente_id, row.expediente_id, row.id, userId);
+  },
+  async beforeDelete(row, userId) {
+    const docs = await db.all('SELECT id FROM documentos WHERE gasto_id = ? AND user_id = ?', row.id, userId);
+    for (const d of docs) await borrar('documentos', d.id, userId);
   },
 });
 

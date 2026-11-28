@@ -121,8 +121,11 @@ export const ENTITIES = {
     fields: [
       { name: 'nombre', label: 'Nombre', type: 'text', required: true },
       { name: 'categoria', label: 'Categoría', type: 'select', options: ['DNI/NIE', 'Pasaporte', 'Poder notarial', 'Contrato', 'Hoja de encargo', 'Consentimiento RGPD', 'Escrito', 'Sentencia / Resolución', 'Justificante', 'Correspondencia', 'Otro'], default: 'Otro' },
-      { name: 'cliente_id', label: 'Cliente', type: 'ref', ref: 'clientes', required: true },
+      // El cliente es obligatorio salvo en el justificante de un gasto que no tiene cliente
+      { name: 'cliente_id', label: 'Cliente', type: 'ref', ref: 'clientes', required: true, requiredUnless: 'gasto_id' },
       { name: 'expediente_id', label: 'Asunto', type: 'ref', ref: 'expedientes', help: 'Opcional: déjalo vacío si el documento es general del cliente (DNI, poder…)' },
+      // Justificante de un gasto (ticket, factura del procurador…). Se borra con el gasto («cascade»).
+      { name: 'gasto_id', label: 'Gasto', type: 'ref', ref: 'gastos', cascade: true, help: 'Si es el justificante de un gasto (ticket, factura…)' },
       { name: 'fecha', label: 'Fecha del documento', type: 'date', default: '@today' },
       { name: 'caducidad', label: 'Caduca el', type: 'date', help: 'Se avisará en el panel y por email antes de que caduque' },
       { name: 'notas', label: 'Notas', type: 'textarea' },
@@ -168,6 +171,8 @@ export const ENTITIES = {
     order: 'fecha DESC, id DESC',
     list: ['fecha', 'concepto', 'tipo', 'expediente_id', 'importe', 'factura_id'],
     filter: 'tipo',
+    // Justificantes (fotos y archivos): documentos con gasto_id
+    related: ['documentos'],
     fields: [
       { name: 'fecha', label: 'Fecha', type: 'date', required: true, default: '@today' },
       { name: 'concepto', label: 'Concepto', type: 'text', required: true },
