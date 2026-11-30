@@ -362,12 +362,38 @@ function go(hash) {
   else location.hash = hash;
 }
 
+const CLAVE_NAV_PLEGADOS = 'venia-menu-plegados';
+function navPlegados() {
+  try { return new Set(JSON.parse(localStorage.getItem(CLAVE_NAV_PLEGADOS) || '[]')); } catch { return new Set(); }
+}
+function plegarGrupoNav(boton) {
+  const g = boton.closest('.nav-grupo');
+  const cerrar = !g.classList.contains('plegado');
+  g.classList.toggle('plegado', cerrar);
+  boton.setAttribute('aria-expanded', String(!cerrar));
+  $('.nav-grupo-cuerpo', g).inert = cerrar;
+  const plegados = navPlegados();
+  if (cerrar) plegados.add(g.dataset.grupo); else plegados.delete(g.dataset.grupo);
+  try { localStorage.setItem(CLAVE_NAV_PLEGADOS, JSON.stringify([...plegados])); } catch { /* sin almacenamiento */ }
+}
+
 // Enlaces del menú lateral, sin los módulos que el abogado ha ocultado
 function htmlNav() {
   const E = S.schema.entities;
   const link = (href, icon, label) => `<a href="${href}" data-nav="${href}">${ico(icon)}<span>${label}</span></a>`;
   const ent = (e) => link(`#/e/${e}`, E[e].icon, E[e].label);
-  const grupo = (titulo, items) => { const v = items.filter(Boolean); return v.length ? `<div class="nav-sep">${titulo}</div>${v.join('')}` : ''; };
+  // Apartados que se contraen pulsando su título (se recuerda en este navegador)
+  const plegados = navPlegados();
+  const grupo = (titulo, items) => {
+    const v = items.filter(Boolean);
+    if (!v.length) return '';
+    const cerrado = plegados.has(titulo);
+    const id = `navGrupo-${titulo.normalize('NFD').replace(/[^\w]/g, '')}`;
+    return `<div class="nav-grupo${cerrado ? ' plegado' : ''}" data-grupo="${titulo}">
+      <button type="button" class="nav-sep" aria-expanded="${!cerrado}" aria-controls="${id}"><span>${titulo}</span>${ico('chevron-down', 'sm')}</button>
+      <div class="nav-grupo-cuerpo" id="${id}" ${cerrado ? 'inert' : ''}><div>${v.join('')}</div></div>
+    </div>`;
+  };
   return `
     ${link('#/', 'layout-dashboard', 'Inicio')}
     ${moduloVisible('agenda') ? link('#/agenda', 'calendar-days', 'Agenda') : ''}
@@ -734,12 +760,18 @@ function shell() {
   };
   sincronizarMenu();
   $('#backdrop').onclick = cerrarMenu;
+  $('#navLinks').addEventListener('click', (ev) => {
+    const b = ev.target.closest('.nav-sep');
+    if (b) plegarGrupoNav(b);
+  });
 }
 
 function marcarNav(path) {
   const p = path.split('/').filter(Boolean);
   const actual = !p.length ? '#/' : p[0] === 'e' ? `#/e/${p[1]}` : `#/${p[0]}`;
   for (const a of $$('[data-nav]')) a.classList.toggle('activo', a.dataset.nav === actual);
+  // Un apartado contraído que contiene la página actual lo indica en su título
+  for (const g of $$('.nav-grupo')) g.classList.toggle('con-activo', !!$('a.activo', g));
 }
 
 async function render({ mantenerScroll = false } = {}) {
