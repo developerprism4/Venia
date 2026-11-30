@@ -178,7 +178,8 @@ function descargar(url) {
 // ===================== Estado y API =====================
 const S = { user: null, schema: null, cache: {}, registroAbierto: true, busqueda: {} };
 
-async function api(path, { method = 'GET', body, form } = {}) {
+// `archivo: true`: la respuesta es un archivo y se devuelve como Blob (los errores siguen llegando en JSON)
+async function api(path, { method = 'GET', body, form, archivo = false } = {}) {
   const opts = { method, headers: { 'X-Idioma': IDIOMA }, credentials: 'same-origin' };
   if (form) opts.body = form;
   else if (body !== undefined) {
@@ -207,6 +208,7 @@ async function api(path, { method = 'GET', body, form } = {}) {
     throw e;
   }
   if (!res.ok) throw new Error(data?.error || `Error ${res.status}`);
+  if (archivo) return res.blob();
   return data;
 }
 
@@ -780,6 +782,7 @@ async function render({ mantenerScroll = false } = {}) {
       def(p[1]);
       if (!p[2]) await vistaLista(el, p[1], q);
       else if (p[2] === 'nuevo') await (p[1] === 'documentos' ? vistaSubida(el, q) : vistaForm(el, p[1], null, q));
+      else if (p[2] === 'sombrear' && p[1] === 'documentos') await vistaSombrearSuelto(el);
       else if (p[3] === 'editar') await vistaForm(el, p[1], Number(p[2]), q);
       else if (p[3] === 'imprimir' && p[1] === 'facturas') await vistaImprimir(el, Number(p[2]));
       else if (p[3] === 'sombrear' && p[1] === 'documentos') await vistaSombrear(el, Number(p[2]));
@@ -2046,7 +2049,10 @@ async function vistaLista(el, e, q = {}) {
     <div class="page-head">
       <div class="titulo-lista"><h1>${ico(d.icon)}${esc(d.label)} <span class="cuenta">${rows.length}</span></h1>
         ${e === 'clientes' ? `<label class="solo-activos"><input type="checkbox" id="soloActivos"> Mostrar solo activos</label>` : ''}</div>
-      <a class="btn primary ocultar-movil" href="#/e/${e}/nuevo">${ico('plus')}${e === 'documentos' ? 'Añadir documento' : esc(nuevoTxt(d))}</a>
+      ${e === 'documentos' ? `<div class="acciones">
+        <a class="btn" href="#/e/documentos/sombrear" title="Tapar datos de un Word o PDF y descargarlo o guardarlo">${ico('file-pen-line')}Sombrear</a>
+        <a class="btn primary ocultar-movil" href="#/e/${e}/nuevo">${ico('plus')}Añadir documento</a>
+      </div>` : `<a class="btn primary ocultar-movil" href="#/e/${e}/nuevo">${ico('plus')}${esc(nuevoTxt(d))}</a>`}
     </div>
     <div class="toolbar">
       <div class="buscador">${ico('search', 'sm')}<input type="search" id="buscar" placeholder="Buscar en ${esc(d.label.toLowerCase())}…" value="${esc(estado.txt)}" aria-label="Buscar" enterkeyhint="search"></div>
@@ -2880,9 +2886,11 @@ async function vistaSombrear(el, id) {
   if (!doc) throw new Error('Documento no encontrado');
   if (!puedeSombrear(doc)) throw new Error('Solo se pueden sombrear documentos Word (.docx) y PDF');
   const info = await api(`/documentos/${id}/sombreado`);
-  let marcas = info.marcas.map((m) => ({ ...m }));
   const volver = `#/e/documentos/${id}`;
-  el.innerHTML = `
+  const ed = editorSombreado(el, {
+    info,
+    original: async () => (await fetch(`/api/documentos/${id}/original`, { credentials: 'same-origin' })).arrayBuffer(),
+    cabecera: `
     <div class="page-head">
       <div class="titulo-volver">${botonVolver(volver)}<div><h1>${ico('file-pen-line')}Sombrear</h1><div class="sub"><a href="${volver}">${esc(doc.nombre)}</a></div></div></div>
       <div class="acciones">
@@ -2890,7 +2898,219 @@ async function vistaSombrear(el, id) {
         <a class="btn" href="${volver}">Cancelar</a>
         <button type="button" class="btn primary" id="sbGuardar">${ico('check')}Guardar</button>
       </div>
-    </div>
+    </div>`,
+  });
+
+  $('#sbGuardar', el).onclick = async () => {
+    const b = $('#sbGuardar', el);
+    const marcas = ed.marcas();
+    b.disabled = true;
+    b.innerHTML = `${ico('check')}Guardando…`;
+    try {
+      if (info.tipo === 'docx') {
+        await api(`/documentos/${id}/sombreado`, { method: 'PUT', body: { marcas } });
+      } else {
+        const form = new FormData();
+        form.append('marcas', JSON.stringify(marcas));
+        if (marcas.length) form.append('archivo', await ed.pdfTapado(), 'tapado.pdf');
+        await api(`/documentos/${id}/sombreado-pdf`, { method: 'POST', form });
+      }
+      invalidar('documentos');
+      toast(marcas.length ? 'Sombreado guardado' : 'Sombreado quitado: el documento vuelve a ser el original');
+      go(volver);
+    } catch (err) {
+      toast(err.message, 'error');
+      b.disabled = false;
+      b.innerHTML = `${ico('check')}Guardar`;
+    }
+  };
+}
+
+// ----- Sombrear un archivo suelto (Documentos → «Sombrear»): se sube, se tapa y se descarga o se guarda -----
+// Mientras se sombrea, el archivo solo está en el navegador; el servidor lo recibe al terminar.
+async function vistaSombrearSuelto(el) {
+  const volver = '#/e/documentos';
+  el.innerHTML = `
+    <div class="page-head"><div class="titulo-volver">${botonVolver(volver)}<div><h1>${ico('file-pen-line')}Sombrear un documento</h1><div class="sub"><a href="${volver}">Documentos</a></div></div></div></div>
+    <section class="seccion sb-inicio">
+      <ol class="sb-pasos">
+        <li><span class="sb-num">1</span><span><strong>Sube un Word o un PDF.</strong> Mientras lo sombreas no se guarda en Venia.</span></li>
+        <li><span class="sb-num">2</span><span><strong>Tapa lo que no se deba leer:</strong> toca las palabras o busca un nombre o DNI.</span></li>
+        <li><span class="sb-num">3</span><span><strong>Elige qué hacer:</strong> descargarlo o guardarlo en un cliente, en Word o en PDF.</span></li>
+      </ol>
+      ${campoSubida({ id: 'sbArchivo', accept: '.docx,.pdf', titulo: 'Elige o arrastra el documento', pista: `Word (.docx) o PDF · máximo ${MAX_MB} MB` })}
+    </section>`;
+  prepararSubidas(el);
+  const inp = $('#sbArchivo', el);
+  inp.addEventListener('change', async () => {
+    const archivo = inp.files[0];
+    if (!archivo) return;
+    const ext = archivo.name.split('.').pop().toLowerCase();
+    if (!['docx', 'pdf'].includes(ext)) return toast('Solo se pueden sombrear documentos Word (.docx) y PDF', 'error');
+    if (archivo.size > MAX_MB * 1048576) return toast(`El archivo supera el máximo de ${MAX_MB} MB`, 'error');
+    try {
+      let info = { tipo: 'pdf', marcas: [] };
+      if (ext === 'docx') {
+        const fd = new FormData();
+        fd.append('archivo', archivo, archivo.name);
+        info = await api('/sombrear/texto', { method: 'POST', form: fd });
+      }
+      editorSuelto(el, archivo, info);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+}
+
+function editorSuelto(el, archivo, info) {
+  const ed = editorSombreado(el, {
+    info,
+    original: () => archivo.arrayBuffer(),
+    cabecera: `
+    <div class="page-head">
+      <div class="titulo-volver">${botonVolver('#/e/documentos')}<div><h1>${ico('file-pen-line')}Sombrear un documento</h1><div class="sub"><span>${esc(archivo.name)}</span></div></div></div>
+      <div class="acciones">
+        <button type="button" class="btn" id="sbOtro">${ico('upload')}Otro documento</button>
+        <button type="button" class="btn" id="sbQuitarTodo">${ico('rotate-ccw')}Quitar todo el sombreado</button>
+        <button type="button" class="btn primary" id="sbTerminar">${ico('download')}Descargar o guardar</button>
+      </div>
+    </div>`,
+  });
+  $('#sbOtro', el).onclick = async () => {
+    if (ed.marcas().length && !(await confirmar(t('¿Empezar con otro documento? Lo que has tapado en este se perderá.'), { boton: t('Empezar de nuevo') }))) return;
+    vistaSombrearSuelto(el);
+  };
+  $('#sbTerminar', el).onclick = () => {
+    if (!ed.listo()) return toast('Espera a que se cargue el documento', 'error');
+    dialogoResultadoSombreado(archivo, info, ed);
+  };
+}
+
+// Al terminar: formato (Word o PDF) y destino (descargar o guardar en la documentación de un cliente)
+async function dialogoResultadoSombreado(archivo, info, ed) {
+  const D = await datos();
+  const dDoc = def('documentos');
+  const marcas = ed.marcas();
+  const n = marcas.length;
+  let formato = info.tipo;
+  let destino = 'descargar';
+  const base = archivo.name.replace(/\.[^.]+$/, '');
+  const campoDoc = (nombreCampo, valor) => campoHTML({ ...dDoc.fields.find((f) => f.name === nombreCampo) }, valor, D);
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dialogo sb-resultado';
+  dlg.setAttribute('aria-labelledby', 'dlgTitulo');
+  dlg.innerHTML = `
+    <form novalidate>
+      <h2 id="dlgTitulo" class="dlg-neutro">${ico('file-pen-line')}Documento sombreado</h2>
+      <p class="muted sb-resumen">${n ? `${n} ${n === 1 ? 'fragmento tapado' : 'fragmentos tapados'}.` : 'No has tapado nada: saldrá igual que el original.'}</p>
+      <div class="campo">
+        <span class="etiqueta-campo">Formato</span>
+        <div class="segmentado" role="group" aria-label="Formato">
+          <button type="button" class="seg-opcion" data-formato="docx">${ico('file-text', 'sm')}Word</button>
+          <button type="button" class="seg-opcion" data-formato="pdf">${ico('file', 'sm')}PDF</button>
+        </div>
+        <small data-aviso-formato></small>
+      </div>
+      <div class="campo"><label for="sbNombre">Nombre del archivo</label><input id="sbNombre" maxlength="150" autocomplete="off" spellcheck="false" value="${esc(`${base} (sombreado)`)}"></div>
+      <div class="campo">
+        <span class="etiqueta-campo">¿Qué quieres hacer?</span>
+        <div class="segmentado sb-destino" role="group" aria-label="Qué hacer con el documento">
+          <button type="button" class="seg-opcion" data-destino="descargar">${ico('download', 'sm')}Descargar</button>
+          <button type="button" class="seg-opcion" data-destino="guardar">${ico('paperclip', 'sm')}Guardar en un cliente</button>
+        </div>
+      </div>
+      <div class="sb-guardar">
+        ${campoDoc('cliente_id', '')}
+        ${campoDoc('expediente_id', '')}
+        ${campoDoc('categoria', 'Otro')}
+      </div>
+      <div class="dialogo-acciones">
+        <button type="button" class="btn" data-cancelar>Volver a sombrear</button>
+        <button type="submit" class="btn primary" id="sbHacer"></button>
+      </div>
+    </form>`;
+  document.body.append(dlg);
+  const form = $('form', dlg);
+  const selCliente = form.elements.namedItem('cliente_id');
+  enlazarClienteAsunto(form);
+  const pintar = () => {
+    for (const b of $$('[data-formato]', dlg)) b.setAttribute('aria-pressed', String(b.dataset.formato === formato));
+    for (const b of $$('[data-destino]', dlg)) b.setAttribute('aria-pressed', String(b.dataset.destino === destino));
+    $('.sb-guardar', dlg).hidden = destino !== 'guardar';
+    selCliente.required = destino === 'guardar';
+    $('[data-aviso-formato]', dlg).textContent = t(info.tipo === 'pdf' && formato === 'docx'
+      ? 'Cada página irá como imagen dentro del Word: lo tapado no se puede recuperar y el texto no se podrá editar.'
+      : info.tipo === 'docx' && formato === 'pdf'
+        ? 'El PDF se crea a partir del Word, con lo tapado en negro.'
+        : destino === 'guardar' && n ? 'Podrás seguir cambiando lo tapado desde la ficha del documento.' : '');
+    $('#sbHacer', dlg).innerHTML = destino === 'guardar' ? `${ico('paperclip')}${t('Guardar en el cliente')}` : `${ico('download')}${t(formato === 'pdf' ? 'Descargar PDF' : 'Descargar Word')}`;
+  };
+  for (const b of $$('[data-formato]', dlg)) b.onclick = () => { formato = b.dataset.formato; pintar(); };
+  for (const b of $$('[data-destino]', dlg)) b.onclick = () => { destino = b.dataset.destino; pintar(); if (destino === 'guardar') selCliente.focus(); };
+  $('[data-cancelar]', dlg).onclick = () => dlg.close();
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', (ev) => { if (ev.target === dlg) dlg.close(); });
+  pintar();
+
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    if (!form.reportValidity()) return;
+    const boton = $('#sbHacer', dlg);
+    boton.disabled = true;
+    boton.textContent = t(destino === 'guardar' ? 'Guardando…' : 'Preparando…');
+    try {
+      const nombreArchivo = $('#sbNombre', dlg).value.trim() || `${base} (sombreado)`;
+      const fd = new FormData();
+      fd.append('tipo', info.tipo);
+      fd.append('formato', formato);
+      fd.append('destino', destino);
+      fd.append('nombre', nombreArchivo);
+      fd.append('marcas', JSON.stringify(marcas));
+      if (destino === 'guardar') {
+        for (const k of ['cliente_id', 'expediente_id', 'categoria']) fd.append(k, form.elements.namedItem(k).value);
+      }
+      fd.append('original', archivo, archivo.name);
+      // PDF: lo tapado se hace aquí (cada página como imagen); el servidor no ve el texto debajo
+      if (info.tipo === 'pdf' && formato === 'docx') {
+        const pags = await ed.paginasTapadas();
+        pags.forEach((p, i) => fd.append('paginas', p.jpg, `pagina${i + 1}.jpg`));
+        fd.append('tamanos', JSON.stringify(pags.map(({ ancho, alto }) => ({ ancho, alto }))));
+      } else if (info.tipo === 'pdf' && n) {
+        fd.append('tapado', await ed.pdfTapado(), 'tapado.pdf');
+      }
+      if (destino === 'guardar') {
+        const doc = await api('/sombrear/resultado', { method: 'POST', form: fd });
+        invalidar('documentos');
+        dlg.close();
+        toast('Documento guardado');
+        go(`#/e/documentos/${doc.id}`);
+        return;
+      }
+      const blob = await api('/sombrear/resultado', { method: 'POST', form: fd, archivo: true });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${nombreArchivo.replace(/[\\/:*?"<>|]/g, '-')}.${formato}`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      toast('Documento descargado');
+      dlg.close();
+    } catch (err) {
+      toast(err.message, 'error');
+      boton.disabled = false;
+      pintar();
+    }
+  };
+  dlg.showModal();
+}
+
+// Editor de sombreado: lo usan el sombreado de un documento guardado y el de un archivo suelto.
+// `cabecera` es el HTML de arriba (debe tener el botón #sbQuitarTodo); `original()` da el PDF original.
+function editorSombreado(el, { info, cabecera, original }) {
+  let marcas = (info.marcas || []).map((m) => ({ ...m }));
+  el.innerHTML = `${cabecera}
     <ol class="sb-pasos">
       <li><span class="sb-num">1</span><span><strong>Toca una palabra</strong> para taparla. Tócala otra vez para destaparla.</span></li>
       <li><span class="sb-num">2</span><span><strong>¿Un trozo más largo?</strong> <span class="solo-tactil">Mantén el dedo pulsado sobre el texto, ajusta la selección y pulsa «Tapar» abajo.</span><span class="solo-raton">Selecciónalo arrastrando el ratón y pulsa «Tapar».</span></span></li>
@@ -3000,7 +3220,7 @@ async function vistaSombrear(el, id) {
   };
   const cargarPdf = async () => {
     const lib = await cargarPdfjs();
-    const datosPdf = await (await fetch(`/api/documentos/${id}/original`, { credentials: 'same-origin' })).arrayBuffer();
+    const datosPdf = await original();
     pdf = await lib.getDocument({ data: datosPdf }).promise;
     hoja.innerHTML = '';
     const ancho = Math.min(hoja.clientWidth || 860, 900);
@@ -3277,10 +3497,10 @@ async function vistaSombrear(el, id) {
     repintar();
   };
 
-  // PDF tapado: cada página como imagen con los recuadros negros (el texto tapado no queda en el archivo)
-  const pdfTapado = async () => {
-    const { PDFDocument } = await cargarPdfLib();
-    const salida = await PDFDocument.create();
+  // PDF: cada página como imagen JPEG con los recuadros negros (el texto tapado no queda en el archivo).
+  // Devuelve [{ jpg, ancho, alto }] con el tamaño de la página en puntos.
+  const paginasTapadas = async () => {
+    const out = [];
     for (const pg of paginas) {
       const vp = pg.page.getViewport({ scale: Math.min(2.2, 1800 / pg.base.width) });
       const c = document.createElement('canvas');
@@ -3292,35 +3512,19 @@ async function vistaSombrear(el, id) {
       await pg.page.render({ canvasContext: ctx, viewport: vp }).promise;
       ctx.fillStyle = '#000';
       for (const m of marcas.filter((x) => x.pagina === pg.n)) ctx.fillRect(m.x * c.width, m.y * c.height, m.w * c.width, m.h * c.height);
-      const jpg = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.9));
+      out.push({ jpg: await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.9)), ancho: pg.base.width, alto: pg.base.height });
+    }
+    return out;
+  };
+  const pdfTapado = async () => {
+    const { PDFDocument } = await cargarPdfLib();
+    const salida = await PDFDocument.create();
+    for (const { jpg, ancho, alto } of await paginasTapadas()) {
       const img = await salida.embedJpg(await jpg.arrayBuffer());
-      const p = salida.addPage([pg.base.width, pg.base.height]);
-      p.drawImage(img, { x: 0, y: 0, width: pg.base.width, height: pg.base.height });
+      const p = salida.addPage([ancho, alto]);
+      p.drawImage(img, { x: 0, y: 0, width: ancho, height: alto });
     }
     return new Blob([await salida.save()], { type: 'application/pdf' });
-  };
-
-  $('#sbGuardar', el).onclick = async () => {
-    const b = $('#sbGuardar', el);
-    b.disabled = true;
-    b.innerHTML = `${ico('check')}Guardando…`;
-    try {
-      if (info.tipo === 'docx') {
-        await api(`/documentos/${id}/sombreado`, { method: 'PUT', body: { marcas } });
-      } else {
-        const form = new FormData();
-        form.append('marcas', JSON.stringify(marcas));
-        if (marcas.length) form.append('archivo', await pdfTapado(), 'tapado.pdf');
-        await api(`/documentos/${id}/sombreado-pdf`, { method: 'POST', form });
-      }
-      invalidar('documentos');
-      toast(marcas.length ? 'Sombreado guardado' : 'Sombreado quitado: el documento vuelve a ser el original');
-      go(volver);
-    } catch (err) {
-      toast(err.message, 'error');
-      b.disabled = false;
-      b.innerHTML = `${ico('check')}Guardar`;
-    }
   };
 
   if (info.tipo === 'docx') pintarDocx();
@@ -3328,6 +3532,12 @@ async function vistaSombrear(el, id) {
     // Se dibuja cuando la vista ya está en la página (hace falta su ancho)
     setTimeout(() => cargarPdf().catch((err) => { hoja.innerHTML = `<div class="error">${esc(err.message || 'No se pudo abrir el PDF')}</div>`; }), 0);
   }
+  return {
+    marcas: () => marcas,
+    pdfTapado,
+    paginasTapadas,
+    listo: () => info.tipo === 'docx' || paginas.length > 0,
+  };
 }
 
 function visor(doc) {

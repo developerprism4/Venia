@@ -1511,6 +1511,14 @@ select.select-abierto { border-color: var(--primary); box-shadow: 0 0 0 3px var(
 .sb-buscar input { flex: 1; min-width: 0; }
 .sb-herr-fin { display: flex; align-items: center; gap: .6rem; margin-left: auto; }
 .sb-pie { font-size: .84rem; margin: .75rem 0 0; }
+/* Sombrear un documento suelto: inicio y diálogo final */
+.sb-inicio { max-width: 860px; }
+.sb-resultado { width: min(520px, calc(100vw - 2rem)); }
+.sb-resultado .segmentado { display: flex; }
+.sb-resultado .seg-opcion { flex: 1; justify-content: center; }
+.sb-resumen { margin: -.3rem 0 0; }
+.sb-guardar { display: flex; flex-direction: column; gap: .85rem; }
+.sb-guardar[hidden] { display: none; }
 /* Se toca para tapar: en pantallas táctiles el texto no se selecciona con un toque corto */
 .sb-hoja { cursor: pointer; }
 .sb-hoja .sb-marca { cursor: pointer; }
