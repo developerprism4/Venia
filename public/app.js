@@ -729,6 +729,7 @@ function pintarUsuario() {
 
 // ----- Pie del menú lateral: primeros pasos (hasta completarlos) y ayuda -----
 const CLAVE_PASOS_OCULTOS = 'venia-primeros-pasos-ocultos';
+const CLAVE_PASOS_PLEGADOS = 'venia-primeros-pasos-plegados';
 async function pintarPieNav() {
   const pie = $('#navPie');
   if (!pie || !S.user) return;
@@ -747,19 +748,35 @@ async function pintarPieNav() {
   try { ocultos = localStorage.getItem(CLAVE_PASOS_OCULTOS) === String(S.user.id); } catch { /* sin almacenamiento */ }
   const hechos = pasos.filter((p) => p.hecho).length;
   const verPasos = pasos.length && hechos < pasos.length && !ocultos;
+  let plegada = false;
+  try { plegada = localStorage.getItem(CLAVE_PASOS_PLEGADOS) === '1'; } catch { /* sin almacenamiento */ }
   pie.innerHTML = `
     ${verPasos ? `
-    <div class="pp-tarjeta">
-      <div class="pp-cab"><strong>${t('Primeros pasos')}</strong><span class="pp-cuenta">${hechos} ${t('de')} ${pasos.length}</span>
-        <button type="button" class="pp-cerrar" data-pp-ocultar aria-label="${t('Ocultar primeros pasos')}" title="${t('Ocultar')}">${ico('x', 'sm')}</button></div>
+    <div class="pp-tarjeta${plegada ? ' plegada' : ''}">
+      <div class="pp-cab">
+        <button type="button" class="pp-plegar" aria-expanded="${!plegada}" aria-controls="ppCuerpo"><strong>${t('Primeros pasos')}</strong><span class="pp-cuenta">${hechos} ${t('de')} ${pasos.length}</span>${ico('chevron-down', 'sm')}</button>
+        <button type="button" class="pp-cerrar" data-pp-ocultar aria-label="${t('Ocultar primeros pasos')}" title="${t('Ocultar')}">${ico('x', 'sm')}</button>
+      </div>
       <div class="pp-barra" role="progressbar" aria-valuemin="0" aria-valuemax="${pasos.length}" aria-valuenow="${hechos}" aria-label="${t('Primeros pasos')}"><span style="width:${(hechos / pasos.length) * 100}%"></span></div>
-      <ul class="pp-lista">${pasos.map((p) => `<li class="${p.hecho ? 'hecho' : ''}">${p.hecho
+      <div class="pp-cuerpo" id="ppCuerpo" ${plegada ? 'inert' : ''}><ul class="pp-lista">${pasos.map((p) => `<li class="${p.hecho ? 'hecho' : ''}">${p.hecho
         ? `<span class="pp-fila"><span class="pp-marca">${ico('check', 'sm')}</span><span class="pp-texto">${t(p.texto)}</span></span>`
-        : `<a href="${p.href}"><span class="pp-marca"></span><span>${t(p.texto)}</span>${ico('chevron-right', 'sm')}</a>`}</li>`).join('')}</ul>
+        : `<a href="${p.href}"><span class="pp-marca"></span><span>${t(p.texto)}</span>${ico('chevron-right', 'sm')}</a>`}</li>`).join('')}</ul></div>
     </div>` : ''}
     <button type="button" class="nav-link nav-pie-enlace" data-ver-tutorial>${ico('party-popper')}<span>${t('Ver el tutorial')}</span></button>
     <a class="nav-pie-enlace" href="mailto:venia@prism4.io?subject=${encodeURIComponent('Ayuda con Venia')}">${ico('mail')}<span>${t('Escribir a soporte')}</span></a>`;
   $('[data-ver-tutorial]', pie).onclick = () => { cerrarMenu(); iniciarTutorial(); };
+  // Plegar o desplegar la lista (se recuerda en este navegador)
+  const plegar = $('.pp-plegar', pie);
+  if (plegar) {
+    plegar.onclick = () => {
+      const tarjeta = plegar.closest('.pp-tarjeta');
+      const cerrar = !tarjeta.classList.contains('plegada');
+      tarjeta.classList.toggle('plegada', cerrar);
+      plegar.setAttribute('aria-expanded', String(!cerrar));
+      $('.pp-cuerpo', tarjeta).inert = cerrar;
+      try { localStorage.setItem(CLAVE_PASOS_PLEGADOS, cerrar ? '1' : '0'); } catch { /* sin almacenamiento */ }
+    };
+  }
   const ocultar = $('[data-pp-ocultar]', pie);
   if (ocultar) {
     ocultar.onclick = () => {

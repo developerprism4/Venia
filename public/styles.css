@@ -1680,9 +1680,18 @@ button.stat-link:active { transform: scale(.98); }
 .sidebar .nav-pie-enlace .ico { width: 16px; height: 16px; }
 @media (hover: hover) { .sidebar .nav-pie-enlace:hover .ico { color: #fff; } }
 .pp-tarjeta { margin: 0 0 .45rem; padding: .7rem .75rem .55rem; border-radius: var(--radius-sm); background: var(--nav-2); color: var(--nav-text); }
-.pp-cab { display: flex; align-items: center; gap: .4rem; font-size: .84rem; }
-.pp-cab strong { color: #fff; font-weight: 600; }
+.pp-cab { display: flex; align-items: center; gap: .25rem; font-size: .84rem; }
+.sidebar .pp-plegar { flex: 1; min-width: 0; display: flex; align-items: center; gap: .4rem; padding: .15rem .25rem; margin: -.15rem 0 -.15rem -.25rem; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.sidebar .pp-plegar:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
+@media (hover: hover) { .sidebar .pp-plegar:hover { background: rgba(255, 255, 255, .06); } }
+.pp-plegar strong { color: #fff; font-weight: 600; }
+.pp-plegar .ico { width: 14px; height: 14px; flex: none; color: var(--nav-muted); transition: transform 200ms var(--ease-out); }
+.pp-tarjeta.plegada .pp-plegar .ico { transform: rotate(-90deg); }
 .pp-cuenta { color: var(--nav-muted); font-size: .76rem; font-variant-numeric: tabular-nums; margin-left: auto; }
+.pp-cuerpo { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 220ms var(--ease-out), opacity 180ms var(--ease-out); }
+.pp-cuerpo > .pp-lista { min-height: 0; overflow: hidden; }
+.pp-tarjeta.plegada .pp-cuerpo { grid-template-rows: 0fr; opacity: 0; }
+.pp-tarjeta.plegada .pp-barra { margin-bottom: .2rem; }
 .sidebar .pp-cerrar { width: 22px; height: 22px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--nav-muted); cursor: pointer; }
 .sidebar .pp-cerrar .ico { width: 14px; height: 14px; }
 @media (hover: hover) { .sidebar .pp-cerrar:hover { background: rgba(255, 255, 255, .08); color: #fff; } }
@@ -1698,4 +1707,4 @@ button.stat-link:active { transform: scale(.98); }
 .pp-marca { flex: none; width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid var(--nav-muted); display: grid; place-items: center; }
 .pp-lista li.hecho .pp-marca { background: #60a5fa; border-color: #60a5fa; color: #0f172a; }
 .pp-lista .pp-marca .ico { width: 10px; height: 10px; stroke-width: 3; }
-@media (prefers-reduced-motion: reduce) { .pp-barra span { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .pp-barra span, .pp-cuerpo, .pp-plegar .ico { transition: none; } }
