@@ -16,6 +16,8 @@ import { soporteRouter, iniciarSoporte, iniciarTareasSoporte } from './soporte.j
 import { notasRouter, iniciarNotas } from './notas.js';
 import { sombreadoRouter } from './sombreado.js';
 import { publicoRouter } from './publico.js';
+import { correoRouter, iniciarRecordatorios } from './correo.js';
+import { enlacesRouter, subidaPublicaRouter } from './enlaces.js';
 import { HttpError } from './util.js';
 import { traducir } from '../public/i18n.js';
 
@@ -44,6 +46,8 @@ app.use(express.json({ limit: '2mb' }));
 app.use('/api/auth', authRouter);
 // Sin sesión: lo que llega desde la web de presentación (Solicitar demo)
 app.use('/api/publico', publicoRouter);
+// Sin sesión: el cliente sube documentos con el enlace que le ha mandado su abogado
+app.use('/api/publico', subidaPublicaRouter);
 app.use('/api', requireAuth);
 app.get('/api/schema', (_req, res) => res.json({ entities: ENTITIES, profileFields: PROFILE_FIELDS, avisosFields: AVISOS_FIELDS, apartados: APARTADOS, metaFields: META_FIELDS }));
 app.use('/api', documentosRouter);
@@ -55,6 +59,8 @@ app.use('/api', festivosRouter);
 app.use('/api', adminRouter);
 app.use('/api', soporteRouter);
 app.use('/api', notasRouter);
+app.use('/api', correoRouter);
+app.use('/api', enlacesRouter);
 app.use('/api', crudRouter);
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Ruta no encontrada')));
 
@@ -110,4 +116,5 @@ app.listen(PORT, HOST, () => {
   iniciarAvisos();
   iniciarOutlook();
   iniciarTareasSoporte();
+  iniciarRecordatorios();
 });

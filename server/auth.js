@@ -71,6 +71,8 @@ export function leerPreferencias(texto) {
     ocultos: Array.isArray(p.ocultos) ? p.ocultos.filter((c) => CLAVES_APARTADOS.has(c)) : [],
     tema: TEMAS.includes(p.tema) ? p.tema : 'claro', // quien tuviera «sistema» (ya no existe) pasa a claro
     idioma: IDIOMAS.includes(p.idioma) ? p.idioma : 'es',
+    // Ya ha visto (o saltado) el recorrido de bienvenida
+    tutorial: !!p.tutorial,
     columnas: Object.fromEntries(Object.entries(p.columnas && typeof p.columnas === 'object' ? p.columnas : {})
       .map(([e, l]) => [e, ENTITIES[e] ? columnasValidas(e, l) : null]).filter(([, l]) => l)),
   };
@@ -354,6 +356,7 @@ authRouter.put('/preferencias', requireAuth, async (req, res) => {
     if (!IDIOMAS.includes(body.idioma)) throw new HttpError(400, 'Idioma no válido');
     p.idioma = body.idioma;
   }
+  if ('tutorial' in body) p.tutorial = !!body.tutorial;
   // Columnas de un listado: { entidad, campos } (campos null = volver a las de serie)
   if ('columnas' in body) {
     const { entidad, campos } = body.columnas || {};
@@ -365,7 +368,7 @@ authRouter.put('/preferencias', requireAuth, async (req, res) => {
       p.columnas[entidad] = l;
     }
   }
-  if (!['ocultos', 'tema', 'idioma', 'columnas'].some((k) => k in body)) throw new HttpError(400, 'Formato de preferencias no válido');
+  if (!['ocultos', 'tema', 'idioma', 'columnas', 'tutorial'].some((k) => k in body)) throw new HttpError(400, 'Formato de preferencias no válido');
   await db.run('UPDATE usuarios SET preferencias = ? WHERE id = ?', JSON.stringify(p), req.user.id);
   res.json(await getPerfil(req.user.id));
 });

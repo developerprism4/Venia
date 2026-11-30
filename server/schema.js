@@ -25,6 +25,7 @@ export const ENTITIES = {
       { name: 'email', label: 'Email', type: 'email' },
       { name: 'telefono', label: 'Teléfono', type: 'tel' },
       { name: 'direccion', label: 'Dirección', type: 'text' },
+      { name: 'sin_recordatorios', label: 'No enviarle recordatorios de pago automáticos', type: 'checkbox', help: 'Aunque tengas activados los recordatorios, a este cliente no se le mandan solos. Puedes reclamarle a mano.' },
       { name: 'notas', label: 'Notas', type: 'textarea' },
     ],
   },
@@ -231,6 +232,13 @@ export const ENTITIES = {
       { name: 'total', label: 'Total factura', type: 'money', computed: true },
       { name: 'a_pagar', label: 'Total a pagar', type: 'money', computed: true },
       { name: 'notas', label: 'Notas en la factura', type: 'textarea' },
+    ],
+    // Envíos por email: última vez que se envió, a quién, y recordatorios de pago mandados
+    extraColumns: [
+      { name: 'enviada', type: 'text' },
+      { name: 'enviada_a', type: 'text' },
+      { name: 'recordatorios', type: 'number' },
+      { name: 'recordatorio_ultimo', type: 'text' },
     ],
   },
 

@@ -61,7 +61,7 @@ function contentDisposition(tipo, nombre) {
 }
 
 // Sube el archivo y crea el documento; si el registro falla, el archivo se borra.
-async function crearDocumento(userId, buffer, ext, campos, extra) {
+export async function crearDocumento(userId, buffer, ext, campos, extra) {
   const archivo = nombreAleatorio(ext);
   const ruta = rutaUsuario(userId, archivo);
   await guardarArchivo(ruta, buffer, TIPOS[ext]);

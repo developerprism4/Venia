@@ -1599,3 +1599,76 @@ button.stat-link:active { transform: scale(.98); }
 }
 .ficha-con-notas > .ficha-notas { grid-template-columns: minmax(0, 1fr); }
 .lista-select[popover] { inset: auto; margin: 0; overflow: hidden; }
+
+/* ---------------- Emails a clientes ---------------- */
+.dialogo.dlg-email, .dialogo.dlg-pedir { width: min(94vw, 600px); max-height: calc(100dvh - 2rem); }
+.dlg-email h2 .ico, .dlg-pedir h2 .ico { color: var(--primary-text); }
+.em-de { font-size: .88rem; margin-top: -.4rem !important; overflow-wrap: anywhere; }
+.em-cc summary { cursor: pointer; font-size: .88rem; font-weight: 600; color: var(--primary-text); width: fit-content; }
+.em-cc[open] summary { margin-bottom: .5rem; }
+.dlg-email textarea { min-height: 11rem; resize: vertical; }
+.em-adjunto { display: flex; align-items: center; gap: .5rem; padding: .55rem .75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); font-size: .9rem; }
+.em-adjunto span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.em-docs { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: .6rem .75rem .7rem; margin: 0; display: flex; flex-direction: column; gap: .5rem; min-width: 0; }
+.em-docs legend { font-weight: 600; font-size: .86rem; color: var(--text-2); padding: 0 .3rem; }
+.em-lista { display: flex; flex-direction: column; max-height: 15rem; overflow-y: auto; margin: 0 -.35rem; }
+.em-doc { display: flex; align-items: center; gap: .6rem; padding: .45rem .35rem; border-radius: 6px; cursor: pointer; font-size: .9rem; }
+.em-doc[hidden] { display: none; }
+@media (hover: hover) { .em-doc:hover { background: var(--surface-3); } }
+.em-doc input { flex: none; width: 18px; height: 18px; }
+.em-doc-nombre { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.em-doc-meta { display: flex; align-items: center; gap: .4rem; flex: none; font-size: .8rem; font-variant-numeric: tabular-nums; }
+.em-total { font-size: .82rem; color: var(--muted); }
+.em-total.error-texto, .error-texto { color: var(--danger-text); font-weight: 600; }
+.envios-factura { margin: 1rem 0 0; }
+/* Pedir documentos */
+.pd-paso1, .pd-paso2 { display: flex; flex-direction: column; gap: .85rem; }
+.pd-paso1[hidden], .pd-paso2[hidden] { display: none; }
+.pd-fila { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .75rem; }
+.pd-url { display: flex; gap: .5rem; }
+.pd-url input { flex: 1; min-width: 0; font-size: .88rem; }
+.pd-botones { display: flex; gap: .5rem; flex-wrap: wrap; }
+.pd-anteriores { display: flex; flex-direction: column; gap: .4rem; font-size: .88rem; border-top: 1px solid var(--border); padding-top: .75rem; }
+.pd-enlace { display: flex; align-items: center; justify-content: space-between; gap: .75rem; color: var(--text-2); }
+/* Configuración → Correo */
+.correo-proveedores { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: .5rem; margin: .25rem 0 1rem; }
+.correo-prov {
+  min-height: 48px; padding: .6rem .8rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface);
+  font: 600 .9rem/1.25 var(--font); color: var(--text); cursor: pointer; text-align: left;
+  transition: border-color 160ms var(--ease-out), background-color 160ms var(--ease-out), transform 100ms var(--ease-out);
+}
+.correo-prov:active { transform: scale(.98); }
+@media (hover: hover) { .correo-prov:hover { border-color: var(--primary); } }
+.correo-prov[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); color: var(--primary-text); box-shadow: 0 0 0 1px var(--primary); }
+.correo-prov:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus); }
+.correo-pasos { margin: 0 0 1rem; padding-left: 1.3rem; display: flex; flex-direction: column; gap: .4rem; font-size: .92rem; color: var(--text-2); }
+
+/* ---------------- Tutorial (recorrido de bienvenida) ---------------- */
+.tour { position: fixed; inset: 0; z-index: 300; }
+.tour-foco {
+  position: fixed; border-radius: 10px; pointer-events: none;
+  box-shadow: 0 0 0 3px #60a5fa, 0 0 0 9999px rgba(15, 23, 42, .58);
+  transition: top 260ms var(--ease-out), left 260ms var(--ease-out), width 260ms var(--ease-out), height 260ms var(--ease-out);
+}
+.tour-foco[hidden] { display: block; box-shadow: 0 0 0 9999px rgba(15, 23, 42, .58); width: 0; height: 0; top: 50%; left: 50%; }
+.tour-tarjeta {
+  position: fixed; width: min(92vw, 380px); padding: 1.1rem 1.2rem 1rem; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg);
+  transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out), top 260ms var(--ease-out), left 260ms var(--ease-out);
+}
+.tour-tarjeta.centro { top: 50% !important; left: 50% !important; transform: translate(-50%, -50%); }
+.tour-tarjeta.abajo { left: .75rem !important; right: .75rem; top: auto !important; bottom: calc(.75rem + env(safe-area-inset-bottom, 0px)); width: auto; }
+.tour-tarjeta.cambiando { opacity: 0; }
+.tour-tarjeta.centro.cambiando { transform: translate(-50%, calc(-50% + 6px)); }
+.tour-tarjeta h2 { font-size: 1.08rem; margin: .55rem 0 .35rem; }
+.tour-tarjeta p { margin: 0 0 1rem; color: var(--text-2); font-size: .93rem; line-height: 1.5; }
+.tour-progreso { height: 3px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.tour-progreso::after { content: ''; display: block; height: 100%; width: var(--avance, 0%); background: var(--primary); transition: width 260ms var(--ease-out); }
+.tour-acciones { display: flex; align-items: center; gap: .4rem; }
+.tour-acciones .tour-saltar { margin-right: auto; border-color: transparent; background: none; color: var(--muted); }
+.tour-acciones .tour-saltar[hidden] + .tour-paso { margin-right: auto; }
+.tour-paso { font-size: .8rem; font-variant-numeric: tabular-nums; margin-right: .25rem; }
+@media (prefers-reduced-motion: reduce) {
+  .tour-foco, .tour-tarjeta, .tour-progreso::after { transition: none; }
+  .tour-tarjeta.cambiando { opacity: 1; }
+}

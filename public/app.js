@@ -793,6 +793,11 @@ async function render({ mantenerScroll = false } = {}) {
 
   shell();
   marcarNav(path);
+  // Primera vez: recorrido de bienvenida (no con un acceso de soporte)
+  if (!S.tutorialOfrecido && S.user.preferencias && !S.user.preferencias.tutorial && !S.user.soporte) {
+    S.tutorialOfrecido = true;
+    setTimeout(iniciarTutorial, 700);
+  }
   // Avisos de acceso de soporte: además de cada minuto, al cambiar de pantalla (como mucho cada 15 s)
   if (Date.now() - (S.soporteConsultado || 0) > 15_000) actualizarSoporte();
   const main = $('#main');
@@ -833,6 +838,7 @@ async function render({ mantenerScroll = false } = {}) {
   if (seq !== renderSeq) return;
   main.replaceChildren(el);
   main.removeAttribute('aria-busy');
+  S.pantallas = (S.pantallas || 0) + 1; // pantallas pintadas (el tutorial espera a la nueva)
   if (!mantenerScroll) window.scrollTo(0, 0);
 }
 
@@ -1247,6 +1253,7 @@ async function vistaPanel(el) {
           href: `#/e/facturas/${f.id}`,
           fecha: `${fCorta(f.vencimiento)} · vencida`,
           texto: `${esc(f.numero)} · ${esc(refTxt(D, 'clientes', f.cliente_id))}`,
+          sub: f.recordatorios ? esc(`Reclamada ${f.recordatorios === 1 ? '1 vez' : `${f.recordatorios} veces`}${f.recordatorio_ultimo ? ` · última, ${fFecha(f.recordatorio_ultimo)}` : ''}`) : t('Sin reclamar · ábrela para enviar un recordatorio'),
           clase: 'vencido',
           extra: `<span class="badge danger">${esc(fDinero(f.a_pagar))}</span>`,
         })), ''), { icon: 'receipt' }));
@@ -3601,7 +3608,17 @@ async function vistaFicha(el, e, id, q = {}) {
       acciones.push(`<a class="btn primary" href="#/e/pagos/nuevo?${q2}">${ico('wallet')}Registrar pago</a>`);
     }
     if (r.estado === 'Emitida') acciones.push(`<button class="btn primary" data-estado="Pagada">${ico('circle-check')}Marcar como pagada</button>`);
+    // Enviar la factura por email (desde el correo del abogado) y reclamarla si está vencida
+    if (['Emitida', 'Pagada'].includes(r.estado)) acciones.push(`<button class="btn" data-email-factura="factura">${ico('send')}Enviar por email</button>`);
+    if (r.estado === 'Emitida' && r.vencimiento && r.vencimiento < hoy() && pendienteFactura(D, r) > 0) {
+      acciones.push(`<button class="btn" data-email-factura="recordatorio">${ico('mail')}Reclamar pago</button>`);
+    }
   }
+  if (e === 'clientes') {
+    acciones.push(`<button class="btn" data-email-cliente>${ico('send')}Enviar email</button>`);
+    if (moduloVisible('documentos')) acciones.push(`<button class="btn" data-pedir-docs>${ico('upload')}Pedir documentos</button>`);
+  }
+  if (e === 'documentos' && r.cliente_id) acciones.push(`<button class="btn" data-email-doc>${ico('send')}Enviar por email</button>`);
   if (e === 'documentos' && r.url) {
     acciones.push(`<a class="btn primary" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${ico('external-link')}Abrir en ${esc(servicioEnlace(r.url))}</a>`);
   } else if (e === 'documentos') {
@@ -3637,6 +3654,11 @@ async function vistaFicha(el, e, id, q = {}) {
     : datosHtml}${resumenArriba}${pieRegistro}</section>`;
   if (e === 'facturas') {
     cuerpo += seccion('Conceptos', `${tablaLineas(r)}<div class="totales">${htmlTotales(r, r.iva, r.irpf, r.provision_aplicada)}</div>`);
+    const envios = [
+      r.enviada ? `Enviada por email el ${fFechaHora(r.enviada)}${r.enviada_a ? ` a ${r.enviada_a}` : ''}` : '',
+      r.recordatorios ? `${r.recordatorios} ${r.recordatorios === 1 ? 'recordatorio de pago enviado' : 'recordatorios de pago enviados'}${r.recordatorio_ultimo ? ` (el último, el ${fFecha(r.recordatorio_ultimo)})` : ''}` : '',
+    ].filter(Boolean);
+    if (envios.length) cuerpo = cuerpo.replace('</section>', `<p class="nota envios-factura">${ico('mail', 'sm')}<span>${envios.map(esc).join('. ')}.</span></p></section>`);
   }
   if (e === 'documentos' && r.url) {
     cuerpo += seccion('Documento externo', `<p class="enlace-externo">${ico('external-link', 'sm')}<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.url)}</a></p>
@@ -3717,6 +3739,20 @@ async function vistaFicha(el, e, id, q = {}) {
     };
   }
   if (q.asunto) setTimeout(() => document.getElementById(`asunto-${q.asunto === 'sin' ? 'sin' : Number(q.asunto)}`)?.scrollIntoView({ block: 'start' }), 0);
+
+  // Emails a clientes y enlace para que suban documentos
+  const tras = () => { invalidar('contactos', 'facturas'); render({ mantenerScroll: true }); };
+  for (const b of $$('[data-email-factura]', el)) b.onclick = () => dialogoEmail({ tipo: b.dataset.emailFactura, facturaId: r.id, alTerminar: tras });
+  const bEmailCli = $('[data-email-cliente]', el);
+  if (bEmailCli) bEmailCli.onclick = () => dialogoEmail({ tipo: 'documentos', clienteId: r.id, alTerminar: tras });
+  const bEmailDoc = $('[data-email-doc]', el);
+  if (bEmailDoc) bEmailDoc.onclick = () => dialogoEmail({ tipo: 'documentos', clienteId: r.cliente_id, documentos: [r.id], alTerminar: tras });
+  const bPedir = $('[data-pedir-docs]', el);
+  if (bPedir) bPedir.onclick = () => dialogoPedirDocumentos(r);
+  // Desde el panel («Reclamar») o un enlace: la factura se abre con el email ya preparado
+  if (e === 'facturas' && q.reclamar && ['Emitida', 'Pagada'].includes(r.estado)) {
+    setTimeout(() => dialogoEmail({ tipo: 'recordatorio', facturaId: r.id, alTerminar: () => { invalidar('contactos', 'facturas'); go(`#/e/facturas/${r.id}`); } }), 0);
+  }
 
   const borrar = $('[data-borrar]', el);
   if (borrar && e === 'clientes') {
@@ -4716,6 +4752,180 @@ function htmlEstadoCalendario(ol) {
   return `<p class="nota ok">${ico('circle-check', 'sm')}<span>${esc(PROVEEDORES_CAL[ol.proveedor]?.largo || 'Calendario')} conectado · ${citas} · actualizado ${hace(ol.ultima)}. Se actualiza solo cada 15 minutos.</span></p>`;
 }
 
+// ----- Correo propio para enviar a clientes (server/correo.js) -----
+// Pasos para sacar la contraseña de cada proveedor. «clave»: cómo se llama lo que hay que pegar.
+const AYUDA_CORREO = {
+  gmail: {
+    pasos: ['Tu cuenta de Google tiene que tener activada la verificación en dos pasos (si no la tienes, Google te lo pedirá).',
+      'Abre la página de contraseñas de aplicación de Google, escribe «Venia» como nombre y pulsa «Crear».',
+      'Copia la contraseña de 16 letras que aparece y pégala aquí abajo. No es tu contraseña de siempre.'],
+    enlace: ['https://myaccount.google.com/apppasswords', 'Abrir contraseñas de aplicación de Google'],
+    clave: 'Contraseña de aplicación (16 letras)',
+  },
+  icloud: {
+    pasos: ['Entra en account.apple.com con tu Apple ID.', 'Ve a «Inicio de sesión y seguridad» → «Contraseñas específicas de app» y genera una llamada «Venia».', 'Pégala aquí abajo con tu dirección @icloud.com.'],
+    enlace: ['https://account.apple.com', 'Abrir mi cuenta de Apple'],
+    clave: 'Contraseña específica de app',
+  },
+  yahoo: {
+    pasos: ['Entra en la seguridad de tu cuenta de Yahoo.', 'Pulsa «Generar contraseña de aplicación», ponle de nombre «Venia» y cópiala.', 'Pégala aquí abajo.'],
+    enlace: ['https://login.yahoo.com/myaccount/security', 'Abrir la seguridad de Yahoo'],
+    clave: 'Contraseña de aplicación',
+  },
+  ionos: {
+    pasos: ['Usa tu dirección de correo de IONOS y la contraseña de ese buzón (la misma con la que entras al webmail).'],
+    clave: 'Contraseña del buzón',
+  },
+  zoho: {
+    pasos: ['Si tienes la verificación en dos pasos, crea una contraseña de aplicación en Zoho (Seguridad → Contraseñas de aplicación).', 'Si no la tienes, usa tu contraseña normal.'],
+    enlace: ['https://accounts.zoho.eu/home#security/app_password', 'Abrir contraseñas de aplicación de Zoho'],
+    clave: 'Contraseña (o contraseña de aplicación)',
+  },
+  otro: {
+    pasos: ['Pide a tu proveedor de correo (o a quien te lleve la web) los datos del «servidor de salida SMTP»: el servidor, el puerto y si usa SSL.', 'Normalmente el usuario es tu dirección de correo completa.'],
+    clave: 'Contraseña',
+  },
+};
+const NOMBRE_PROVEEDOR_CORREO = { gmail: 'Gmail', microsoft: 'Outlook o Microsoft 365', ionos: 'IONOS', icloud: 'iCloud', yahoo: 'Yahoo', zoho: 'Zoho', otro: 'Otro' };
+
+function htmlCorreo(c, cambiando = false) {
+  if (c.conectado && !cambiando) {
+    return `
+      <p class="nota ok">${ico('circle-check', 'sm')}<span>${t('Conectado')}: <strong>${esc(c.email || '')}</strong>${c.proveedor === 'microsoft' ? ' (Microsoft)' : c.smtp ? ` (${esc(c.smtp.host)})` : ''}. ${t('Las facturas y documentos que envíes a tus clientes salen desde esta dirección.')}</span></p>
+      ${c.error ? `<p class="aviso">${ico('triangle-alert', 'sm')}<span>${esc(c.error)}</span></p>` : ''}
+      <form class="formulario" id="fCorreoAjustes" novalidate>
+        <div class="campo"><label for="coNombre">${t('Nombre del remitente')}</label><input id="coNombre" maxlength="120" value="${esc(c.nombre || '')}"><small>${t('Es lo que ve el cliente como «De».')}</small></div>
+        <div class="campo full"><label for="coFirma">${t('Firma')}</label><textarea id="coFirma" rows="4" maxlength="2000" placeholder="${t('Ana García · Abogada · Col. n.º 12345\n600 000 000')}">${esc(c.firma || '')}</textarea><small>${t('Se añade al final de cada email.')}</small></div>
+        <div class="form-acciones">
+          <button type="button" class="btn" id="coPrueba">${ico('send')}${t('Enviarme un email de prueba')}</button>
+          <button class="btn primary" type="submit">${t('Guardar')}</button>
+        </div>
+      </form>
+      <div class="acciones cal-acciones">
+        <button type="button" class="btn" id="coCambiar">${ico('refresh-cw')}${t('Usar otro correo')}</button>
+        <button type="button" class="btn danger" id="coQuitar">${ico('x')}${t('Desconectar')}</button>
+      </div>`;
+  }
+  return `
+    <p class="muted" style="margin-top:0">${t('Para enviar facturas, recordatorios y documentos a tus clientes, Venia usa tu propio correo: el cliente los recibe desde tu dirección y las respuestas te llegan a ti. Elige tu proveedor:')}</p>
+    <div class="correo-proveedores" role="group" aria-label="${t('Proveedor de correo')}">
+      ${['gmail', 'microsoft', 'ionos', 'icloud', 'yahoo', 'zoho', 'otro'].map((k) => `<button type="button" class="correo-prov" data-prov="${k}" aria-pressed="false">${esc(t(NOMBRE_PROVEEDOR_CORREO[k]))}</button>`).join('')}
+    </div>
+    <div id="correoPaso"></div>
+    ${cambiando ? `<p><button type="button" class="btn small" id="coVolver">${t('Cancelar el cambio')}</button></p>` : ''}`;
+}
+
+function htmlPasoCorreo(prov, c) {
+  if (prov === 'microsoft') {
+    return c.microsoftDisponible ? `
+      <ol class="correo-pasos">
+        <li>${t('Pulsa «Conectar con Microsoft» e inicia sesión con tu cuenta de Outlook, Hotmail o Microsoft 365.')}</li>
+        <li>${t('Acepta el permiso para enviar correo. Venia solo envía los emails que tú mandes; no lee tu bandeja.')}</li>
+        <li>${t('Si es una cuenta de empresa y te pide la aprobación de un administrador, la tiene que dar quien gestione vuestro Microsoft 365.')}</li>
+      </ol>
+      <a class="btn primary" href="/api/correo/microsoft/conectar">${ico('log-in')}${t('Conectar con Microsoft')}</a>`
+      : `<p class="aviso">${ico('triangle-alert', 'sm')}<span>${t('La conexión con Microsoft todavía no está activada en este servidor. Pide al administrador de Venia que la active.')}</span></p>`;
+  }
+  const a = AYUDA_CORREO[prov];
+  const otro = prov === 'otro';
+  return `
+    <ol class="correo-pasos">${a.pasos.map((p) => `<li>${esc(t(p))}</li>`).join('')}</ol>
+    ${a.enlace ? `<p><a class="btn" href="${a.enlace[0]}" target="_blank" rel="noopener noreferrer">${ico('external-link')}${esc(t(a.enlace[1]))}</a></p>` : ''}
+    <form class="formulario" id="fCorreoSmtp" novalidate>
+      <div class="campo"><label for="coEmail">${t('Tu dirección de correo')}</label><input id="coEmail" type="email" required autocomplete="email" value="${esc(c.email || '')}" placeholder="tu@despacho.es"></div>
+      <div class="campo"><label for="coClave">${esc(t(a.clave))}</label><input id="coClave" type="password" required autocomplete="new-password" spellcheck="false"></div>
+      ${otro ? `
+      <div class="campo"><label for="coHost">${t('Servidor de salida (SMTP)')}</label><input id="coHost" required placeholder="smtp.midominio.es" autocapitalize="none" spellcheck="false" value="${esc(c.smtp?.host || '')}"></div>
+      <div class="campo"><label for="coPuerto">${t('Puerto')}</label><select id="coPuerto"><option value="465">465 (SSL)</option><option value="587">587 (STARTTLS)</option><option value="2525">2525 (STARTTLS)</option><option value="25">25 (STARTTLS)</option></select></div>
+      <div class="campo"><label for="coUsuario">${t('Usuario')}</label><input id="coUsuario" autocapitalize="none" spellcheck="false" placeholder="${t('Normalmente, tu dirección')}"></div>` : ''}
+      <div class="form-acciones"><button class="btn primary" type="submit">${ico('check')}${t('Conectar y probar')}</button></div>
+    </form>`;
+}
+
+function prepararCorreo(el, c) {
+  const caja = $('#correoCaja', el);
+  const pintar = (cambiando = false) => {
+    caja.innerHTML = htmlCorreo(c, cambiando);
+    prepararCorreoCaja(caja, c, pintar);
+  };
+  pintar();
+}
+
+function prepararCorreoCaja(caja, c, pintar) {
+  const recargar = (nuevo) => { Object.assign(c, nuevo); render({ mantenerScroll: true }); };
+  // Asistente: elegir proveedor y conectar
+  for (const b of $$('[data-prov]', caja)) {
+    b.onclick = () => {
+      for (const x of $$('[data-prov]', caja)) x.setAttribute('aria-pressed', String(x === b));
+      const prov = b.dataset.prov;
+      $('#correoPaso', caja).innerHTML = htmlPasoCorreo(prov, c);
+      const f = $('#fCorreoSmtp', caja);
+      if (!f) return;
+      $('#coEmail', f).focus();
+      f.onsubmit = async (ev) => {
+        ev.preventDefault();
+        if (!f.reportValidity()) return;
+        const btn = $('button[type=submit]', f);
+        btn.disabled = true;
+        btn.innerHTML = `${ico('refresh-cw')}${t('Probando la conexión…')}`;
+        try {
+          const nuevo = await api('/correo/smtp', {
+            method: 'PUT',
+            body: {
+              proveedor: prov, email: $('#coEmail', f).value, clave: $('#coClave', f).value,
+              ...(prov === 'otro' ? { host: $('#coHost', f).value, puerto: Number($('#coPuerto', f).value), usuario: $('#coUsuario', f).value || undefined } : {}),
+            },
+          });
+          toast('Correo conectado. Ya puedes enviar facturas y documentos.');
+          recargar(nuevo);
+        } catch (err) {
+          toast(err.message, 'error');
+          btn.disabled = false;
+          btn.innerHTML = `${ico('check')}${t('Conectar y probar')}`;
+        }
+      };
+    };
+  }
+  const bVolver = $('#coVolver', caja);
+  if (bVolver) bVolver.onclick = () => pintar(false);
+  // Ya conectado: nombre, firma, prueba, cambiar y desconectar
+  const fA = $('#fCorreoAjustes', caja);
+  if (!fA) return;
+  fA.onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      Object.assign(c, await api('/correo/ajustes', { method: 'PUT', body: { nombre: $('#coNombre', fA).value, firma: $('#coFirma', fA).value } }));
+      toast('Guardado');
+    } catch (err) { toast(err.message, 'error'); }
+  };
+  $('#coPrueba', caja).onclick = async (ev) => {
+    const b = ev.currentTarget;
+    b.disabled = true;
+    try {
+      const r = await api('/correo/prueba', { method: 'POST' });
+      toast(`Email de prueba enviado a ${r.para}. Revisa tu bandeja de entrada.`);
+    } catch (err) { toast(err.message, 'error'); }
+    b.disabled = false;
+  };
+  $('#coCambiar', caja).onclick = () => pintar(true);
+  $('#coQuitar', caja).onclick = async () => {
+    if (!(await confirmar(t('¿Desconectar tu correo? Venia no podrá enviar facturas ni documentos a tus clientes hasta que lo vuelvas a conectar.')))) return;
+    try { recargar(await api('/correo', { method: 'DELETE' })); toast('Correo desconectado'); } catch (err) { toast(err.message, 'error'); }
+  };
+}
+
+function htmlRecordatorios(c) {
+  return `
+    ${c.conectado ? '' : `<p class="aviso">${ico('triangle-alert', 'sm')}<span>${t('Primero conecta tu correo (apartado «Correo para enviar a clientes»): los recordatorios salen desde tu dirección.')}</span></p>`}
+    <form class="formulario" id="fRecordatorios" novalidate>
+      <div class="campo full"><label class="check"><input type="checkbox" id="reActivos" ${c.recordatorios.activos ? 'checked' : ''} ${c.conectado ? '' : 'disabled'}> ${t('Enviar recordatorios de pago automáticos')}</label></div>
+      <div class="campo"><label for="reDias">${t('Días después del vencimiento')}</label><input id="reDias" inputmode="numeric" value="${esc(c.recordatorios.dias.join(', '))}" placeholder="3, 15">
+        <small>${t('Un recordatorio por cada número. «3, 15» manda uno a los 3 días de vencer y otro a los 15.')}</small></div>
+      <div class="form-acciones"><button class="btn primary" type="submit">${t('Guardar recordatorios')}</button></div>
+    </form>
+    <p class="muted" style="margin-bottom:0">${t('Solo se reclaman facturas emitidas que siguen sin pagar, a clientes con email y sin la casilla «No enviarle recordatorios de pago automáticos». Se envían entre las 9:00 y las 20:00, con la factura adjunta, y quedan en el historial del cliente. También puedes reclamar a mano con «Reclamar pago» en cada factura.')}</p>`;
+}
+
 // Apartados plegables de Configuración (cerrados de entrada)
 const CONFIG_ABIERTAS = new Set();
 const plegable = (id, titulo, icon, pista, contenido) => `
@@ -4736,8 +4946,15 @@ function resumenSoporte() {
 }
 
 async function vistaPerfil(el, q = {}) {
-  const [u, estado, ol, fc] = await Promise.all([api('/auth/me'), api('/avisos/estado'), api('/outlook'), api('/festivos/config')]);
+  const [u, estado, ol, fc, correo] = await Promise.all([api('/auth/me'), api('/avisos/estado'), api('/outlook'), api('/festivos/config'), api('/correo')]);
   S.user = u;
+  // Vuelta de «Conectar con Microsoft»
+  if (q.correo) {
+    CONFIG_ABIERTAS.add('correo');
+    const msg = { ok: ['Correo de Microsoft conectado. Ya puedes enviar facturas y documentos.', ''], cancelado: ['No se ha conectado: se canceló el inicio de sesión con Microsoft.', 'error'], caducado: ['La conexión ha tardado demasiado. Vuelve a pulsar «Conectar con Microsoft».', 'error'], error: ['Microsoft no ha permitido la conexión. Si es una cuenta de empresa, puede que un administrador tenga que aprobarla.', 'error'] }[q.correo];
+    if (msg) toast(msg[0], msg[1]);
+    history.replaceState(null, '', '#/perfil?seccion=correo');
+  }
   const { profileFields, avisosFields } = S.schema;
   // Todo plegado; cada apartado se abre al pulsarlo. Un enlace con ?seccion= abre el suyo.
   if (q.seccion) CONFIG_ABIERTAS.add(q.seccion === 'outlook' ? 'calendario' : q.seccion);
@@ -4750,7 +4967,7 @@ async function vistaPerfil(el, q = {}) {
       fc.locales.length ? `${fc.locales.length} local${fc.locales.length === 1 ? '' : 'es'}` : ''].filter(Boolean).join(' · ')
     : 'Sin festivos';
   el.innerHTML = `
-    <div class="page-head"><h1>${ico('settings')}Configuración</h1></div>
+    <div class="page-head"><h1>${ico('settings')}Configuración</h1><button type="button" class="btn" id="bTutorial">${ico('party-popper')}Ver el tutorial</button></div>
     <div class="config-lista">
     ${plegable('despacho', 'Datos del despacho', 'building-2', u.despacho || u.nombre || 'Sin completar', `
       <p class="muted">Aparecen en las facturas y en las plantillas. Email de acceso: <strong>${esc(u.email)}</strong></p>
@@ -4769,6 +4986,8 @@ async function vistaPerfil(el, q = {}) {
         </div>
       </form>
       <p class="muted" style="margin-bottom:0">El resumen incluye plazos próximos o vencidos, juicios de la semana, citas de hoy y mañana, documentos que caducan en 30 días y facturas vencidas. Solo se envía si hay algo pendiente.</p>`)}
+    ${plegable('correo', 'Correo para enviar a clientes', 'send', correo.conectado ? `${correo.email}${correo.error ? ' · con errores' : ''}` : 'Sin conectar', '<div id="correoCaja"></div>')}
+    ${moduloVisible('facturas') ? plegable('recordatorios', 'Recordatorios de pago', 'mail', correo.recordatorios.activos && correo.conectado ? `Automáticos · a los ${correo.recordatorios.dias.join(' y ')} días` : 'Solo a mano', htmlRecordatorios(correo)) : ''}
     ${plegable('calendario', 'Calendario de Outlook o Google', 'calendar-days', ol.conectado ? `${nombreCal(ol)} conectado${ol.error ? ' · con errores' : ''}` : 'Sin conectar', `
       <div id="olEstado">${htmlEstadoCalendario(ol)}</div>
       ${ol.conectado ? `
@@ -4849,7 +5068,247 @@ async function vistaPerfil(el, q = {}) {
   if (q.seccion === 'calendario' || q.seccion === 'outlook') setTimeout(() => document.getElementById('calendario')?.scrollIntoView({ block: 'start' }), 0);
   prepararFestivos($('#festivos', el));
   if (q.seccion === 'festivos') setTimeout(() => document.getElementById('festivos')?.scrollIntoView({ block: 'start' }), 0);
+  $('#bTutorial', el).onclick = () => iniciarTutorial();
+  // Correo propio y recordatorios de pago
+  prepararCorreo(el, correo);
+  const fRec = $('#fRecordatorios', el);
+  if (fRec) {
+    fRec.onsubmit = async (ev) => {
+      ev.preventDefault();
+      try {
+        await api('/correo/ajustes', { method: 'PUT', body: { recordatorios_activos: $('#reActivos', fRec).checked, recordatorios_dias: $('#reDias', fRec).value } });
+        toast('Recordatorios guardados');
+        render({ mantenerScroll: true });
+      } catch (err) { toast(err.message, 'error'); }
+    };
+  }
+  if (q.seccion === 'correo' || q.seccion === 'recordatorios') setTimeout(() => document.getElementById(q.seccion)?.scrollIntoView({ block: 'start' }), 0);
 
+}
+
+// ===================== Emails a clientes =====================
+// Salen del correo del propio abogado (Configuración → Correo). tipo: 'documentos' | 'factura' | 'recordatorio'.
+const LIMITE_ADJUNTOS = { smtp: 18, microsoft: 30 }; // MB, igual que en server/correo.js
+
+async function dialogoEmail({ tipo, clienteId, facturaId, documentos = [], alTerminar }) {
+  let correo;
+  let b;
+  let D;
+  try {
+    const p = new URLSearchParams({ tipo });
+    if (clienteId) p.set('cliente_id', clienteId);
+    if (facturaId) p.set('factura_id', facturaId);
+    [correo, b, D] = await Promise.all([api('/correo'), api(`/correo/borrador?${p}`), datos()]);
+  } catch (err) {
+    return toast(err.message, 'error');
+  }
+  if (!correo.conectado) {
+    if (await confirmar(t('Para enviar emails a tus clientes, primero conecta tu correo: saldrán desde tu dirección.'), { boton: t('Conectar mi correo') })) go('#/perfil?seccion=correo');
+    return;
+  }
+  const cliente = D.clientes.find((c) => c.id === Number(b.cliente_id));
+  const factura = facturaId ? D.facturas.find((f) => f.id === Number(facturaId)) : null;
+  const docs = tipo === 'documentos'
+    ? D.documentos.filter((d) => (cliente && d.cliente_id === cliente.id) || documentos.includes(d.id)).sort((a, x) => String(x.created_at || '').localeCompare(String(a.created_at || '')))
+    : [];
+  const limite = LIMITE_ADJUNTOS[correo.proveedor] || 18;
+  const titulo = tipo === 'factura' ? `Enviar factura ${factura?.numero || ''}` : tipo === 'recordatorio' ? `Reclamar pago de la factura ${factura?.numero || ''}` : `Enviar email a ${cliente?.nombre || 'cliente'}`;
+  const filaDoc = (d) => {
+    const asunto = d.expediente_id ? D.expedientes.find((x) => x.id === d.expediente_id)?.numero : '';
+    return `<label class="em-doc" data-nombre="${esc(norm(d.nombre))}">
+      <input type="checkbox" value="${d.id}" data-tam="${d.url && !d.archivo ? 0 : Number(d.tamano) || 0}" ${documentos.includes(d.id) ? 'checked' : ''}>
+      <span class="em-doc-nombre">${esc(d.nombre)}</span>
+      <span class="em-doc-meta">${asunto ? `<span class="badge">${esc(asunto)}</span>` : ''}${d.url && !d.archivo ? `<span class="muted">${t('enlace')}</span>` : `<span class="muted">${esc(fTam(d.tamano))}</span>`}</span>
+    </label>`;
+  };
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dialogo dlg-email';
+  dlg.setAttribute('aria-labelledby', 'dlgTitulo');
+  dlg.innerHTML = `
+    <form novalidate>
+      <h2 id="dlgTitulo" class="dlg-neutro">${ico(tipo === 'recordatorio' ? 'mail' : 'send')}${esc(titulo)}</h2>
+      <p class="muted em-de">${t('Desde')} <strong>${esc(correo.nombre || '')}</strong> &lt;${esc(correo.email || '')}&gt;</p>
+      ${correo.error ? `<p class="aviso">${ico('triangle-alert', 'sm')}<span>${esc(correo.error)}</span></p>` : ''}
+      <div class="campo"><label for="emPara">Para</label><input id="emPara" type="text" inputmode="email" autocomplete="off" spellcheck="false" required value="${esc(b.para || '')}" placeholder="email@cliente.es">
+        ${b.para ? '' : `<small>${t('Este cliente no tiene email en su ficha. Escríbelo aquí.')}</small>`}</div>
+      <details class="em-cc"><summary>${t('Añadir copia (CC)')}</summary><div class="campo"><label for="emCc">CC</label><input id="emCc" type="text" inputmode="email" autocomplete="off" spellcheck="false" placeholder="otro@email.es, …"></div></details>
+      <div class="campo"><label for="emAsunto">Asunto</label><input id="emAsunto" required maxlength="300" value="${esc(b.asunto)}"></div>
+      <div class="campo"><label for="emMensaje">Mensaje</label><textarea id="emMensaje" rows="9" required>${esc(b.mensaje)}</textarea>
+        <small>${correo.firma ? t('Al final se añade tu firma.') : `${t('Puedes añadir una firma en')} <a href="#/perfil?seccion=correo">${t('Configuración → Correo')}</a>.`}</small></div>
+      ${factura ? `<div class="em-adjunto">${ico('file-text', 'sm')}<span>Factura ${esc(String(factura.numero || factura.id).replace(/[\\/:*?"<>|]/g, '-'))}.pdf</span><a href="/api/facturas/${factura.id}/pdf" target="_blank" rel="noopener">${t('Ver')}</a></div>` : ''}
+      ${tipo === 'documentos' ? `
+      <fieldset class="em-docs">
+        <legend>${t('Adjuntar documentos')}</legend>
+        ${docs.length > 8 ? `<input type="search" class="em-filtro" placeholder="${t('Buscar documento…')}" aria-label="${t('Buscar documento')}">` : ''}
+        <div class="em-lista">${docs.length ? docs.map(filaDoc).join('') : `<p class="muted">${t('Este cliente todavía no tiene documentos.')}</p>`}</div>
+        <small class="em-total" aria-live="polite"></small>
+      </fieldset>` : ''}
+      <label class="check"><input type="checkbox" id="emCopia"> ${t('Enviarme una copia')}</label>
+      <div class="dialogo-acciones">
+        <button type="button" class="btn" data-cancelar>Cancelar</button>
+        <button type="submit" class="btn primary">${ico('send')}${t('Enviar')}</button>
+      </div>
+    </form>`;
+  document.body.append(dlg);
+  const form = $('form', dlg);
+  const total = () => {
+    const marcados = $$('.em-lista input:checked', dlg);
+    const mb = marcados.reduce((n, i) => n + Number(i.dataset.tam), 0) / 1048576;
+    const el = $('.em-total', dlg);
+    if (!el) return mb;
+    el.textContent = marcados.length ? `${marcados.length} ${marcados.length === 1 ? t('adjunto') : t('adjuntos')} · ${mb.toFixed(1)} MB ${t('de')} ${limite} MB` : '';
+    el.classList.toggle('error-texto', mb > limite);
+    return mb;
+  };
+  dlg.addEventListener('change', total);
+  total();
+  const filtro = $('.em-filtro', dlg);
+  if (filtro) filtro.oninput = () => { const q = norm(filtro.value); for (const l of $$('.em-doc', dlg)) l.hidden = !!q && !l.dataset.nombre.includes(q); };
+  $('[data-cancelar]', dlg).onclick = () => dlg.close();
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', (ev) => { if (ev.target === dlg) dlg.close(); });
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    if (!form.reportValidity()) return;
+    if (total() > limite) return toast(t(`Los adjuntos pasan de ${limite} MB. Quita alguno o envíalos en dos emails.`), 'error');
+    const btn = $('button[type=submit]', form);
+    btn.disabled = true;
+    btn.innerHTML = `${ico('send')}${t('Enviando…')}`;
+    try {
+      const r = await api('/correo/enviar', {
+        method: 'POST',
+        body: {
+          tipo, factura_id: facturaId || null, cliente_id: b.cliente_id, expediente_id: b.expediente_id,
+          para: $('#emPara', dlg).value, cc: $('#emCc', dlg).value, asunto: $('#emAsunto', dlg).value, mensaje: $('#emMensaje', dlg).value,
+          documentos: $$('.em-lista input:checked', dlg).map((i) => Number(i.value)), copia: $('#emCopia', dlg).checked,
+        },
+      });
+      dlg.close();
+      toast(`Email enviado a ${r.para.join(', ')}`);
+      alTerminar?.();
+    } catch (err) {
+      toast(err.message, 'error');
+      btn.disabled = false;
+      btn.innerHTML = `${ico('send')}${t('Enviar')}`;
+    }
+  };
+  dlg.showModal();
+  $(b.para ? '#emMensaje' : '#emPara', dlg).focus();
+}
+
+// Enlace para que el cliente suba documentos sin cuenta (server/enlaces.js)
+async function dialogoPedirDocumentos(cliente) {
+  let D;
+  let correo;
+  let enlaces;
+  try {
+    [D, correo, enlaces] = await Promise.all([datos(), api('/correo'), api(`/clientes/${cliente.id}/enlaces-subida`)]);
+  } catch (err) {
+    return toast(err.message, 'error');
+  }
+  const pila = String(cliente.nombre || '').trim().split(/\s+/)[0];
+  const exps = D.expedientes.filter((x) => x.cliente_id === cliente.id && !['Cerrado', 'Archivado'].includes(x.estado));
+  const fechaMs = (ms) => fFecha(new Date(ms).toISOString().slice(0, 10));
+  const htmlEnlaces = () => {
+    const vigentes = enlaces.filter((e) => e.vigente);
+    if (!vigentes.length) return '';
+    return `<div class="pd-anteriores"><strong>${t('Enlaces activos')}</strong>${vigentes.map((e) => `
+      <div class="pd-enlace"><span>${e.mensaje ? `«${esc(e.mensaje.slice(0, 60))}${e.mensaje.length > 60 ? '…' : ''}» · ` : ''}${t('hasta el')} ${fechaMs(e.caduca)} · ${e.subidos} ${e.subidos === 1 ? t('archivo recibido') : t('archivos recibidos')}</span>
+        <button type="button" class="btn small" data-anular="${e.id}">${t('Anular')}</button></div>`).join('')}</div>`;
+  };
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dialogo dlg-pedir';
+  dlg.setAttribute('aria-labelledby', 'dlgTitulo');
+  dlg.innerHTML = `
+    <form novalidate>
+      <h2 id="dlgTitulo" class="dlg-neutro">${ico('upload')}${t('Pedir documentos a')} ${esc(cliente.nombre)}</h2>
+      <div class="pd-paso1">
+        <p class="muted" style="margin:0">${t('Crea un enlace para que te envíe fotos o archivos desde el móvil o el ordenador, sin registrarse. Lo que suba entra directamente en su documentación y te llega un aviso.')}</p>
+        <div class="campo"><label for="pdMensaje">${t('¿Qué necesitas?')}</label><textarea id="pdMensaje" rows="3" maxlength="1000" placeholder="${t('DNI por las dos caras, última nómina, contrato de alquiler…')}"></textarea><small>${t('Lo verá el cliente al abrir el enlace.')}</small></div>
+        <div class="pd-fila">
+          ${exps.length ? `<div class="campo"><label for="pdAsunto">Asunto</label><select id="pdAsunto"><option value="">${t('Sin asunto')}</option>${exps.map((x) => `<option value="${x.id}">${esc(nombre('expedientes', x))}</option>`).join('')}</select></div>` : ''}
+          <div class="campo"><label for="pdDias">${t('El enlace vale')}</label><select id="pdDias">${[[3, '3 días'], [7, '1 semana'], [15, '15 días'], [30, '30 días']].map(([d, txt]) => `<option value="${d}" ${d === 7 ? 'selected' : ''}>${t(txt)}</option>`).join('')}</select></div>
+        </div>
+        <div id="pdAnteriores">${htmlEnlaces()}</div>
+      </div>
+      <div class="pd-paso2" hidden></div>
+      <div class="dialogo-acciones">
+        <button type="button" class="btn" data-cancelar>${t('Cerrar')}</button>
+        <button type="submit" class="btn primary" id="pdCrear">${ico('upload')}${t('Crear enlace')}</button>
+      </div>
+    </form>`;
+  document.body.append(dlg);
+  const form = $('form', dlg);
+  $('[data-cancelar]', dlg).onclick = () => dlg.close();
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', async (ev) => {
+    if (ev.target === dlg) return dlg.close();
+    const b = ev.target.closest('[data-anular]');
+    if (!b) return;
+    try {
+      await api(`/enlaces-subida/${b.dataset.anular}`, { method: 'DELETE' });
+      enlaces = enlaces.map((x) => (x.id === Number(b.dataset.anular) ? { ...x, vigente: false } : x));
+      $('#pdAnteriores', dlg).innerHTML = htmlEnlaces();
+      toast('Enlace anulado: ya no sirve para subir nada');
+    } catch (err) { toast(err.message, 'error'); }
+  });
+
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const btn = $('#pdCrear', dlg);
+    btn.disabled = true;
+    let e;
+    try {
+      e = await api(`/clientes/${cliente.id}/enlaces-subida`, {
+        method: 'POST',
+        body: { mensaje: $('#pdMensaje', dlg).value, expediente_id: $('#pdAsunto', dlg)?.value || null, dias: Number($('#pdDias', dlg).value) },
+      });
+    } catch (err) {
+      btn.disabled = false;
+      return toast(err.message, 'error');
+    }
+    const mensaje = $('#pdMensaje', dlg).value.trim();
+    // El mensaje para el cliente va siempre en español (aunque la app esté en inglés)
+    const texto = [`Hola, ${pila}:`, '',
+      mensaje ? `Para enviarme lo que necesito (${mensaje}), usa este enlace.` : 'Para enviarme la documentación, usa este enlace.',
+      'Puedes hacer fotos con el móvil o subir archivos, sin registrarte:', e.url, '',
+      `El enlace vale hasta el ${fechaMs(e.caduca)}.`, '', 'Un saludo,'].join('\n');
+    const tel = String(cliente.telefono || '').replace(/[^\d+]/g, '').replace(/^\+/, '').replace(/^00/, '');
+    const telWa = /^[6789]\d{8}$/.test(tel) ? `34${tel}` : tel;
+    $('.pd-paso1', dlg).hidden = true;
+    btn.hidden = true;
+    const paso2 = $('.pd-paso2', dlg);
+    paso2.hidden = false;
+    paso2.innerHTML = `
+      <p class="nota ok">${ico('circle-check', 'sm')}<span>${t('Enlace creado. Mándaselo a')} ${esc(pila)} ${t('por donde prefieras:')}</span></p>
+      <div class="pd-url"><input id="pdUrl" readonly value="${esc(e.url)}" aria-label="${t('Enlace para el cliente')}"><button type="button" class="btn" id="pdCopiar">${t('Copiar')}</button></div>
+      <div class="pd-botones">
+        ${correo.conectado && cliente.email ? `<button type="button" class="btn primary" id="pdEmail">${ico('send')}${t('Enviar por email')}</button>` : ''}
+        <a class="btn" target="_blank" rel="noopener" href="https://wa.me/${telWa && telWa.length >= 9 ? telWa : ''}?text=${encodeURIComponent(texto)}">${ico('message-circle')}WhatsApp</a>
+      </div>
+      ${!correo.conectado ? `<p class="muted">${t('Para enviarlo por email desde Venia, conecta tu correo en')} <a href="#/perfil?seccion=correo">${t('Configuración → Correo')}</a>.</p>` : !cliente.email ? `<p class="muted">${t('El cliente no tiene email en su ficha: cópialo y mándalo por donde quieras.')}</p>` : ''}`;
+    $('#pdCopiar', dlg).onclick = async () => {
+      try { await navigator.clipboard.writeText(e.url); } catch { $('#pdUrl', dlg).select(); document.execCommand('copy'); }
+      toast('Enlace copiado');
+    };
+    const bEmail = $('#pdEmail', dlg);
+    if (bEmail) {
+      bEmail.onclick = async () => {
+        bEmail.disabled = true;
+        try {
+          await api('/correo/enviar', { method: 'POST', body: { tipo: 'documentos', cliente_id: cliente.id, para: cliente.email, asunto: 'Documentación que necesito', mensaje: texto } });
+          invalidar('contactos');
+          toast(`Email enviado a ${cliente.email}`);
+          dlg.close();
+        } catch (err) {
+          toast(err.message, 'error');
+          bEmail.disabled = false;
+        }
+      };
+    }
+  };
+  dlg.showModal();
+  $('#pdMensaje', dlg).focus();
 }
 
 // ===================== Factura imprimible =====================
@@ -5154,6 +5613,152 @@ function enlazarAccesos(el, usuarios) {
       }
     };
   }
+}
+
+// ===================== Tutorial: recorrido de bienvenida =====================
+// Sale solo la primera vez (preferencia «tutorial») y se repite desde Configuración.
+// Cada paso puede ir a una pantalla (ruta) y señalar un elemento (sel); si no lo encuentra, la tarjeta va centrada.
+function pasosTutorial() {
+  const enMovil = movil.matches;
+  return [
+    { titulo: 'Bienvenido a Venia', texto: 'Te enseño lo principal en un minuto. Puedes saltarlo y repetirlo cuando quieras desde Configuración.' },
+    enMovil
+      ? { ruta: '#/', sel: '#menuBtn', titulo: 'El menú', texto: 'Pulsa aquí para ir a cada sección. Dentro, los apartados Despacho, Economía y Herramientas se contraen pulsando su título.' }
+      : { ruta: '#/', sel: '#navLinks', titulo: 'El menú', texto: 'Desde aquí vas a cada sección. Los apartados Despacho, Economía y Herramientas se contraen pulsando su título.' },
+    { ruta: '#/', sel: '#main .stats, #main .panel-cols', titulo: 'Tu panel', texto: 'Cada día ves aquí lo urgente: plazos que vencen, citas y juicios de la semana, documentos que caducan y facturas sin cobrar.' },
+    { ruta: '#/e/clientes', sel: '#main .page-head .btn.primary, #main .fab', titulo: 'Clientes', texto: 'Crea aquí tus clientes. En la ficha de cada uno tienes sus asuntos, documentos, facturas e historial. Desde ella puedes enviarle un email con documentos o pedirle que te suba los suyos con un enlace.' },
+    moduloVisible('documentos') && { ruta: '#/e/documentos', sel: '#main a[href="#/e/documentos/sombrear"]', titulo: 'Documentos y sombreado', texto: 'Guarda fotos y archivos de cada cliente. Con «Sombrear» tapas nombres o DNI de un Word o PDF y lo descargas o lo guardas, en Word o en PDF.' },
+    moduloVisible('agenda') && { ruta: '#/agenda', sel: '#main .page-head', titulo: 'Agenda', texto: 'Citas, juicios y plazos en un calendario, con los festivos de tu zona. Puedes ver también tu calendario de Outlook o Google.' },
+    moduloVisible('facturas') && { ruta: '#/e/facturas', sel: '#main .page-head .btn.primary, #main .fab', titulo: 'Facturas', texto: 'Crea la factura, emítela y envíala por email con el PDF adjunto. Si vence sin pagarse, puedes reclamarla con un clic o dejar que Venia mande los recordatorios.' },
+    { ruta: '#/perfil', sel: '#correo', titulo: 'Conecta tu correo', texto: 'Para enviar facturas y documentos desde tu dirección, conecta aquí tu correo (Gmail, Outlook, IONOS…). Solo se hace una vez.', abrir: 'correo' },
+    { titulo: '¡Listo!', texto: 'Ya conoces lo principal. Puedes repetir este recorrido cuando quieras desde Configuración → «Ver el tutorial».' },
+  ].filter(Boolean);
+}
+
+let tutorialActivo = null;
+async function iniciarTutorial() {
+  if (tutorialActivo) return;
+  const pasos = pasosTutorial();
+  let i = 0;
+  const capa = document.createElement('div');
+  capa.className = 'tour';
+  capa.innerHTML = `
+    <div class="tour-foco" hidden></div>
+    <div class="tour-tarjeta" role="dialog" aria-modal="true" aria-labelledby="tourTitulo" aria-describedby="tourTexto">
+      <div class="tour-progreso" aria-hidden="true"></div>
+      <h2 id="tourTitulo"></h2>
+      <p id="tourTexto"></p>
+      <div class="tour-acciones">
+        <button type="button" class="btn small tour-saltar" data-tour="saltar">${t('Saltar')}</button>
+        <span class="tour-paso muted"></span>
+        <button type="button" class="btn small" data-tour="atras">${t('Anterior')}</button>
+        <button type="button" class="btn small primary" data-tour="siguiente">${t('Siguiente')}</button>
+      </div>
+    </div>`;
+  document.body.append(capa);
+  const foco = $('.tour-foco', capa);
+  const tarjeta = $('.tour-tarjeta', capa);
+  let objetivo = null;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const colocar = () => {
+    const rc = objetivo?.getBoundingClientRect();
+    if (!rc || (!rc.width && !rc.height)) {
+      foco.hidden = true;
+      tarjeta.classList.add('centro');
+      tarjeta.style.top = tarjeta.style.left = '';
+      return;
+    }
+    const m = 6;
+    foco.hidden = false;
+    Object.assign(foco.style, { top: `${rc.top - m}px`, left: `${rc.left - m}px`, width: `${rc.width + 2 * m}px`, height: `${rc.height + 2 * m}px` });
+    tarjeta.classList.remove('centro');
+    if (innerWidth < 640) { tarjeta.style.top = tarjeta.style.left = ''; tarjeta.classList.add('abajo'); return; }
+    tarjeta.classList.remove('abajo');
+    const tw = tarjeta.offsetWidth;
+    const th = tarjeta.offsetHeight;
+    // Debajo si cabe; si no, encima; si tampoco, al lado derecho (el menú lateral)
+    let top = rc.bottom + 14;
+    let left = Math.min(Math.max(12, rc.left), innerWidth - tw - 12);
+    if (top + th > innerHeight - 12) top = rc.top - th - 14;
+    if (top < 12) { top = Math.min(Math.max(12, rc.top), innerHeight - th - 12); left = Math.min(rc.right + 14, innerWidth - tw - 12); }
+    tarjeta.style.top = `${top}px`;
+    tarjeta.style.left = `${left}px`;
+  };
+
+  // Espera a que se pinte la pantalla nueva (si se ha cambiado) y a que tenga el elemento (como mucho 5 s)
+  const buscar = async (sel, pantallaAntes) => {
+    const hasta = Date.now() + 5000;
+    while (Date.now() < hasta) {
+      const nueva = pantallaAntes == null || (S.pantallas || 0) > pantallaAntes;
+      const el = nueva && sel && [...document.querySelectorAll(sel)].find((x) => x.offsetParent || x.getClientRects().length);
+      if (nueva && (el || !sel)) return el || null;
+      await new Promise((r) => setTimeout(r, 80));
+    }
+    return null;
+  };
+
+  let turno = 0; // si se pulsa «Siguiente» varias veces seguidas, solo cuenta el último paso pedido
+  const mostrar = async () => {
+    const mio = ++turno;
+    const p = pasos[i];
+    tarjeta.classList.add('cambiando');
+    let antes = null;
+    if (p.abrir) CONFIG_ABIERTAS.add(p.abrir);
+    if (p.ruta && location.hash.split('?')[0] !== p.ruta) { antes = S.pantallas || 0; go(p.ruta); }
+    objetivo = p.sel ? await buscar(p.sel, antes) : null;
+    if (tutorialActivo !== control || mio !== turno) return; // se cerró o se pidió otro paso mientras se buscaba
+    if (p.abrir && objetivo?.tagName === 'DETAILS') objetivo.open = true;
+    objetivo?.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
+    $('#tourTitulo', capa).textContent = t(p.titulo);
+    $('#tourTexto', capa).textContent = t(p.texto);
+    $('.tour-paso', capa).textContent = `${i + 1} / ${pasos.length}`;
+    $('.tour-progreso', capa).style.setProperty('--avance', `${((i + 1) / pasos.length) * 100}%`);
+    $('[data-tour="atras"]', capa).hidden = i === 0;
+    $('[data-tour="saltar"]', capa).hidden = i === pasos.length - 1;
+    $('[data-tour="siguiente"]', capa).textContent = t(i === 0 ? 'Empezar' : i === pasos.length - 1 ? 'Terminar' : 'Siguiente');
+    setTimeout(() => { colocar(); tarjeta.classList.remove('cambiando'); $('[data-tour="siguiente"]', capa).focus({ preventScroll: true }); }, reduce ? 0 : 280);
+    // Por si el desplazamiento suave termina después
+    setTimeout(colocar, 700);
+  };
+
+  const cerrar = async () => {
+    tutorialActivo = null;
+    removeEventListener('resize', colocar);
+    removeEventListener('scroll', colocar, true);
+    document.removeEventListener('keydown', teclas, true);
+    capa.remove();
+    try {
+      S.user = await api('/auth/preferencias', { method: 'PUT', body: { tutorial: true } });
+    } catch { /* se volverá a ofrecer la próxima vez */ }
+  };
+  const teclas = (ev) => {
+    if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); cerrar(); }
+    else if (ev.key === 'ArrowRight') { ev.preventDefault(); $('[data-tour="siguiente"]', capa).click(); }
+    else if (ev.key === 'ArrowLeft' && i > 0) { ev.preventDefault(); $('[data-tour="atras"]', capa).click(); }
+    else if (ev.key === 'Tab') {
+      // El foco no sale de la tarjeta
+      const bs = $$('button:not([hidden])', tarjeta);
+      const pos = bs.indexOf(document.activeElement);
+      ev.preventDefault();
+      bs[(pos + (ev.shiftKey ? -1 : 1) + bs.length) % bs.length].focus();
+    }
+  };
+  capa.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-tour]');
+    if (!b) return;
+    if (b.dataset.tour === 'saltar') return cerrar();
+    if (b.dataset.tour === 'atras') { i = Math.max(0, i - 1); return mostrar(); }
+    if (i === pasos.length - 1) return cerrar();
+    i++;
+    mostrar();
+  });
+  addEventListener('resize', colocar);
+  addEventListener('scroll', colocar, true);
+  document.addEventListener('keydown', teclas, true);
+  const control = { cerrar };
+  tutorialActivo = control;
+  mostrar();
 }
 
 // ===================== Arranque =====================
