@@ -11,6 +11,12 @@
         ],
         "createdAt": "2026-11-25T15:34:40.145Z",
         "reason": "Agent: the user asked for each calendar record to carry its type colour; the type bar on chips, agenda items and the day-window cards is a deliberate calendar colour code (as in Google/Outlook)"
+      },
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "createdAt": "2026-11-30T22:09:10.020Z",
+        "reason": "Claude: HTML de emails (server/correo.js, server/enlaces.js); los clientes de correo no cargan fuentes web, Arial/Helvetica es la pila segura, igual que los emails existentes de server/avisos.js"
       }
     ]
   }

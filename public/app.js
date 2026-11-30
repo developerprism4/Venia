@@ -727,9 +727,52 @@ function pintarUsuario() {
   prepararMenuUsuario();
 }
 
+// ----- Pie del menú lateral: primeros pasos (hasta completarlos) y ayuda -----
+const CLAVE_PASOS_OCULTOS = 'venia-primeros-pasos-ocultos';
+async function pintarPieNav() {
+  const pie = $('#navPie');
+  if (!pie || !S.user) return;
+  let pasos = [];
+  try {
+    if (!S.cache.correoEstado) S.cache.correoEstado = api('/correo').catch((e) => { delete S.cache.correoEstado; throw e; });
+    const [correo, clientes] = await Promise.all([S.cache.correoEstado, lista('clientes')]);
+    const u = S.user;
+    pasos = [
+      { hecho: !!(u.nif && (u.despacho || u.nombre) && u.direccion), texto: 'Datos del despacho', href: '#/perfil?seccion=despacho' },
+      { hecho: clientes.length > 0, texto: 'Tu primer cliente', href: '#/e/clientes/nuevo' },
+      { hecho: !!correo.conectado, texto: 'Conectar tu correo', href: '#/perfil?seccion=correo' },
+    ];
+  } catch { /* sin datos: solo la ayuda */ }
+  let ocultos = false;
+  try { ocultos = localStorage.getItem(CLAVE_PASOS_OCULTOS) === String(S.user.id); } catch { /* sin almacenamiento */ }
+  const hechos = pasos.filter((p) => p.hecho).length;
+  const verPasos = pasos.length && hechos < pasos.length && !ocultos;
+  pie.innerHTML = `
+    ${verPasos ? `
+    <div class="pp-tarjeta">
+      <div class="pp-cab"><strong>${t('Primeros pasos')}</strong><span class="pp-cuenta">${hechos} ${t('de')} ${pasos.length}</span>
+        <button type="button" class="pp-cerrar" data-pp-ocultar aria-label="${t('Ocultar primeros pasos')}" title="${t('Ocultar')}">${ico('x', 'sm')}</button></div>
+      <div class="pp-barra" role="progressbar" aria-valuemin="0" aria-valuemax="${pasos.length}" aria-valuenow="${hechos}" aria-label="${t('Primeros pasos')}"><span style="width:${(hechos / pasos.length) * 100}%"></span></div>
+      <ul class="pp-lista">${pasos.map((p) => `<li class="${p.hecho ? 'hecho' : ''}">${p.hecho
+        ? `<span class="pp-fila"><span class="pp-marca">${ico('check', 'sm')}</span><span class="pp-texto">${t(p.texto)}</span></span>`
+        : `<a href="${p.href}"><span class="pp-marca"></span><span>${t(p.texto)}</span>${ico('chevron-right', 'sm')}</a>`}</li>`).join('')}</ul>
+    </div>` : ''}
+    <button type="button" class="nav-link nav-pie-enlace" data-ver-tutorial>${ico('party-popper')}<span>${t('Ver el tutorial')}</span></button>
+    <a class="nav-pie-enlace" href="mailto:venia@prism4.io?subject=${encodeURIComponent('Ayuda con Venia')}">${ico('mail')}<span>${t('Escribir a soporte')}</span></a>`;
+  $('[data-ver-tutorial]', pie).onclick = () => { cerrarMenu(); iniciarTutorial(); };
+  const ocultar = $('[data-pp-ocultar]', pie);
+  if (ocultar) {
+    ocultar.onclick = () => {
+      try { localStorage.setItem(CLAVE_PASOS_OCULTOS, String(S.user.id)); } catch { /* sin almacenamiento */ }
+      pintarPieNav();
+    };
+  }
+}
+
 function shell() {
   if ($('#main')) {
     $('#navLinks').innerHTML = htmlNav();
+    pintarPieNav();
     pintarUsuario();
     pintarBandaSoporte();
     return;
@@ -744,6 +787,7 @@ function shell() {
     <nav class="sidebar" id="nav" aria-label="Navegación principal">
       <a class="side-brand" href="#/" aria-label="Venia, inicio">${logoVenia('claro')}</a>
       <div class="nav-links" id="navLinks">${htmlNav()}</div>
+      <div class="nav-pie" id="navPie"></div>
     </nav>
     <div id="backdrop"></div>
     <div class="barra-superior">${logoPrism4('auto')}<div class="zona-usuario"></div></div>
@@ -752,6 +796,7 @@ function shell() {
     <div class="banda-soporte" id="bandaSoporte" role="status" hidden></div>`;
   pintarUsuario();
   pintarBandaSoporte();
+  pintarPieNav();
   $('#menuBtn').onclick = () => {
     const abierto = document.body.classList.toggle('menu-abierto');
     $('#menuBtn').setAttribute('aria-expanded', String(abierto));
@@ -4852,7 +4897,7 @@ function prepararCorreo(el, c) {
 }
 
 function prepararCorreoCaja(caja, c, pintar) {
-  const recargar = (nuevo) => { Object.assign(c, nuevo); render({ mantenerScroll: true }); };
+  const recargar = (nuevo) => { Object.assign(c, nuevo); delete S.cache.correoEstado; render({ mantenerScroll: true }); };
   // Asistente: elegir proveedor y conectar
   for (const b of $$('[data-prov]', caja)) {
     b.onclick = () => {
@@ -4948,6 +4993,9 @@ function resumenSoporte() {
 async function vistaPerfil(el, q = {}) {
   const [u, estado, ol, fc, correo] = await Promise.all([api('/auth/me'), api('/avisos/estado'), api('/outlook'), api('/festivos/config'), api('/correo')]);
   S.user = u;
+  // El pie del menú (primeros pasos) usa este mismo estado del correo
+  S.cache.correoEstado = Promise.resolve(correo);
+  pintarPieNav();
   // Vuelta de «Conectar con Microsoft»
   if (q.correo) {
     CONFIG_ABIERTAS.add('correo');
@@ -5011,6 +5059,7 @@ async function vistaPerfil(el, q = {}) {
     try {
       S.user = await api('/auth/me', { method: 'PUT', body: leerFormulario(form, campos) });
       pintarUsuario();
+      pintarPieNav();
       toast(msg);
     } catch (err) {
       toast(err.message, 'error');

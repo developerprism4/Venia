@@ -488,6 +488,8 @@ export const EN = {
   'Microsoft no ha permitido la conexión. Si es una cuenta de empresa, puede que un administrador tenga que aprobarla.': 'Microsoft did not allow the connection. If it is a work account, an administrator may need to approve it.',
   'Correo desconectado': 'Email disconnected',
   // Tutorial
+  'Primeros pasos': 'Getting started', 'Ocultar primeros pasos': 'Hide getting started', 'Ocultar': 'Hide',
+  'Tu primer cliente': 'Your first client', 'Conectar tu correo': 'Connect your email', 'Escribir a soporte': 'Contact support',
   'Saltar': 'Skip', 'Anterior': 'Back', 'Siguiente': 'Next', 'Empezar': 'Start', 'Bienvenido a Venia': 'Welcome to Venia',
   'Te enseño lo principal en un minuto. Puedes saltarlo y repetirlo cuando quieras desde Configuración.': 'I’ll show you the essentials in a minute. You can skip it and replay it any time from Settings.',
   'El menú': 'The menu',
