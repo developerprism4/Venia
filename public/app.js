@@ -166,6 +166,55 @@ function toast(msg, tipo = '') {
   setTimeout(() => el.remove(), tipo === 'error' ? 6000 : 3000);
 }
 
+// Descarga un Blob con un nombre de archivo
+function descargarBlob(blob, nombre) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nombre;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+// «Guardar como…»: deja elegir carpeta y nombre (Chrome y Edge en el ordenador). Donde el navegador no lo
+// permite (Safari, Firefox, móviles) se descarga como siempre y se avisa.
+// `obtener` da el Blob (o una URL de la API): se pide DESPUÉS de elegir dónde, porque el navegador solo
+// abre la ventana justo tras el clic.
+async function guardarComo(nombre, obtener) {
+  const leer = async () => {
+    const x = await obtener();
+    if (typeof x !== 'string') return x;
+    const r = await fetch(x, { credentials: 'same-origin' });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'No se pudo preparar el archivo');
+    return r.blob();
+  };
+  const ext = (nombre.match(/\.[a-z0-9]{1,5}$/i) || [''])[0].toLowerCase();
+  const TIPO_EXT = { '.pdf': 'application/pdf', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png' };
+  if (window.showSaveFilePicker) {
+    let h;
+    try {
+      h = await window.showSaveFilePicker({
+        suggestedName: nombre,
+        ...(TIPO_EXT[ext] ? { types: [{ description: ext.slice(1).toUpperCase(), accept: { [TIPO_EXT[ext]]: [ext] } }] } : {}),
+      });
+    } catch (e) {
+      if (e.name === 'AbortError') return false; // ha cancelado la ventana
+      h = null;
+    }
+    if (h) {
+      const w = await h.createWritable();
+      try { await w.write(await leer()); await w.close(); } catch (e) { await w.abort?.(); throw e; }
+      toast(`Guardado como «${h.name}»`);
+      return true;
+    }
+  }
+  descargarBlob(await leer(), nombre);
+  toast('Tu navegador no deja elegir la carpeta: se ha guardado en Descargas');
+  return true;
+}
+
 function descargar(url) {
   const a = document.createElement('a');
   a.href = url;
@@ -399,7 +448,7 @@ function htmlNav() {
     ${moduloVisible('agenda') ? link('#/agenda', 'calendar-days', 'Agenda') : ''}
     ${grupo('Despacho', ['clientes', 'expedientes', 'citas', 'juicios', 'plazos', 'documentos', 'contactos'].filter(moduloVisible).map(ent))}
     ${grupo('Economía', ['facturas', 'pagos', 'provisiones', 'gastos'].filter(moduloVisible).map(ent))}
-    ${grupo('Herramientas', [moduloVisible('plantillas') && link('#/plantillas', 'file-pen-line', 'Plantillas'), link('#/perfil', 'settings', 'Configuración')])}`;
+    ${grupo('Herramientas', [moduloVisible('documentos') && link('#/e/documentos/herramientas', 'toolbox', 'Herramientas de documentos'), moduloVisible('plantillas') && link('#/plantillas', 'file-pen-line', 'Plantillas'), link('#/perfil', 'settings', 'Configuración')])}`;
 }
 
 // ===================== Usuario: foto, menú, tema e idioma =====================
@@ -830,7 +879,8 @@ function shell() {
 
 function marcarNav(path) {
   const p = path.split('/').filter(Boolean);
-  const actual = !p.length ? '#/' : p[0] === 'e' ? `#/e/${p[1]}` : `#/${p[0]}`;
+  const herramienta = p[0] === 'e' && p[1] === 'documentos' && ['herramientas', 'sombrear', 'imagenes-pdf'].includes(p[2]);
+  const actual = !p.length ? '#/' : herramienta ? '#/e/documentos/herramientas' : p[0] === 'e' ? `#/e/${p[1]}` : `#/${p[0]}`;
   for (const a of $$('[data-nav]')) a.classList.toggle('activo', a.dataset.nav === actual);
   // Un apartado contraído que contiene la página actual lo indica en su título
   for (const g of $$('.nav-grupo')) g.classList.toggle('con-activo', !!$('a.activo', g));
@@ -882,6 +932,8 @@ async function render({ mantenerScroll = false } = {}) {
       if (!p[2]) await vistaLista(el, p[1], q);
       else if (p[2] === 'nuevo') await (p[1] === 'documentos' ? vistaSubida(el, q) : vistaForm(el, p[1], null, q));
       else if (p[2] === 'sombrear' && p[1] === 'documentos') await vistaSombrearSuelto(el);
+      else if (p[2] === 'herramientas' && p[1] === 'documentos') await vistaHerramientasDocs(el);
+      else if (p[2] === 'imagenes-pdf' && p[1] === 'documentos') await vistaImagenesPdf(el);
       else if (p[3] === 'editar') await vistaForm(el, p[1], Number(p[2]), q);
       else if (p[3] === 'imprimir' && p[1] === 'facturas') await vistaImprimir(el, Number(p[2]));
       else if (p[3] === 'sombrear' && p[1] === 'documentos') await vistaSombrear(el, Number(p[2]));
@@ -2151,7 +2203,7 @@ async function vistaLista(el, e, q = {}) {
       <div class="titulo-lista"><h1>${ico(d.icon)}${esc(d.label)} <span class="cuenta">${rows.length}</span></h1>
         ${e === 'clientes' ? `<label class="solo-activos"><input type="checkbox" id="soloActivos"> Mostrar solo activos</label>` : ''}</div>
       ${e === 'documentos' ? `<div class="acciones">
-        <a class="btn" href="#/e/documentos/sombrear" title="Tapar datos de un Word o PDF y descargarlo o guardarlo">${ico('file-pen-line')}Sombrear</a>
+        <a class="btn" href="#/e/documentos/herramientas" title="Sombrear, imágenes a PDF, pedir documentos al cliente…">${ico('toolbox')}Herramientas</a>
         <a class="btn primary ocultar-movil" href="#/e/${e}/nuevo">${ico('plus')}Añadir documento</a>
       </div>` : `<a class="btn primary ocultar-movil" href="#/e/${e}/nuevo">${ico('plus')}${esc(nuevoTxt(d))}</a>`}
     </div>
@@ -3027,12 +3079,284 @@ async function vistaSombrear(el, id) {
   };
 }
 
+// ----- Herramientas de documentos: todo lo que se puede hacer con documentos, en un sitio -----
+async function vistaHerramientasDocs(el) {
+  const tarjeta = ({ href, accion, icono, titulo, texto }) => `
+    ${href ? `<a class="hd-tarjeta" href="${href}">` : `<button type="button" class="hd-tarjeta" data-accion="${accion}">`}
+      <span class="hd-icono">${ico(icono)}</span>
+      <span class="hd-texto"><strong>${titulo}</strong><small>${texto}</small></span>
+      ${ico('chevron-right', 'sm')}
+    ${href ? '</a>' : '</button>'}`;
+  const grupo = (titulo, tarjetas) => `<section class="hd-grupo"><h2>${titulo}</h2><div class="hd-rejilla">${tarjetas.filter(Boolean).map(tarjeta).join('')}</div></section>`;
+  el.innerHTML = `
+    <div class="page-head"><div class="titulo-volver">${botonVolver('#/e/documentos')}<div><h1>${ico('toolbox')}Herramientas de documentos</h1><div class="sub"><a href="#/e/documentos">Documentos</a></div></div></div></div>
+    ${grupo('Crear y preparar', [
+      { href: '#/e/documentos/imagenes-pdf', icono: 'images', titulo: 'Imágenes a PDF', texto: 'Junta fotos o escaneos en un solo PDF, en el orden que quieras.' },
+      { href: '#/e/documentos/sombrear', icono: 'file-pen-line', titulo: 'Sombrear un documento', texto: 'Tapa nombres, DNI o direcciones de un Word o PDF antes de compartirlo.' },
+      moduloVisible('plantillas') && { href: '#/plantillas', icono: 'file-text', titulo: 'Plantillas', texto: 'Hoja de encargo, consentimiento RGPD… Se generan desde la ficha del cliente o del asunto.' },
+    ])}
+    ${grupo('Con tus clientes', [
+      { accion: 'pedir', icono: 'upload', titulo: 'Pedir documentos a un cliente', texto: 'Mándale un enlace para que te suba fotos o archivos sin registrarse.' },
+      { accion: 'email', icono: 'send', titulo: 'Enviar documentos por email', texto: 'Elige el cliente y los documentos; salen desde tu correo.' },
+      { href: '#/e/documentos/nuevo', icono: 'camera', titulo: 'Subir un documento', texto: 'Haz una foto, elige un archivo o guarda un enlace de OneDrive o Drive.' },
+    ])}`;
+  for (const b of $$('[data-accion]', el)) {
+    b.onclick = async () => {
+      const c = await elegirCliente(b.dataset.accion === 'pedir' ? 'Pedir documentos a…' : 'Enviar documentos a…');
+      if (!c) return;
+      if (b.dataset.accion === 'pedir') dialogoPedirDocumentos(c);
+      else dialogoEmail({ tipo: 'documentos', clienteId: c.id, alTerminar: () => invalidar('contactos') });
+    };
+  }
+}
+
+// Diálogo para elegir un cliente (con búsqueda). Devuelve el cliente o null.
+async function elegirCliente(titulo) {
+  const D = await datos();
+  const clientes = [...D.clientes].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  if (!clientes.length) {
+    if (await confirmar(t('Todavía no tienes clientes. ¿Crear uno ahora?'), { boton: t('Crear cliente') })) go('#/e/clientes/nuevo');
+    return null;
+  }
+  return new Promise((resolver) => {
+    let elegido = null;
+    const dlg = document.createElement('dialog');
+    dlg.className = 'dialogo dlg-cliente';
+    dlg.setAttribute('aria-labelledby', 'dlgTitulo');
+    dlg.innerHTML = `
+      <form novalidate>
+        <h2 id="dlgTitulo" class="dlg-neutro">${ico('users')}${esc(t(titulo))}</h2>
+        <input type="search" class="ec-buscar" placeholder="${t('Buscar cliente…')}" aria-label="${t('Buscar cliente')}" autocomplete="off">
+        <div class="ec-lista" role="listbox" aria-label="${t('Clientes')}">${clientes.map((c) => `
+          <button type="button" class="ec-cliente" role="option" data-id="${c.id}" data-busca="${esc(norm(`${c.nombre} ${c.nif || ''} ${c.email || ''}`))}">
+            <strong>${esc(c.nombre)}</strong><small>${esc([c.nif, c.email].filter(Boolean).join(' · '))}</small>
+          </button>`).join('')}</div>
+        <div class="dialogo-acciones"><button type="button" class="btn" data-cancelar>Cancelar</button></div>
+      </form>`;
+    document.body.append(dlg);
+    const buscar = $('.ec-buscar', dlg);
+    buscar.oninput = () => { const q = norm(buscar.value); for (const b of $$('.ec-cliente', dlg)) b.hidden = !!q && !b.dataset.busca.includes(q); };
+    buscar.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); $$('.ec-cliente', dlg).find((b) => !b.hidden)?.click(); } };
+    dlg.addEventListener('click', (ev) => {
+      if (ev.target === dlg) return dlg.close();
+      const b = ev.target.closest('.ec-cliente');
+      if (!b) return;
+      elegido = clientes.find((c) => c.id === Number(b.dataset.id));
+      dlg.close();
+    });
+    $('[data-cancelar]', dlg).onclick = () => dlg.close();
+    dlg.addEventListener('close', () => { dlg.remove(); resolver(elegido); });
+    dlg.showModal();
+    buscar.focus();
+  });
+}
+
+// ----- Imágenes a PDF: todo se hace en el navegador; solo se sube si se guarda en un cliente -----
+async function vistaImagenesPdf(el) {
+  const volver = '#/e/documentos/herramientas';
+  const paginas = []; // { id, archivo, url, giro }
+  let sig = 1;
+  el.innerHTML = `
+    <div class="page-head"><div class="titulo-volver">${botonVolver(volver)}<div><h1>${ico('images')}Imágenes a PDF</h1><div class="sub"><a href="${volver}">Herramientas de documentos</a></div></div></div></div>
+    <section class="seccion ip">
+      <div class="subida ip-subida">
+        <button type="button" class="btn big primary" data-abrir="foto">${ico('camera')}Hacer foto</button>
+        <button type="button" class="btn big" data-abrir="archivo">${ico('image-plus')}Elegir imágenes</button>
+        <input type="file" accept="image/*" capture="environment" hidden data-archivo="foto">
+        <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif" multiple hidden data-archivo="archivo">
+      </div>
+      <p class="muted ip-pista">${t('Cada imagen será una página. Arrástralas para cambiar el orden o usa las flechas. Las imágenes no salen de tu ordenador hasta que guardes el PDF en un cliente.')}</p>
+      <ol class="ip-paginas" id="ipPaginas"></ol>
+      <div class="ip-opciones" hidden>
+        <div class="campo"><label for="ipNombre">${t('Nombre del PDF')}</label><input id="ipNombre" maxlength="150" value="${esc(`Documento ${fFecha(hoy())}`.replace(/\//g, '-'))}"></div>
+        <div class="campo"><span class="etiqueta-campo">${t('Tamaño de página')}</span>
+          <div class="segmentado" role="group" aria-label="${t('Tamaño de página')}">
+            <button type="button" class="seg-opcion" data-tam="a4" aria-pressed="true">A4</button>
+            <button type="button" class="seg-opcion" data-tam="imagen" aria-pressed="false">${t('Como la imagen')}</button>
+          </div></div>
+        <div class="campo"><span class="etiqueta-campo">${t('Márgenes')}</span>
+          <div class="segmentado" role="group" aria-label="${t('Márgenes')}">
+            <button type="button" class="seg-opcion" data-margen="1" aria-pressed="true">${t('Con margen')}</button>
+            <button type="button" class="seg-opcion" data-margen="0" aria-pressed="false">${t('Sin margen')}</button>
+          </div></div>
+      </div>
+      <div class="form-acciones ip-acciones" hidden>
+        <button type="button" class="btn" id="ipGuardarComo">${ico('download')}${t('Guardar como…')}</button>
+        <button type="button" class="btn" id="ipDescargar">${ico('download')}${t('Descargar PDF')}</button>
+        <button type="button" class="btn primary" id="ipCliente">${ico('paperclip')}${t('Guardar en un cliente')}</button>
+      </div>
+    </section>`;
+  const lista = $('#ipPaginas', el);
+  let tam = 'a4';
+  let margen = true;
+  const pintar = () => {
+    lista.innerHTML = paginas.map((p, i) => `
+      <li class="ip-pag" draggable="true" data-id="${p.id}">
+        <div class="ip-mini"><img src="${p.url}" alt="${t('Página')} ${i + 1}" style="transform:rotate(${p.giro}deg)"></div>
+        <div class="ip-pie">
+          <span class="ip-num">${i + 1}</span>
+          <button type="button" class="btn small icono" data-mover="-1" aria-label="${t('Mover antes')}" ${i === 0 ? 'disabled' : ''}>${ico('arrow-left', 'sm')}</button>
+          <button type="button" class="btn small icono" data-mover="1" aria-label="${t('Mover después')}" ${i === paginas.length - 1 ? 'disabled' : ''}>${ico('arrow-right', 'sm')}</button>
+          <button type="button" class="btn small icono" data-girar aria-label="${t('Girar')}">${ico('rotate-cw', 'sm')}</button>
+          <button type="button" class="btn small icono" data-quitar aria-label="${t('Quitar')}">${ico('trash-2', 'sm')}</button>
+        </div>
+      </li>`).join('');
+    $('.ip-opciones', el).hidden = !paginas.length;
+    $('.ip-acciones', el).hidden = !paginas.length;
+  };
+  const añadir = async (files) => {
+    for (const f of files) {
+      // Se comprueba que el navegador puede leerla (las HEIC del iPhone solo las abre Safari)
+      try {
+        const bmp = await createImageBitmap(f);
+        bmp.close?.();
+      } catch {
+        toast(`No se puede leer «${f.name}». Si es una foto HEIC del iPhone, compártela como JPG o haz la foto desde aquí.`, 'error');
+        continue;
+      }
+      paginas.push({ id: sig++, archivo: f, url: URL.createObjectURL(f), giro: 0 });
+    }
+    pintar();
+  };
+  for (const b of $$('[data-abrir]', el)) b.onclick = () => $(`[data-archivo="${b.dataset.abrir}"]`, el).click();
+  for (const inp of $$('[data-archivo]', el)) inp.onchange = () => { añadir([...inp.files]); inp.value = ''; };
+  // Arrastrar archivos encima de la zona
+  const zona = $('.ip', el);
+  zona.addEventListener('dragover', (ev) => { if (ev.dataTransfer.types.includes('Files')) { ev.preventDefault(); zona.classList.add('arrastrando'); } });
+  zona.addEventListener('dragleave', (ev) => { if (!zona.contains(ev.relatedTarget)) zona.classList.remove('arrastrando'); });
+  zona.addEventListener('drop', (ev) => {
+    zona.classList.remove('arrastrando');
+    if (!ev.dataTransfer.files.length) return;
+    ev.preventDefault();
+    añadir([...ev.dataTransfer.files].filter((f) => f.type.startsWith('image/')));
+  });
+  // Botones de cada página
+  lista.addEventListener('click', (ev) => {
+    const li = ev.target.closest('.ip-pag');
+    const b = ev.target.closest('button');
+    if (!li || !b) return;
+    const i = paginas.findIndex((p) => p.id === Number(li.dataset.id));
+    if (b.dataset.mover) {
+      const j = i + Number(b.dataset.mover);
+      [paginas[i], paginas[j]] = [paginas[j], paginas[i]];
+    } else if ('girar' in b.dataset) {
+      paginas[i].giro = (paginas[i].giro + 90) % 360;
+    } else if ('quitar' in b.dataset) {
+      URL.revokeObjectURL(paginas[i].url);
+      paginas.splice(i, 1);
+    }
+    pintar();
+    $(`.ip-pag[data-id="${li.dataset.id}"] [data-${b.dataset.mover ? 'mover' : 'girar'}]`, lista)?.focus();
+  });
+  // Reordenar arrastrando (ordenador)
+  let arrastrada = null;
+  lista.addEventListener('dragstart', (ev) => { arrastrada = ev.target.closest('.ip-pag'); arrastrada?.classList.add('moviendo'); ev.dataTransfer.effectAllowed = 'move'; });
+  lista.addEventListener('dragend', () => { arrastrada?.classList.remove('moviendo'); arrastrada = null; });
+  lista.addEventListener('dragover', (ev) => {
+    if (!arrastrada) return;
+    ev.preventDefault();
+    const sobre = ev.target.closest('.ip-pag');
+    if (!sobre || sobre === arrastrada) return;
+    const r = sobre.getBoundingClientRect();
+    const despues = ev.clientX > r.left + r.width / 2;
+    sobre[despues ? 'after' : 'before'](arrastrada);
+  });
+  lista.addEventListener('drop', (ev) => {
+    if (!arrastrada) return;
+    ev.preventDefault();
+    const orden = $$('.ip-pag', lista).map((li) => Number(li.dataset.id));
+    paginas.sort((a, b) => orden.indexOf(a.id) - orden.indexOf(b.id));
+    pintar();
+  });
+  for (const b of $$('[data-tam]', el)) b.onclick = () => { tam = b.dataset.tam; for (const x of $$('[data-tam]', el)) x.setAttribute('aria-pressed', String(x === b)); };
+  for (const b of $$('[data-margen]', el)) b.onclick = () => { margen = b.dataset.margen === '1'; for (const x of $$('[data-margen]', el)) x.setAttribute('aria-pressed', String(x === b)); };
+
+  // El PDF: cada imagen (girada y reducida a 2400 px como mucho) en su página
+  const crearPdf = async () => {
+    const { PDFDocument } = await cargarPdfLib();
+    const pdf = await PDFDocument.create();
+    pdf.setTitle(nombrePdf().replace(/\.pdf$/, ''));
+    for (const p of paginas) {
+      const bmp = await createImageBitmap(p.archivo, { imageOrientation: 'from-image' });
+      const girada = p.giro % 180 !== 0;
+      const escala = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+      const w = Math.round(bmp.width * escala);
+      const h = Math.round(bmp.height * escala);
+      const c = document.createElement('canvas');
+      c.width = girada ? h : w;
+      c.height = girada ? w : h;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.translate(c.width / 2, c.height / 2);
+      ctx.rotate((p.giro * Math.PI) / 180);
+      ctx.drawImage(bmp, -w / 2, -h / 2, w, h);
+      bmp.close?.();
+      const jpg = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.85));
+      const img = await pdf.embedJpg(await jpg.arrayBuffer());
+      const m = margen ? 28 : 0;
+      // A4 (vertical u horizontal según la imagen) o una página del tamaño de la imagen (a 150 ppp)
+      const [pw, ph] = tam === 'a4'
+        ? (c.width > c.height ? [841.89, 595.28] : [595.28, 841.89])
+        : [c.width * 72 / 150 + 2 * m, c.height * 72 / 150 + 2 * m];
+      const k = Math.min((pw - 2 * m) / c.width, (ph - 2 * m) / c.height);
+      const page = pdf.addPage([pw, ph]);
+      page.drawImage(img, { x: (pw - c.width * k) / 2, y: (ph - c.height * k) / 2, width: c.width * k, height: c.height * k });
+    }
+    return new Blob([await pdf.save()], { type: 'application/pdf' });
+  };
+  const nombrePdf = () => `${($('#ipNombre', el).value.trim() || 'Documento').replace(/[\\/:*?"<>|]/g, '-').replace(/\.pdf$/i, '')}.pdf`;
+  const conBoton = (id, fn) => {
+    const b = $(id, el);
+    b.onclick = async () => {
+      const antes = b.innerHTML;
+      b.disabled = true;
+      b.textContent = t('Creando el PDF…');
+      try { await fn(); } catch (err) { toast(err.message || 'No se pudo crear el PDF', 'error'); }
+      b.disabled = false;
+      b.innerHTML = antes;
+    };
+  };
+  conBoton('#ipGuardarComo', () => guardarComo(nombrePdf(), crearPdf));
+  conBoton('#ipDescargar', async () => { descargarBlob(await crearPdf(), nombrePdf()); toast('PDF descargado'); });
+  $('#ipCliente', el).onclick = () => dialogoGuardarEnCliente({ nombre: nombrePdf().replace(/\.pdf$/, ''), crear: crearPdf, ext: '.pdf' });
+  pintar();
+}
+
+// Guardar un archivo hecho en el navegador en la documentación de un cliente (se sube como documento normal)
+async function dialogoGuardarEnCliente({ nombre, crear, ext }) {
+  const D = await datos();
+  const dDoc = def('documentos');
+  const campoDoc = (n, v) => campoHTML({ ...dDoc.fields.find((f) => f.name === n) }, v, D);
+  await dialogoFormulario({
+    titulo: t('Guardar en un cliente'), icono: 'paperclip', boton: t('Guardar'),
+    cuerpo: `
+      <div class="campo"><label for="gcNombre">${t('Nombre del documento')}</label><input id="gcNombre" required maxlength="150" value="${esc(nombre)}"></div>
+      ${campoDoc('cliente_id', '')}${campoDoc('expediente_id', '')}${campoDoc('categoria', 'Otro')}`,
+    alAbrir: (dlg) => enlazarClienteAsunto($('form', dlg)),
+    alEnviar: async (form) => {
+      const blob = await crear();
+      if (blob.size > MAX_MB * 1048576) throw new Error(`El PDF ocupa ${(blob.size / 1048576).toFixed(1)} MB y el máximo para guardarlo es ${MAX_MB} MB. Descárgalo o quita alguna imagen.`);
+      const nom = $('#gcNombre', form).value.trim();
+      const fd = new FormData();
+      fd.append('nombre', nom);
+      fd.append('nombre_original', `${nom.replace(/[\\/:*?"<>|]/g, '-')}${ext}`);
+      for (const k of ['cliente_id', 'expediente_id', 'categoria']) fd.append(k, form.elements.namedItem(k).value);
+      fd.append('archivo', blob, `${nom}${ext}`);
+      const doc = await api('/documentos', { method: 'POST', form: fd });
+      invalidar('documentos');
+      toast('Documento guardado');
+      go(`#/e/documentos/${doc.id}`);
+    },
+  });
+}
+
 // ----- Sombrear un archivo suelto (Documentos → «Sombrear»): se sube, se tapa y se descarga o se guarda -----
 // Mientras se sombrea, el archivo solo está en el navegador; el servidor lo recibe al terminar.
 async function vistaSombrearSuelto(el) {
-  const volver = '#/e/documentos';
+  const volver = '#/e/documentos/herramientas';
   el.innerHTML = `
-    <div class="page-head"><div class="titulo-volver">${botonVolver(volver)}<div><h1>${ico('file-pen-line')}Sombrear un documento</h1><div class="sub"><a href="${volver}">Documentos</a></div></div></div></div>
+    <div class="page-head"><div class="titulo-volver">${botonVolver(volver)}<div><h1>${ico('file-pen-line')}Sombrear un documento</h1><div class="sub"><a href="${volver}">Herramientas de documentos</a></div></div></div></div>
     <section class="seccion sb-inicio">
       <ol class="sb-pasos">
         <li><span class="sb-num">1</span><span><strong>Sube un Word o un PDF.</strong> Mientras lo sombreas no se guarda en Venia.</span></li>
@@ -3069,7 +3393,7 @@ function editorSuelto(el, archivo, info) {
     original: () => archivo.arrayBuffer(),
     cabecera: `
     <div class="page-head">
-      <div class="titulo-volver">${botonVolver('#/e/documentos')}<div><h1>${ico('file-pen-line')}Sombrear un documento</h1><div class="sub"><span>${esc(archivo.name)}</span></div></div></div>
+      <div class="titulo-volver">${botonVolver('#/e/documentos/herramientas')}<div><h1>${ico('file-pen-line')}Sombrear un documento</h1><div class="sub"><span>${esc(archivo.name)}</span></div></div></div>
       <div class="acciones">
         <button type="button" class="btn" id="sbOtro">${ico('upload')}Otro documento</button>
         <button type="button" class="btn" id="sbQuitarTodo">${ico('rotate-ccw')}Quitar todo el sombreado</button>
@@ -3127,6 +3451,7 @@ async function dialogoResultadoSombreado(archivo, info, ed) {
       </div>
       <div class="dialogo-acciones">
         <button type="button" class="btn" data-cancelar>Volver a sombrear</button>
+        <button type="button" class="btn" id="sbGuardarComo">${ico('download')}${t('Guardar como…')}</button>
         <button type="submit" class="btn primary" id="sbHacer"></button>
       </div>
     </form>`;
@@ -3145,6 +3470,41 @@ async function dialogoResultadoSombreado(archivo, info, ed) {
         ? 'El PDF se crea a partir del Word, con lo tapado en negro.'
         : destino === 'guardar' && n ? 'Podrás seguir cambiando lo tapado desde la ficha del documento.' : '');
     $('#sbHacer', dlg).innerHTML = destino === 'guardar' ? `${ico('paperclip')}${t('Guardar en el cliente')}` : `${ico('download')}${t(formato === 'pdf' ? 'Descargar PDF' : 'Descargar Word')}`;
+    $('#sbGuardarComo', dlg).hidden = destino === 'guardar';
+  };
+  const nombreArchivo = () => $('#sbNombre', dlg).value.trim() || `${base} (sombreado)`;
+  // Lo que se envía al servidor para hacer el documento tapado
+  const prepararEnvio = async () => {
+    const fd = new FormData();
+    fd.append('tipo', info.tipo);
+    fd.append('formato', formato);
+    fd.append('destino', destino);
+    fd.append('nombre', nombreArchivo());
+    fd.append('marcas', JSON.stringify(marcas));
+    if (destino === 'guardar') {
+      for (const k of ['cliente_id', 'expediente_id', 'categoria']) fd.append(k, form.elements.namedItem(k).value);
+    }
+    fd.append('original', archivo, archivo.name);
+    // PDF: lo tapado se hace aquí (cada página como imagen); el servidor no ve el texto debajo
+    if (info.tipo === 'pdf' && formato === 'docx') {
+      const pags = await ed.paginasTapadas();
+      pags.forEach((p, i) => fd.append('paginas', p.jpg, `pagina${i + 1}.jpg`));
+      fd.append('tamanos', JSON.stringify(pags.map(({ ancho, alto }) => ({ ancho, alto }))));
+    } else if (info.tipo === 'pdf' && n) {
+      fd.append('tapado', await ed.pdfTapado(), 'tapado.pdf');
+    }
+    return fd;
+  };
+  $('#sbGuardarComo', dlg).onclick = async (ev) => {
+    const b = ev.currentTarget;
+    b.disabled = true;
+    try {
+      const nombre = `${nombreArchivo().replace(/[\\/:*?"<>|]/g, '-')}.${formato}`;
+      if (await guardarComo(nombre, async () => api('/sombrear/resultado', { method: 'POST', form: await prepararEnvio(), archivo: true }))) dlg.close();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    b.disabled = false;
   };
   for (const b of $$('[data-formato]', dlg)) b.onclick = () => { formato = b.dataset.formato; pintar(); };
   for (const b of $$('[data-destino]', dlg)) b.onclick = () => { destino = b.dataset.destino; pintar(); if (destino === 'guardar') selCliente.focus(); };
@@ -3160,25 +3520,7 @@ async function dialogoResultadoSombreado(archivo, info, ed) {
     boton.disabled = true;
     boton.textContent = t(destino === 'guardar' ? 'Guardando…' : 'Preparando…');
     try {
-      const nombreArchivo = $('#sbNombre', dlg).value.trim() || `${base} (sombreado)`;
-      const fd = new FormData();
-      fd.append('tipo', info.tipo);
-      fd.append('formato', formato);
-      fd.append('destino', destino);
-      fd.append('nombre', nombreArchivo);
-      fd.append('marcas', JSON.stringify(marcas));
-      if (destino === 'guardar') {
-        for (const k of ['cliente_id', 'expediente_id', 'categoria']) fd.append(k, form.elements.namedItem(k).value);
-      }
-      fd.append('original', archivo, archivo.name);
-      // PDF: lo tapado se hace aquí (cada página como imagen); el servidor no ve el texto debajo
-      if (info.tipo === 'pdf' && formato === 'docx') {
-        const pags = await ed.paginasTapadas();
-        pags.forEach((p, i) => fd.append('paginas', p.jpg, `pagina${i + 1}.jpg`));
-        fd.append('tamanos', JSON.stringify(pags.map(({ ancho, alto }) => ({ ancho, alto }))));
-      } else if (info.tipo === 'pdf' && n) {
-        fd.append('tapado', await ed.pdfTapado(), 'tapado.pdf');
-      }
+      const fd = await prepararEnvio();
       if (destino === 'guardar') {
         const doc = await api('/sombrear/resultado', { method: 'POST', form: fd });
         invalidar('documentos');
@@ -3188,14 +3530,7 @@ async function dialogoResultadoSombreado(archivo, info, ed) {
         return;
       }
       const blob = await api('/sombrear/resultado', { method: 'POST', form: fd, archivo: true });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${nombreArchivo.replace(/[\\/:*?"<>|]/g, '-')}.${formato}`;
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      descargarBlob(blob, `${nombreArchivo().replace(/[\\/:*?"<>|]/g, '-')}.${formato}`);
       toast('Documento descargado');
       dlg.close();
     } catch (err) {
@@ -3686,6 +4021,7 @@ async function vistaFicha(el, e, id, q = {}) {
   } else if (e === 'documentos') {
     acciones.push(`<a class="btn" href="/api/documentos/${id}/archivo" target="_blank" rel="noopener">${ico('external-link')}Abrir</a>`);
     acciones.push(`<a class="btn" href="/api/documentos/${id}/archivo?descargar">${ico('download')}Descargar</a>`);
+    acciones.push(`<button type="button" class="btn" data-guardar-como>${ico('download')}Guardar como…</button>`);
     if (puedeSombrear(r)) acciones.push(`<a class="btn" href="#/e/documentos/${id}/sombrear">${ico('file-pen-line')}Sombrear</a>`);
   }
   if (e === 'plazos' && !r.completado) acciones.push(`<button class="btn primary" data-completar>${ico('check')}Marcar como hecho</button>`);
@@ -3802,6 +4138,13 @@ async function vistaFicha(el, e, id, q = {}) {
   }
   if (q.asunto) setTimeout(() => document.getElementById(`asunto-${q.asunto === 'sin' ? 'sin' : Number(q.asunto)}`)?.scrollIntoView({ block: 'start' }), 0);
 
+  // Documento: «Guardar como…» (elegir carpeta y nombre)
+  const bGuardarComo = $('[data-guardar-como]', el);
+  if (bGuardarComo) {
+    const ext = (String(r.archivo || '').match(/\.[^.]+$/) || [''])[0];
+    const nombreArchivo = r.nombre_original || `${r.nombre}${ext}`;
+    bGuardarComo.onclick = () => guardarComo(/\.[^.]+$/.test(nombreArchivo) ? nombreArchivo : `${nombreArchivo}${ext}`, () => `/api/documentos/${id}/archivo?descargar`).catch((err) => toast(err.message, 'error'));
+  }
   // Emails a clientes y enlace para que suban documentos
   const tras = () => { invalidar('contactos', 'facturas'); render({ mantenerScroll: true }); };
   for (const b of $$('[data-email-factura]', el)) b.onclick = () => dialogoEmail({ tipo: b.dataset.emailFactura, facturaId: r.id, alTerminar: tras });
@@ -5395,7 +5738,9 @@ async function vistaImprimir(el, id) {
   el.innerHTML = `
     <div class="barra-imp no-print">
       <a class="btn" href="#/e/facturas/${id}">${ico('arrow-left')}Volver</a>
-      <button class="btn primary" id="bImprimir">${ico('printer')}Imprimir o guardar PDF</button>
+      <button class="btn primary" id="bImprimir">${ico('printer')}Imprimir</button>
+      ${f.estado !== 'Borrador' ? `<a class="btn" href="/api/facturas/${id}/pdf?descargar">${ico('download')}Descargar PDF</a>
+      <button type="button" class="btn" id="bGuardarComoFactura">${ico('download')}Guardar como…</button>` : ''}
       ${faltan ? `<span class="aviso">${ico('triangle-alert', 'sm')}<span>Faltan datos del despacho (NIF, dirección…). Complétalos en <a href="#/perfil">Perfil</a>.</span></span>` : ''}
     </div>
     <article class="factura-doc" translate="no" lang="es">
@@ -5438,6 +5783,8 @@ async function vistaImprimir(el, id) {
       </div>
     </article>`;
   $('#bImprimir', el).onclick = () => window.print();
+  const bGcF = $('#bGuardarComoFactura', el);
+  if (bGcF) bGcF.onclick = () => guardarComo(`Factura ${String(f.numero || f.id).replace(/[\\/:*?"<>|]/g, '-')}.pdf`, () => `/api/facturas/${id}/pdf`).catch((err) => toast(err.message, 'error'));
 }
 
 // ===================== Acceso de soporte =====================
@@ -5693,7 +6040,7 @@ function pasosTutorial() {
       : { ruta: '#/', sel: '#navLinks', titulo: 'El menú', texto: 'Desde aquí vas a cada sección. Los apartados Despacho, Economía y Herramientas se contraen pulsando su título.' },
     { ruta: '#/', sel: '#main .stats, #main .panel-cols', titulo: 'Tu panel', texto: 'Cada día ves aquí lo urgente: plazos que vencen, citas y juicios de la semana, documentos que caducan y facturas sin cobrar.' },
     { ruta: '#/e/clientes', sel: '#main .page-head .btn.primary, #main .fab', titulo: 'Clientes', texto: 'Crea aquí tus clientes. En la ficha de cada uno tienes sus asuntos, documentos, facturas e historial. Desde ella puedes enviarle un email con documentos o pedirle que te suba los suyos con un enlace.' },
-    moduloVisible('documentos') && { ruta: '#/e/documentos', sel: '#main a[href="#/e/documentos/sombrear"]', titulo: 'Documentos y sombreado', texto: 'Guarda fotos y archivos de cada cliente. Con «Sombrear» tapas nombres o DNI de un Word o PDF y lo descargas o lo guardas, en Word o en PDF.' },
+    moduloVisible('documentos') && { ruta: '#/e/documentos', sel: '#main a[href="#/e/documentos/herramientas"]', titulo: 'Documentos y herramientas', texto: 'Guarda fotos y archivos de cada cliente. En «Herramientas» tapas nombres o DNI de un Word o PDF, juntas fotos en un PDF o pides documentos a un cliente con un enlace.' },
     moduloVisible('agenda') && { ruta: '#/agenda', sel: '#main .page-head', titulo: 'Agenda', texto: 'Citas, juicios y plazos en un calendario, con los festivos de tu zona. Puedes ver también tu calendario de Outlook o Google.' },
     moduloVisible('facturas') && { ruta: '#/e/facturas', sel: '#main .page-head .btn.primary, #main .fab', titulo: 'Facturas', texto: 'Crea la factura, emítela y envíala por email con el PDF adjunto. Si vence sin pagarse, puedes reclamarla con un clic o dejar que Venia mande los recordatorios.' },
     { ruta: '#/perfil', sel: '#correo', titulo: 'Conecta tu correo', texto: 'Para enviar facturas y documentos desde tu dirección, conecta aquí tu correo (Gmail, Outlook, IONOS…). Solo se hace una vez.', abrir: 'correo' },
