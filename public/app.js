@@ -6056,11 +6056,10 @@ async function iniciarTutorial() {
   const capa = document.createElement('div');
   capa.className = 'tour';
   capa.innerHTML = `
-    <div class="tour-foco" hidden></div>
-    <div class="tour-tarjeta" role="dialog" aria-modal="true" aria-labelledby="tourTitulo" aria-describedby="tourTexto">
+    <div class="tour-foco"></div>
+    <div class="tour-tarjeta entrando" role="dialog" aria-modal="true" aria-labelledby="tourTitulo" aria-describedby="tourTexto">
       <div class="tour-progreso" aria-hidden="true"></div>
-      <h2 id="tourTitulo"></h2>
-      <p id="tourTexto"></p>
+      <div class="tour-contenido"><h2 id="tourTitulo"></h2><p id="tourTexto"></p></div>
       <div class="tour-acciones">
         <button type="button" class="btn small tour-saltar" data-tour="saltar">${t('Saltar')}</button>
         <span class="tour-paso muted"></span>
@@ -6074,30 +6073,67 @@ async function iniciarTutorial() {
   let objetivo = null;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const colocar = () => {
-    const rc = objetivo?.getBoundingClientRect();
-    if (!rc || (!rc.width && !rc.height)) {
-      foco.hidden = true;
-      tarjeta.classList.add('centro');
-      tarjeta.style.top = tarjeta.style.left = '';
-      return;
-    }
-    const m = 6;
-    foco.hidden = false;
-    Object.assign(foco.style, { top: `${rc.top - m}px`, left: `${rc.left - m}px`, width: `${rc.width + 2 * m}px`, height: `${rc.height + 2 * m}px` });
-    tarjeta.classList.remove('centro');
-    if (innerWidth < 640) { tarjeta.style.top = tarjeta.style.left = ''; tarjeta.classList.add('abajo'); return; }
-    tarjeta.classList.remove('abajo');
+  // Coloca el recuadro y la tarjeta. Se mueven con `transform` (sin recalcular la página) y a la vez:
+  // el recuadro es lo principal y la tarjeta lo acompaña con el mismo ritmo.
+  // `desplazamiento`: lo que la página va a bajar (o subir) para centrar el elemento; así ambos van directos
+  // a donde acabará el elemento y llegan a la vez que el desplazamiento suave.
+  const colocar = (desplazamiento = 0) => {
+    const r0 = objetivo?.getBoundingClientRect();
+    const hay = r0 && (r0.width || r0.height);
+    const rc = hay ? { top: r0.top - desplazamiento, bottom: r0.bottom - desplazamiento, left: r0.left, right: r0.right, width: r0.width, height: r0.height } : null;
     const tw = tarjeta.offsetWidth;
     const th = tarjeta.offsetHeight;
-    // Debajo si cabe; si no, encima; si tampoco, al lado derecho (el menú lateral)
-    let top = rc.bottom + 14;
-    let left = Math.min(Math.max(12, rc.left), innerWidth - tw - 12);
-    if (top + th > innerHeight - 12) top = rc.top - th - 14;
-    if (top < 12) { top = Math.min(Math.max(12, rc.top), innerHeight - th - 12); left = Math.min(rc.right + 14, innerWidth - tw - 12); }
-    tarjeta.style.top = `${top}px`;
-    tarjeta.style.left = `${left}px`;
+    capa.classList.toggle('sin-objetivo', !hay);
+    if (!hay) {
+      // Sin elemento: el recuadro se cierra en el centro (el fondo sigue oscuro) y la tarjeta va al centro
+      Object.assign(foco.style, { transform: `translate3d(${innerWidth / 2}px, ${innerHeight / 2}px, 0)`, width: '0px', height: '0px' });
+    } else {
+      const m = 6;
+      Object.assign(foco.style, { transform: `translate3d(${rc.left - m}px, ${rc.top - m}px, 0)`, width: `${rc.width + 2 * m}px`, height: `${rc.height + 2 * m}px` });
+    }
+    // Móvil: la tarjeta va fija abajo (no se mueve)
+    if (innerWidth < 640 && hay) { tarjeta.classList.add('abajo'); tarjeta.style.transform = ''; return; }
+    tarjeta.classList.remove('abajo');
+    let x;
+    let y;
+    if (!hay) {
+      x = (innerWidth - tw) / 2;
+      y = (innerHeight - th) / 2;
+    } else {
+      // Debajo si cabe; si no, encima; si tampoco, al lado derecho (el menú lateral)
+      y = rc.bottom + 14;
+      x = Math.min(Math.max(12, rc.left), innerWidth - tw - 12);
+      if (y + th > innerHeight - 12) y = rc.top - th - 14;
+      if (y < 12) { y = Math.min(Math.max(12, rc.top), innerHeight - th - 12); x = Math.min(rc.right + 14, innerWidth - tw - 12); }
+    }
+    tarjeta.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
   };
+  // Cuánto se desplazará la página para centrar el elemento (0 si ya se ve entero o está en el menú fijo)
+  const desplazamientoPara = (el) => {
+    if (!el || el.closest('.sidebar, .topbar, .barra-superior')) return 0;
+    const r = el.getBoundingClientRect();
+    const margen = 80;
+    if (r.top >= margen && r.bottom <= innerHeight - margen) return 0;
+    const deseado = r.top + r.height / 2 - innerHeight / 2;
+    const max = document.documentElement.scrollHeight - innerHeight - scrollY;
+    return Math.max(-scrollY, Math.min(max, deseado));
+  };
+  // Mientras se mueve solo (al cambiar de paso) no se sigue el desplazamiento; si lo hace la persona, se sigue
+  // pegado al elemento, sin transición, para que no vaya con retraso.
+  let guiado = false;
+  let marco = 0;
+  let finSeguir = 0;
+  const alDesplazar = () => {
+    if (guiado || marco) return;
+    marco = requestAnimationFrame(() => {
+      marco = 0;
+      capa.classList.add('siguiendo');
+      colocar();
+      clearTimeout(finSeguir);
+      finSeguir = setTimeout(() => capa.classList.remove('siguiendo'), 150);
+    });
+  };
+  const alRedimensionar = () => { capa.classList.add('siguiendo'); colocar(); setTimeout(() => capa.classList.remove('siguiendo'), 50); };
 
   // Espera a que se pinte la pantalla nueva (si se ha cambiado) y a que tenga el elemento (como mucho 5 s)
   const buscar = async (sel, pantallaAntes) => {
@@ -6112,33 +6148,49 @@ async function iniciarTutorial() {
   };
 
   let turno = 0; // si se pulsa «Siguiente» varias veces seguidas, solo cuenta el último paso pedido
+  const contenido = $('.tour-contenido', capa);
+  const espera = (ms) => new Promise((r) => setTimeout(r, reduce ? 0 : ms));
   const mostrar = async () => {
     const mio = ++turno;
     const p = pasos[i];
-    tarjeta.classList.add('cambiando');
+    // 1. El texto se va (la tarjeta se queda, no hay hueco en blanco)
+    contenido.classList.add('saliendo');
     let antes = null;
     if (p.abrir) CONFIG_ABIERTAS.add(p.abrir);
-    if (p.ruta && location.hash.split('?')[0] !== p.ruta) { antes = S.pantallas || 0; go(p.ruta); }
-    objetivo = p.sel ? await buscar(p.sel, antes) : null;
+    const otraPantalla = p.ruta && location.hash.split('?')[0] !== p.ruta;
+    // Al cambiar de pantalla, el borde azul se apaga mientras carga (señalaría algo que ya no está)
+    if (otraPantalla) { capa.classList.add('esperando'); antes = S.pantallas || 0; go(p.ruta); }
+    const [encontrado] = await Promise.all([p.sel ? buscar(p.sel, antes) : null, espera(120)]);
     if (tutorialActivo !== control || mio !== turno) return; // se cerró o se pidió otro paso mientras se buscaba
+    objetivo = encontrado;
     if (p.abrir && objetivo?.tagName === 'DETAILS') objetivo.open = true;
-    objetivo?.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
+    // 2. Texto nuevo (todavía invisible) para que la tarjeta tenga ya su tamaño final al moverse
     $('#tourTitulo', capa).textContent = t(p.titulo);
     $('#tourTexto', capa).textContent = t(p.texto);
     $('.tour-paso', capa).textContent = `${i + 1} / ${pasos.length}`;
-    $('.tour-progreso', capa).style.setProperty('--avance', `${((i + 1) / pasos.length) * 100}%`);
     $('[data-tour="atras"]', capa).hidden = i === 0;
     $('[data-tour="saltar"]', capa).hidden = i === pasos.length - 1;
     $('[data-tour="siguiente"]', capa).textContent = t(i === 0 ? 'Empezar' : i === pasos.length - 1 ? 'Terminar' : 'Siguiente');
-    setTimeout(() => { colocar(); tarjeta.classList.remove('cambiando'); $('[data-tour="siguiente"]', capa).focus({ preventScroll: true }); }, reduce ? 0 : 280);
-    // Por si el desplazamiento suave termina después
-    setTimeout(colocar, 700);
+    // 3. Recuadro, tarjeta y página se mueven a la vez y llegan juntos; el texto aparece mientras
+    const delta = desplazamientoPara(objetivo);
+    guiado = true;
+    capa.classList.remove('siguiendo', 'esperando');
+    colocar(delta);
+    if (delta) scrollBy({ top: delta, behavior: reduce ? 'auto' : 'smooth' });
+    $('.tour-progreso', capa).style.setProperty('--avance', String((i + 1) / pasos.length));
+    requestAnimationFrame(() => contenido.classList.remove('saliendo'));
+    $('[data-tour="siguiente"]', capa).focus({ preventScroll: true });
+    // Al terminar, se ajusta a la posición real (por si el desplazamiento no llegó justo a lo previsto)
+    await espera(500);
+    if (mio !== turno || tutorialActivo !== control) return;
+    guiado = false;
+    colocar();
   };
 
   const cerrar = async () => {
     tutorialActivo = null;
-    removeEventListener('resize', colocar);
-    removeEventListener('scroll', colocar, true);
+    removeEventListener('resize', alRedimensionar);
+    removeEventListener('scroll', alDesplazar, true);
     document.removeEventListener('keydown', teclas, true);
     capa.remove();
     try {
@@ -6166,11 +6218,16 @@ async function iniciarTutorial() {
     i++;
     mostrar();
   });
-  addEventListener('resize', colocar);
-  addEventListener('scroll', colocar, true);
+  addEventListener('resize', alRedimensionar);
+  addEventListener('scroll', alDesplazar, true);
   document.addEventListener('keydown', teclas, true);
   const control = { cerrar };
   tutorialActivo = control;
+  // Primera colocación sin transición (centrada); la tarjeta entra una sola vez con una aparición corta
+  capa.classList.add('siguiendo');
+  colocar();
+  requestAnimationFrame(() => capa.classList.remove('siguiendo'));
+  setTimeout(() => tarjeta.classList.remove('entrando'), 20);
   mostrar();
 }
 

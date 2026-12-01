@@ -1644,33 +1644,41 @@ button.stat-link:active { transform: scale(.98); }
 .correo-pasos { margin: 0 0 1rem; padding-left: 1.3rem; display: flex; flex-direction: column; gap: .4rem; font-size: .92rem; color: var(--text-2); }
 
 /* ---------------- Tutorial (recorrido de bienvenida) ---------------- */
-.tour { position: fixed; inset: 0; z-index: 300; }
+/* Recuadro y tarjeta se mueven con transform y el mismo ritmo, para que se lean como una sola pieza.
+   .siguiendo: pegados al elemento sin transición (desplazamiento a mano, cambio de tamaño). */
+.tour { position: fixed; inset: 0; z-index: 300; --tour-ritmo: 420ms cubic-bezier(.3, .7, .2, 1); }
 .tour-foco {
-  position: fixed; border-radius: 10px; pointer-events: none;
-  box-shadow: 0 0 0 3px #60a5fa, 0 0 0 9999px rgba(15, 23, 42, .58);
-  transition: top 260ms var(--ease-out), left 260ms var(--ease-out), width 260ms var(--ease-out), height 260ms var(--ease-out);
+  position: fixed; top: 0; left: 0; border-radius: 10px; pointer-events: none; will-change: transform;
+  box-shadow: 0 0 0 9999px rgba(15, 23, 42, .58);
+  transition: transform var(--tour-ritmo), width var(--tour-ritmo), height var(--tour-ritmo);
 }
-.tour-foco[hidden] { display: block; box-shadow: 0 0 0 9999px rgba(15, 23, 42, .58); width: 0; height: 0; top: 50%; left: 50%; }
+/* El borde azul va aparte: se apaga mientras carga otra pantalla o cuando no hay nada que señalar */
+.tour-foco::after { content: ''; position: absolute; inset: -3px; border: 3px solid #60a5fa; border-radius: 12px; transition: opacity 150ms ease-out; }
+.tour.esperando .tour-foco::after, .tour.sin-objetivo .tour-foco::after { opacity: 0; }
 .tour-tarjeta {
-  position: fixed; width: min(92vw, 380px); padding: 1.1rem 1.2rem 1rem; background: var(--surface); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg);
-  transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out), top 260ms var(--ease-out), left 260ms var(--ease-out);
+  position: fixed; top: 0; left: 0; width: min(92vw, 380px); padding: 1.1rem 1.2rem 1rem; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); will-change: transform;
+  transition: transform var(--tour-ritmo), opacity 200ms ease-out, scale 200ms ease-out;
 }
-.tour-tarjeta.centro { top: 50% !important; left: 50% !important; transform: translate(-50%, -50%); }
-.tour-tarjeta.abajo { left: .75rem !important; right: .75rem; top: auto !important; bottom: calc(.75rem + env(safe-area-inset-bottom, 0px)); width: auto; }
-.tour-tarjeta.cambiando { opacity: 0; }
-.tour-tarjeta.centro.cambiando { transform: translate(-50%, calc(-50% + 6px)); }
+.tour-tarjeta.entrando { opacity: 0; scale: .97; }
+.tour.siguiendo .tour-foco, .tour.siguiendo .tour-tarjeta { transition: none; }
+.tour-tarjeta.abajo { left: .75rem; right: .75rem; top: auto; bottom: calc(.75rem + env(safe-area-inset-bottom, 0px)); width: auto; transform: none; }
+/* El texto cambia dentro de la tarjeta: se va rápido y el nuevo entra mientras la tarjeta viaja */
+.tour-contenido { transition: opacity 200ms ease-out, translate 200ms ease-out; }
+.tour-contenido.saliendo { opacity: 0; translate: 0 4px; transition-duration: 120ms; }
 .tour-tarjeta h2 { font-size: 1.08rem; margin: .55rem 0 .35rem; }
 .tour-tarjeta p { margin: 0 0 1rem; color: var(--text-2); font-size: .93rem; line-height: 1.5; }
 .tour-progreso { height: 3px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
-.tour-progreso::after { content: ''; display: block; height: 100%; width: var(--avance, 0%); background: var(--primary); transition: width 260ms var(--ease-out); }
+.tour-progreso::after { content: ''; display: block; height: 100%; width: 100%; background: var(--primary); transform-origin: left; transform: scaleX(var(--avance, 0)); transition: transform var(--tour-ritmo); }
 .tour-acciones { display: flex; align-items: center; gap: .4rem; }
 .tour-acciones .tour-saltar { margin-right: auto; border-color: transparent; background: none; color: var(--muted); }
 .tour-acciones .tour-saltar[hidden] + .tour-paso { margin-right: auto; }
 .tour-paso { font-size: .8rem; font-variant-numeric: tabular-nums; margin-right: .25rem; }
+/* Movimiento reducido: sin desplazamientos; solo el cambio de texto se funde */
 @media (prefers-reduced-motion: reduce) {
-  .tour-foco, .tour-tarjeta, .tour-progreso::after { transition: none; }
-  .tour-tarjeta.cambiando { opacity: 1; }
+  .tour-foco, .tour-tarjeta, .tour-progreso::after, .tour-foco::after { transition: none; }
+  .tour-tarjeta.entrando { scale: 1; }
+  .tour-contenido, .tour-contenido.saliendo { translate: none; transition: opacity 120ms linear; }
 }
 
 /* ---------------- Pie del menú lateral: primeros pasos y ayuda ---------------- */
