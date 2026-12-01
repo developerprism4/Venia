@@ -811,7 +811,7 @@ async function pintarPieNav() {
         ? `<span class="pp-fila"><span class="pp-marca">${ico('check', 'sm')}</span><span class="pp-texto">${t(p.texto)}</span></span>`
         : `<a href="${p.href}"><span class="pp-marca"></span><span>${t(p.texto)}</span>${ico('chevron-right', 'sm')}</a>`}</li>`).join('')}</ul></div>
     </div>` : ''}
-    <button type="button" class="nav-link nav-pie-enlace" data-ver-tutorial>${ico('party-popper')}<span>${t('Ver el tutorial')}</span></button>
+    <button type="button" class="nav-link nav-pie-enlace" data-ver-tutorial>${ico('graduation-cap')}<span>${t('Ver el tutorial')}</span></button>
     <a class="nav-pie-enlace" href="mailto:venia@prism4.io?subject=${encodeURIComponent('Ayuda con Venia')}">${ico('mail')}<span>${t('Escribir a soporte')}</span></a>`;
   $('[data-ver-tutorial]', pie).onclick = () => { cerrarMenu(); iniciarTutorial(); };
   // Plegar o desplegar la lista (se recuerda en este navegador)
@@ -5375,7 +5375,7 @@ async function vistaPerfil(el, q = {}) {
       fc.locales.length ? `${fc.locales.length} local${fc.locales.length === 1 ? '' : 'es'}` : ''].filter(Boolean).join(' · ')
     : 'Sin festivos';
   el.innerHTML = `
-    <div class="page-head"><h1>${ico('settings')}Configuración</h1><button type="button" class="btn" id="bTutorial">${ico('party-popper')}Ver el tutorial</button></div>
+    <div class="page-head"><h1>${ico('settings')}Configuración</h1><button type="button" class="btn" id="bTutorial">${ico('graduation-cap')}Ver el tutorial</button></div>
     <div class="config-lista">
     ${plegable('despacho', 'Datos del despacho', 'building-2', u.despacho || u.nombre || 'Sin completar', `
       <p class="muted">Aparecen en las facturas y en las plantillas. Email de acceso: <strong>${esc(u.email)}</strong></p>
