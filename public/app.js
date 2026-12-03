@@ -6756,7 +6756,10 @@ async function abrirAvisos(boton) {
   pintarAvisos();
   const r = boton.getBoundingClientRect();
   panel.style.top = `${Math.round(r.bottom + 8)}px`;
-  panel.style.right = `${Math.max(8, Math.round(innerWidth - r.right))}px`;
+  // Pegado al borde derecho de la campana, pero sin salirse por la izquierda (en el móvil la foto va a su derecha)
+  const ancho = Math.min(380, innerWidth - 16);
+  panel.style.right = `${Math.max(8, Math.min(Math.round(innerWidth - r.right), innerWidth - 8 - ancho))}px`;
+  panel.style.maxHeight = `${Math.max(200, Math.min(520, Math.round(innerHeight - r.bottom - 16)))}px`;
   panel.hidden = false;
   boton.setAttribute('aria-expanded', 'true');
   // Al abrirlos, los nuevos pasan a leídos (se siguen viendo marcados hasta cerrar)
