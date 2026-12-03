@@ -516,6 +516,8 @@ export const EN = {
   'Listo: ya es un Word': 'Done: it is now a Word file', 'Listo: ya es un PDF': 'Done: it is now a PDF', 'Convertir a Word': 'Convert to Word', 'Convertir a PDF': 'Convert to PDF',
   'Solo se pueden convertir PDF y documentos Word (.docx, .doc, .odt, .rtf)': 'Only PDF and Word documents (.docx, .doc, .odt, .rtf) can be converted',
   'Ese documento no se puede convertir': 'That document cannot be converted', 'No se pudo abrir el documento': 'The document could not be opened',
+  // Calendario
+  'Festivo': 'Holiday',
   // Tutorial
   'Primeros pasos': 'Getting started', 'Ocultar primeros pasos': 'Hide getting started', 'Ocultar': 'Hide',
   'Tu primer cliente': 'Your first client', 'Conectar tu correo': 'Connect your email', 'Escribir a soporte': 'Contact support',

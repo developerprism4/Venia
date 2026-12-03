@@ -1509,6 +1509,13 @@ select.select-abierto { border-color: var(--primary); box-shadow: 0 0 0 3px var(
 .cal-festivo { display: inline-flex; align-items: center; gap: .25rem; }
 .cal-festivo .ico { width: 12px; height: 12px; flex: none; }
 .cal-festivo > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Móvil: en la vista del mes solo el icono, en la esquina de la casilla; el nombre se ve al entrar en el día */
+@media (max-width: 640px) {
+  .cal-dia { position: relative; }
+  .cal-dia .cal-festivo { display: grid; place-items: center; position: absolute; top: 3px; right: 3px; }
+  .cal-dia .cal-festivo .ico { width: 11px; height: 11px; }
+  .cal-festivo-nombre { display: none; }
+}
 
 /* ---------------- Editor de sombreado ---------------- */
 .sb-estado { font-size: .88rem; }
@@ -1779,3 +1786,6 @@ button.stat-link:active { transform: scale(.98); }
 .cv-icono { width: 2.5rem; height: 2.5rem; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--ok); color: #fff; }
 :root[data-theme="dark"] .cv-hecho { border-color: rgba(74, 222, 128, .3); }
 @media (prefers-reduced-motion: reduce) { .cv-girando { animation-duration: 3s; } }
+
+/* Texto solo para lectores de pantalla */
+.oculto-visual { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0 0 0 0) !important; white-space: nowrap !important; border: 0 !important; }

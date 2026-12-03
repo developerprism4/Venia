@@ -1960,7 +1960,7 @@ async function vistaAgenda(el, q) {
     const fs = fest[iso] || [];
     celdas += `
       <a class="cal-dia ${iso === h ? 'hoy' : ''} ${iso === sel ? 'sel' : ''} ${fs.length ? 'es-festivo' : ''}" href="#/agenda?m=${mes}&d=${iso}" data-dia="${iso}"${fs.length ? ` title="${esc(fs.map((f) => f.nombre).join(' · '))}"` : ''}>
-        <span class="cal-top"><span class="cal-num">${d}</span>${fs.length ? `<span class="cal-festivo">${ico('party-popper', 'sm')}<span>${esc(fs[0].nombre)}</span>${fs.length > 1 ? ` +${fs.length - 1}` : ''}</span>` : ''}</span>
+        <span class="cal-top"><span class="cal-num">${d}</span>${fs.length ? `<span class="cal-festivo">${ico('party-popper', 'sm')}<span class="cal-festivo-nombre">${esc(fs[0].nombre)}${fs.length > 1 ? ` +${fs.length - 1}` : ''}</span><span class="oculto-visual">${t('Festivo')}</span></span>` : ''}</span>
         ${evs.slice(0, 3).map((ev) => `<span class="chip ${ev.tipo} ${ev.hecho ? 'hecho' : ''}">${esc(ev.hora ? `${ev.hora} ` : '')}${esc(ev.titulo)}</span>`).join('')}
         ${evs.length > 3 ? `<span class="mas">+${evs.length - 3} más</span>` : ''}
         ${evs.length ? `<span class="puntos">${evs.slice(0, 4).map((ev) => `<span class="punto ${ev.tipo}"></span>`).join('')}</span>` : ''}
