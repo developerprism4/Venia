@@ -1895,7 +1895,7 @@ button.stat-link:active { transform: scale(.98); }
 
 /* Barra de arriba (ordenador): buscador centrado de 520 px; a la derecha PRISM4, avisos y usuario.
    Si no cabe todo, el buscador se estrecha antes de montarse sobre lo de la derecha. */
-.barra-superior { display: grid; grid-template-columns: 1fr minmax(220px, 520px) 1fr; align-items: center; }
+@media (min-width: 901px) { .barra-superior { display: grid; grid-template-columns: 1fr minmax(220px, 520px) 1fr; align-items: center; } }
 .barra-superior .buscar-global { grid-column: 2; }
 .bs-derecha { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 1.1rem; }
 /* Hasta 1560 px el nombre no cabe con el buscador centrado: solo las iniciales (el nombre está en el menú) */
@@ -1903,3 +1903,4 @@ button.stat-link:active { transform: scale(.98); }
 
 /* Funciones que el abogado ha quitado en Configuración */
 body.sin-buscador [data-buscar], body.sin-avisos [data-campana] { display: none !important; }
+@media (pointer: coarse) { .bg-cab kbd { display: none; } }
