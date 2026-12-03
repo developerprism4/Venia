@@ -18,6 +18,7 @@ import { sombreadoRouter } from './sombreado.js';
 import { publicoRouter } from './publico.js';
 import { correoRouter, iniciarRecordatorios } from './correo.js';
 import { enlacesRouter, subidaPublicaRouter } from './enlaces.js';
+import { convertirRouter } from './convertir.js';
 import { HttpError } from './util.js';
 import { traducir } from '../public/i18n.js';
 
@@ -41,7 +42,10 @@ app.use('/api', (req, _res, next) => {
   next(new HttpError(403, 'Origen no permitido'));
 });
 
-app.use(express.json({ limit: '2mb' }));
+// El texto de un PDF largo para pasarlo a Word puede ocupar más: solo esa ruta admite hasta 15 MB
+const jsonNormal = express.json({ limit: '2mb' });
+const jsonGrande = express.json({ limit: '15mb' });
+app.use((req, res, next) => (req.path === '/api/convertir/a-word' ? jsonGrande : jsonNormal)(req, res, next));
 
 app.use('/api/auth', authRouter);
 // Sin sesión: lo que llega desde la web de presentación (Solicitar demo)
@@ -61,6 +65,7 @@ app.use('/api', soporteRouter);
 app.use('/api', notasRouter);
 app.use('/api', correoRouter);
 app.use('/api', enlacesRouter);
+app.use('/api', convertirRouter);
 app.use('/api', crudRouter);
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Ruta no encontrada')));
 

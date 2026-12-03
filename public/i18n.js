@@ -504,6 +504,18 @@ export const EN = {
   'Página': 'Page', 'Mover antes': 'Move earlier', 'Mover después': 'Move later', 'Girar': 'Rotate', 'Quitar': 'Remove', 'Creando el PDF…': 'Creating the PDF…',
   'PDF descargado': 'PDF downloaded', 'Nombre del documento': 'Document name', 
   'Tu navegador no deja elegir la carpeta: se ha guardado en Descargas': 'Your browser does not let you choose the folder: it was saved to Downloads',
+  // PDF ↔ Word
+  'Pasa un PDF a Word para editarlo, o un Word a PDF para enviarlo.': 'Turn a PDF into Word to edit it, or a Word file into PDF to send it.',
+  'Para editar el texto. Se mantienen párrafos, títulos, negritas y alineación; las imágenes y tablas no se pasan.': 'To edit the text. Paragraphs, headings, bold and alignment are kept; images and tables are not carried over.',
+  'Para enviarlo o firmarlo tal cual. Admite .docx, .doc, .odt y .rtf.': 'To send or sign it as is. Accepts .docx, .doc, .odt and .rtf.',
+  'PDF o Word · máximo 25 MB': 'PDF or Word · 25 MB max', 'Leyendo el PDF…': 'Reading the PDF…', 'Convirtiendo a PDF…': 'Converting to PDF…', 'Leyendo la página': 'Reading page',
+  'Creando el Word…': 'Creating the Word file…', 'página': 'page', 'páginas': 'pages', 'Convertir otro': 'Convert another',
+  'Revisa el resultado: las imágenes, tablas y columnas no se pasan, y el formato puede variar.': 'Check the result: images, tables and columns are not carried over, and the formatting may vary.',
+  'Parte del PDF parece escaneada: solo se ha pasado el texto que se puede leer.': 'Part of the PDF looks scanned: only the readable text has been carried over.',
+  'Este PDF es una imagen escaneada: no tiene texto que pasar a Word.': 'This PDF is a scanned image: it has no text to turn into Word.',
+  'Listo: ya es un Word': 'Done: it is now a Word file', 'Listo: ya es un PDF': 'Done: it is now a PDF', 'Convertir a Word': 'Convert to Word', 'Convertir a PDF': 'Convert to PDF',
+  'Solo se pueden convertir PDF y documentos Word (.docx, .doc, .odt, .rtf)': 'Only PDF and Word documents (.docx, .doc, .odt, .rtf) can be converted',
+  'Ese documento no se puede convertir': 'That document cannot be converted', 'No se pudo abrir el documento': 'The document could not be opened',
   // Tutorial
   'Primeros pasos': 'Getting started', 'Ocultar primeros pasos': 'Hide getting started', 'Ocultar': 'Hide',
   'Tu primer cliente': 'Your first client', 'Conectar tu correo': 'Connect your email', 'Escribir a soporte': 'Contact support',

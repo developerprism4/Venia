@@ -879,7 +879,7 @@ function shell() {
 
 function marcarNav(path) {
   const p = path.split('/').filter(Boolean);
-  const herramienta = p[0] === 'e' && p[1] === 'documentos' && ['herramientas', 'sombrear', 'imagenes-pdf'].includes(p[2]);
+  const herramienta = p[0] === 'e' && p[1] === 'documentos' && ['herramientas', 'sombrear', 'imagenes-pdf', 'convertir'].includes(p[2]);
   const actual = !p.length ? '#/' : herramienta ? '#/e/documentos/herramientas' : p[0] === 'e' ? `#/e/${p[1]}` : `#/${p[0]}`;
   for (const a of $$('[data-nav]')) a.classList.toggle('activo', a.dataset.nav === actual);
   // Un apartado contraído que contiene la página actual lo indica en su título
@@ -934,6 +934,7 @@ async function render({ mantenerScroll = false } = {}) {
       else if (p[2] === 'sombrear' && p[1] === 'documentos') await vistaSombrearSuelto(el);
       else if (p[2] === 'herramientas' && p[1] === 'documentos') await vistaHerramientasDocs(el);
       else if (p[2] === 'imagenes-pdf' && p[1] === 'documentos') await vistaImagenesPdf(el);
+      else if (p[2] === 'convertir' && p[1] === 'documentos') await vistaConvertir(el, q);
       else if (p[3] === 'editar') await vistaForm(el, p[1], Number(p[2]), q);
       else if (p[3] === 'imprimir' && p[1] === 'facturas') await vistaImprimir(el, Number(p[2]));
       else if (p[3] === 'sombrear' && p[1] === 'documentos') await vistaSombrear(el, Number(p[2]));
@@ -3092,6 +3093,7 @@ async function vistaHerramientasDocs(el) {
     <div class="page-head"><div class="titulo-volver">${botonVolver('#/e/documentos')}<div><h1>${ico('toolbox')}Herramientas de documentos</h1><div class="sub"><a href="#/e/documentos">Documentos</a></div></div></div></div>
     ${grupo('Crear y preparar', [
       { href: '#/e/documentos/imagenes-pdf', icono: 'images', titulo: 'Imágenes a PDF', texto: 'Junta fotos o escaneos en un solo PDF, en el orden que quieras.' },
+      { href: '#/e/documentos/convertir', icono: 'arrow-left-right', titulo: 'PDF ↔ Word', texto: 'Pasa un PDF a Word para editarlo, o un Word a PDF para enviarlo.' },
       { href: '#/e/documentos/sombrear', icono: 'file-pen-line', titulo: 'Sombrear un documento', texto: 'Tapa nombres, DNI o direcciones de un Word o PDF antes de compartirlo.' },
       moduloVisible('plantillas') && { href: '#/plantillas', icono: 'file-text', titulo: 'Plantillas', texto: 'Hoja de encargo, consentimiento RGPD… Se generan desde la ficha del cliente o del asunto.' },
     ])}
@@ -3324,7 +3326,7 @@ async function vistaImagenesPdf(el) {
 }
 
 // Guardar un archivo hecho en el navegador en la documentación de un cliente (se sube como documento normal)
-async function dialogoGuardarEnCliente({ nombre, crear, ext }) {
+async function dialogoGuardarEnCliente({ nombre, crear, ext, clienteId = '', expedienteId = '', categoria = 'Otro' }) {
   const D = await datos();
   const dDoc = def('documentos');
   const campoDoc = (n, v) => campoHTML({ ...dDoc.fields.find((f) => f.name === n) }, v, D);
@@ -3332,11 +3334,11 @@ async function dialogoGuardarEnCliente({ nombre, crear, ext }) {
     titulo: t('Guardar en un cliente'), icono: 'paperclip', boton: t('Guardar'),
     cuerpo: `
       <div class="campo"><label for="gcNombre">${t('Nombre del documento')}</label><input id="gcNombre" required maxlength="150" value="${esc(nombre)}"></div>
-      ${campoDoc('cliente_id', '')}${campoDoc('expediente_id', '')}${campoDoc('categoria', 'Otro')}`,
+      ${campoDoc('cliente_id', clienteId ?? '')}${campoDoc('expediente_id', expedienteId ?? '')}${campoDoc('categoria', categoria || 'Otro')}`,
     alAbrir: (dlg) => enlazarClienteAsunto($('form', dlg)),
     alEnviar: async (form) => {
       const blob = await crear();
-      if (blob.size > MAX_MB * 1048576) throw new Error(`El PDF ocupa ${(blob.size / 1048576).toFixed(1)} MB y el máximo para guardarlo es ${MAX_MB} MB. Descárgalo o quita alguna imagen.`);
+      if (blob.size > MAX_MB * 1048576) throw new Error(`El archivo ocupa ${(blob.size / 1048576).toFixed(1)} MB y el máximo para guardarlo es ${MAX_MB} MB. Descárgalo o guárdalo como…`);
       const nom = $('#gcNombre', form).value.trim();
       const fd = new FormData();
       fd.append('nombre', nom);
@@ -3349,6 +3351,226 @@ async function dialogoGuardarEnCliente({ nombre, crear, ext }) {
       go(`#/e/documentos/${doc.id}`);
     },
   });
+}
+
+// ----- PDF ↔ Word -----
+// PDF → Word: se lee el texto de cada página con pdf.js y se ordena en líneas y párrafos. Se conservan
+// títulos (tamaño de letra), negritas, cursivas, alineación y sangría; se quitan los números de página.
+// El servidor arma el .docx (server/convertir.js). Imágenes y tablas no se pasan.
+const DE_WORD = ['docx', 'doc', 'odt', 'rtf'];
+async function pdfAEstructura(datosPdf, alProgreso) {
+  const lib = await cargarPdfjs();
+  const pdf = await lib.getDocument({ data: datosPdf }).promise;
+  const paginas = [];
+  let caracteres = 0;
+  const mediana = (l) => { const s = [...l].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
+  const percentil = (l, p) => { const s = [...l].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * p))] : 0; };
+  const NUM_PAGINA = /^\s*(p[áa]g(ina)?\.?\s*)?-?\s*\d{1,4}\s*-?(\s*(de|\/)\s*\d{1,4})?\s*$/i;
+  // Inicio de un punto de lista: viñeta, «1.», «2)» o «a)». No «D.»: es «Don» en mitad de una frase.
+  const VINETA = /^\s*([•·▪◦‣\-–—*]|\(?\d{1,3}[.)]|\(?[a-z]\))\s+/;
+  for (let n = 1; n <= pdf.numPages; n++) {
+    alProgreso?.(n, pdf.numPages);
+    const page = await pdf.getPage(n);
+    const vp = page.getViewport({ scale: 1 });
+    // Los nombres reales de las fuentes (para negrita y cursiva) solo están tras cargar la página
+    await page.getOperatorList();
+    const tc = await page.getTextContent();
+    const fuente = (id) => { try { return page.commonObjs.get(id)?.name || ''; } catch { return ''; } };
+    const items = tc.items.filter((it) => typeof it.str === 'string' && it.str.length).map((it) => {
+      const m = lib.Util.transform(vp.transform, it.transform);
+      const tam = Math.hypot(m[2], m[3]) || 10;
+      const nombreFuente = `${fuente(it.fontName)} ${tc.styles?.[it.fontName]?.fontFamily || ''}`;
+      return { s: it.str, x: m[4], y: m[5], ancho: it.width * (vp.scale || 1), tam, negrita: /bold|black|heavy|semibold|demi/i.test(nombreFuente), cursiva: /italic|oblique/i.test(nombreFuente) };
+    }).filter((it) => it.s.trim() || it.s === ' ');
+    // 1. Líneas: trozos a la misma altura (de arriba abajo y de izquierda a derecha)
+    items.sort((a, b) => a.y - b.y || a.x - b.x);
+    const lineas = [];
+    for (const it of items) {
+      const l = lineas.slice(-3).find((x) => Math.abs(x.y - it.y) < Math.max(x.tam, it.tam) * 0.5);
+      if (l) l.items.push(it); else lineas.push({ y: it.y, tam: it.tam, items: [it] });
+    }
+    for (const l of lineas) {
+      l.items.sort((a, b) => a.x - b.x);
+      l.trozos = [];
+      let fin = null;
+      for (const it of l.items) {
+        let s = it.s;
+        // Hueco entre trozos: se añade un espacio si no lo hay
+        if (fin != null && it.x - fin > it.tam * 0.22 && !/\s$/.test(l.trozos.at(-1)?.t || '') && !/^\s/.test(s)) s = ` ${s}`;
+        const ult = l.trozos.at(-1);
+        const tam = Math.round(it.tam * 2) / 2;
+        if (ult && ult.negrita === it.negrita && ult.cursiva === it.cursiva && Math.abs(ult.tam - tam) < 0.6) ult.t += s;
+        else l.trozos.push({ t: s, negrita: it.negrita, cursiva: it.cursiva, tam });
+        fin = it.x + it.ancho;
+      }
+      l.texto = l.trozos.map((r) => r.t).join('');
+      l.x0 = l.items[0].x;
+      l.x1 = Math.max(...l.items.map((it) => it.x + it.ancho));
+      l.tam = mediana(l.items.map((it) => it.tam));
+    }
+    // 2. Fuera los números de página (arriba o abajo del todo)
+    const utiles = lineas.filter((l) => l.texto.trim() && !((l.y < vp.height * 0.08 || l.y > vp.height * 0.92) && NUM_PAGINA.test(l.texto)));
+    caracteres += utiles.reduce((c, l) => c + l.texto.trim().length, 0);
+    // 3. Márgenes del texto en esta página
+    const izq = percentil(utiles.map((l) => l.x0), 0.1);
+    const der = percentil(utiles.map((l) => l.x1), 0.9);
+    const anchoTexto = Math.max(1, der - izq);
+    const centro = (izq + der) / 2;
+    const alineacion = (l) => {
+      const holguraIzq = l.x0 - izq;
+      if (Math.abs((l.x0 + l.x1) / 2 - centro) < anchoTexto * 0.04 && holguraIzq > anchoTexto * 0.08) return 'centro';
+      if (Math.abs(l.x1 - der) < anchoTexto * 0.03 && holguraIzq > anchoTexto * 0.3) return 'derecha';
+      return 'izquierda';
+    };
+    // 4. Párrafos: se juntan las líneas seguidas con el mismo tamaño, alineación y margen
+    const parrafos = [];
+    let actual = null;
+    let previa = null;
+    for (const l of utiles) {
+      const alin = alineacion(l);
+      let nuevo = !actual;
+      if (actual && previa) {
+        const salto = l.y - previa.y;
+        const corta = previa.x1 < der - anchoTexto * 0.12;
+        nuevo = salto > Math.max(previa.tam, l.tam) * 1.75
+          || Math.abs(l.tam - previa.tam) > previa.tam * 0.15
+          || alin !== actual.alinear || alin !== 'izquierda'
+          || (corta && /[.:;!?»”"]\s*$/.test(previa.texto))
+          || previa.x1 < der - anchoTexto * 0.3
+          || VINETA.test(l.texto)
+          // Más metido que la línea anterior: empieza párrafo, salvo que siga el texto de un punto de lista
+          || (l.x0 - previa.x0 > Math.max(10, l.tam * 0.9) && !(actual.xTexto != null && Math.abs(l.x0 - actual.xTexto) < Math.max(6, l.tam * 0.6)));
+      }
+      if (nuevo) {
+        const salto = previa ? l.y - previa.y : 0;
+        // En un punto de lista, dónde empieza el texto tras la viñeta (ahí siguen sus líneas)
+        const xTexto = VINETA.test(l.texto) && l.items.length > 1 ? l.items.find((it, k) => k > 0 && it.s.trim())?.x ?? null : null;
+        actual = {
+          xTexto, alinear: alin, sangria: Math.max(0, Math.round(l.x0 - izq)), lineas: 0, llenas: 0,
+          espacioAntes: previa && salto > l.tam * 1.75 ? Math.min(24, Math.round(salto - l.tam * 1.2)) : 0, trozos: [],
+        };
+        parrafos.push(actual);
+      } else {
+        // Unión entre líneas: guion de fin de línea + minúscula → palabra partida; si no, un espacio
+        const ult = actual.trozos.at(-1);
+        if (ult && /[a-záéíóúñü]-$/i.test(ult.t) && /^[a-záéíóúñü]/.test(l.texto)) ult.t = ult.t.slice(0, -1);
+        else if (ult && !/\s$/.test(ult.t)) ult.t += ' ';
+      }
+      if (!nuevo && previa && previa.x1 >= der - anchoTexto * 0.03) actual.llenas++;
+      actual.lineas++;
+      for (const r of l.trozos) {
+        const ult = actual.trozos.at(-1);
+        if (ult && ult.negrita === r.negrita && ult.cursiva === r.cursiva && Math.abs(ult.tam - r.tam) < 0.6) ult.t += r.t;
+        else actual.trozos.push({ ...r });
+      }
+      previa = l;
+    }
+    // Justificado: párrafos de varias líneas que llegan todas al margen derecho (menos la última)
+    for (const p of parrafos) {
+      if (p.alinear === 'izquierda' && p.lineas >= 3 && p.llenas >= p.lineas - 1) p.alinear = 'justificado';
+      if (p.alinear !== 'izquierda' && p.alinear !== 'justificado') p.sangria = 0;
+      for (const r of p.trozos) r.t = r.t.replace(/\s{2,}/g, ' ');
+      delete p.lineas;
+      delete p.llenas;
+      delete p.xTexto;
+    }
+    paginas.push({ parrafos });
+    page.cleanup();
+  }
+  return { estructura: { paginas }, caracteres, numPaginas: pdf.numPages };
+}
+
+async function vistaConvertir(el, q = {}) {
+  const volver = '#/e/documentos/herramientas';
+  el.innerHTML = `
+    <div class="page-head"><div class="titulo-volver">${botonVolver(volver)}<div><h1>${ico('arrow-left-right')}PDF ↔ Word</h1><div class="sub"><a href="${volver}">Herramientas de documentos</a></div></div></div></div>
+    <section class="seccion cv">
+      <div class="cv-inicio">
+        <div class="cv-sentidos">
+          <div class="cv-sentido">${ico('file')}<span><strong>PDF → Word</strong><small>${t('Para editar el texto. Se mantienen párrafos, títulos, negritas y alineación; las imágenes y tablas no se pasan.')}</small></span></div>
+          <div class="cv-sentido">${ico('file-text')}<span><strong>Word → PDF</strong><small>${t('Para enviarlo o firmarlo tal cual. Admite .docx, .doc, .odt y .rtf.')}</small></span></div>
+        </div>
+        ${campoSubida({ id: 'cvArchivo', accept: '.pdf,.docx,.doc,.odt,.rtf', titulo: 'Elige o arrastra el documento', pista: `PDF o Word · máximo ${MAX_MB} MB` })}
+      </div>
+      <div class="cv-resultado" id="cvResultado" hidden aria-live="polite"></div>
+    </section>`;
+  prepararSubidas(el);
+  const caja = $('#cvResultado', el);
+  const inicio = $('.cv-inicio', el);
+  let origen = {}; // cliente y asunto del documento de Venia que se convierte (para proponerlos al guardar)
+
+  const procesar = async (archivo, nombreBase) => {
+    const ext = (archivo.name.match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase();
+    const aWord = ext === 'pdf';
+    if (!aWord && !DE_WORD.includes(ext)) return toast('Solo se pueden convertir PDF y documentos Word (.docx, .doc, .odt, .rtf)', 'error');
+    if (archivo.size > MAX_MB * 1048576) return toast(`El archivo supera el máximo de ${MAX_MB} MB`, 'error');
+    const base = (nombreBase || archivo.name.replace(/\.[^.]+$/, '')).trim() || 'Documento';
+    inicio.hidden = true;
+    caja.hidden = false;
+    caja.innerHTML = `<div class="cv-progreso"><span class="cv-girando">${ico('refresh-cw')}</span><span id="cvEstado">${t(aWord ? 'Leyendo el PDF…' : 'Convirtiendo a PDF…')}</span></div>`;
+    const estado = (txt) => { const e = $('#cvEstado', caja); if (e) e.textContent = txt; };
+    let blob;
+    const avisos = [];
+    try {
+      if (aWord) {
+        const r = await pdfAEstructura(await archivo.arrayBuffer(), (n, total) => estado(`${t('Leyendo la página')} ${n} ${t('de')} ${total}…`));
+        if (!r.caracteres) throw new Error('Este PDF es una imagen escaneada: no tiene texto que pasar a Word.');
+        if (r.caracteres < r.numPaginas * 40) avisos.push(t('Parte del PDF parece escaneada: solo se ha pasado el texto que se puede leer.'));
+        estado(t('Creando el Word…'));
+        blob = await api('/convertir/a-word', { method: 'POST', body: { estructura: r.estructura, nombre: base }, archivo: true });
+        avisos.push(`${r.numPaginas} ${r.numPaginas === 1 ? t('página') : t('páginas')}. ${t('Revisa el resultado: las imágenes, tablas y columnas no se pasan, y el formato puede variar.')}`);
+      } else {
+        const fd = new FormData();
+        fd.append('nombre', base);
+        fd.append('archivo', archivo, archivo.name);
+        blob = await api('/convertir/a-pdf', { method: 'POST', form: fd, archivo: true });
+      }
+    } catch (err) {
+      caja.innerHTML = `<p class="aviso">${ico('triangle-alert', 'sm')}<span>${esc(err.message || 'No se pudo convertir')}</span></p>
+        <div class="form-acciones"><button type="button" class="btn" data-otro>${ico('arrow-left-right')}${t('Convertir otro')}</button></div>`;
+      $('[data-otro]', caja).onclick = () => vistaConvertir(el);
+      return;
+    }
+    const extFinal = aWord ? '.docx' : '.pdf';
+    caja.innerHTML = `
+      <div class="cv-hecho">
+        <span class="cv-icono">${ico(aWord ? 'file-text' : 'file')}</span>
+        <div><strong>${t(aWord ? 'Listo: ya es un Word' : 'Listo: ya es un PDF')}</strong><small>${esc(archivo.name)} → ${esc(base)}${extFinal} · ${esc(fTam(blob.size))}</small></div>
+      </div>
+      ${avisos.map((a) => `<p class="nota">${ico('triangle-alert', 'sm')}<span>${esc(a)}</span></p>`).join('')}
+      <div class="campo"><label for="cvNombre">${t('Nombre del archivo')}</label><input id="cvNombre" maxlength="150" value="${esc(base)}"></div>
+      <div class="form-acciones">
+        <button type="button" class="btn" data-otro>${ico('arrow-left-right')}${t('Convertir otro')}</button>
+        <button type="button" class="btn" data-guardar-como>${ico('download')}${t('Guardar como…')}</button>
+        <button type="button" class="btn" data-descargar>${ico('download')}${t(aWord ? 'Descargar Word' : 'Descargar PDF')}</button>
+        <button type="button" class="btn primary" data-cliente>${ico('paperclip')}${t('Guardar en un cliente')}</button>
+      </div>`;
+    const nombre = () => `${($('#cvNombre', caja).value.trim() || base).replace(/[\\/:*?"<>|]/g, '-')}${extFinal}`;
+    $('[data-otro]', caja).onclick = () => vistaConvertir(el);
+    $('[data-guardar-como]', caja).onclick = () => guardarComo(nombre(), () => blob).catch((err) => toast(err.message, 'error'));
+    $('[data-descargar]', caja).onclick = () => { descargarBlob(blob, nombre()); toast('Documento descargado'); };
+    $('[data-cliente]', caja).onclick = () => dialogoGuardarEnCliente({
+      nombre: nombre().slice(0, -extFinal.length), crear: async () => blob, ext: extFinal, clienteId: origen.cliente_id, expedienteId: origen.expediente_id, categoria: origen.categoria,
+    });
+  };
+
+  $('#cvArchivo', el).addEventListener('change', (ev) => { const f = ev.target.files[0]; if (f) procesar(f); });
+
+  // Desde la ficha de un documento (?doc=id): se convierte ese documento
+  if (q.doc) {
+    const D = await datos();
+    const doc = D.documentos.find((x) => x.id === Number(q.doc));
+    if (!doc || doc.url) return toast('Ese documento no se puede convertir', 'error');
+    origen = { cliente_id: doc.cliente_id, expediente_id: doc.expediente_id, categoria: doc.categoria };
+    try {
+      const r = await fetch(`/api/documentos/${doc.id}/archivo?descargar`, { credentials: 'same-origin' });
+      if (!r.ok) throw new Error('No se pudo abrir el documento');
+      const ext = extDe(doc);
+      await procesar(new File([await r.blob()], `${doc.nombre}.${ext}`), doc.nombre);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
 }
 
 // ----- Sombrear un archivo suelto (Documentos → «Sombrear»): se sube, se tapa y se descarga o se guarda -----
@@ -4023,6 +4245,8 @@ async function vistaFicha(el, e, id, q = {}) {
     acciones.push(`<a class="btn" href="/api/documentos/${id}/archivo?descargar">${ico('download')}Descargar</a>`);
     acciones.push(`<button type="button" class="btn" data-guardar-como>${ico('download')}Guardar como…</button>`);
     if (puedeSombrear(r)) acciones.push(`<a class="btn" href="#/e/documentos/${id}/sombrear">${ico('file-pen-line')}Sombrear</a>`);
+    if (extDe(r) === 'pdf') acciones.push(`<a class="btn" href="#/e/documentos/convertir?doc=${id}">${ico('arrow-left-right')}Convertir a Word</a>`);
+    else if (DE_WORD.includes(extDe(r))) acciones.push(`<a class="btn" href="#/e/documentos/convertir?doc=${id}">${ico('arrow-left-right')}Convertir a PDF</a>`);
   }
   if (e === 'plazos' && !r.completado) acciones.push(`<button class="btn primary" data-completar>${ico('check')}Marcar como hecho</button>`);
   if (!(e === 'facturas' && r.estado === 'Anulada')) {

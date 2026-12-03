@@ -15,10 +15,11 @@ function ejecutar(cmd, args, opciones) {
   });
 }
 
-export async function docxAPdf(buffer) {
+// `ext`: formato de entrada que LibreOffice Writer sabe abrir (.docx, .doc, .odt, .rtf)
+export async function docxAPdf(buffer, ext = '.docx') {
   const dir = await mkdtemp(join(tmpdir(), 'venia-pdf-'));
   try {
-    const entrada = join(dir, 'documento.docx');
+    const entrada = join(dir, `documento${ext}`);
     await writeFile(entrada, buffer);
     await ejecutar(SOFFICE, [
       '--headless', '--norestore', '--nologo', '--nodefault', '--nolockcheck',

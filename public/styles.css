@@ -1760,3 +1760,22 @@ button.stat-link:active { transform: scale(.98); }
 .ip-opciones { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .9rem; margin-bottom: .5rem; }
 .ip-opciones[hidden], .ip-acciones[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .ip-mini img, .ip-pag { transition: none; } }
+
+/* ---------------- PDF ↔ Word ---------------- */
+.cv-inicio { display: flex; flex-direction: column; gap: 1rem; }
+.cv-inicio[hidden], .cv-resultado[hidden] { display: none; }
+.cv-sentidos { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .75rem; }
+.cv-sentido { display: flex; gap: .75rem; align-items: flex-start; padding: .85rem 1rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.cv-sentido > .ico { flex: none; width: 22px; height: 22px; color: var(--primary-text); margin-top: 2px; }
+.cv-sentido span { display: flex; flex-direction: column; gap: .2rem; }
+.cv-sentido small { color: var(--muted); font-size: .85rem; line-height: 1.4; }
+.cv-resultado { display: flex; flex-direction: column; gap: 1rem; }
+.cv-progreso { display: flex; align-items: center; gap: .75rem; padding: 1.25rem 0; color: var(--text-2); font-weight: 500; }
+.cv-girando { display: grid; place-items: center; color: var(--primary-text); animation: cv-girar 1s linear infinite; }
+@keyframes cv-girar { to { transform: rotate(360deg); } }
+.cv-hecho { display: flex; align-items: center; gap: .9rem; padding: .9rem 1rem; border-radius: var(--radius-sm); background: var(--ok-soft); border: 1px solid #bbf7d0; }
+.cv-hecho strong { display: block; }
+.cv-hecho small { color: var(--text-2); font-size: .85rem; overflow-wrap: anywhere; }
+.cv-icono { width: 2.5rem; height: 2.5rem; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--ok); color: #fff; }
+:root[data-theme="dark"] .cv-hecho { border-color: rgba(74, 222, 128, .3); }
+@media (prefers-reduced-motion: reduce) { .cv-girando { animation-duration: 3s; } }
