@@ -4,6 +4,7 @@
 
 import { ICONOS } from './icons.js';
 import { traducir } from './i18n.js';
+import { calcularPlazo } from './plazos.js';
 
 // ===================== Utilidades =====================
 // Icono SVG de Lucide (public/icons.js). Decorativo: el texto que lo acompaña da el significado.
@@ -63,7 +64,7 @@ const logoPrism4 = (color) => (color === 'auto'
   </span>`);
 // Apartados visibles (Configuración): cada abogado oculta los módulos, bloques y secciones que no usa.
 // Un módulo oculto desaparece de todo el programa; los datos se conservan.
-const MODULOS = new Set(['agenda', 'citas', 'juicios', 'plazos', 'documentos', 'contactos', 'facturas', 'provisiones', 'gastos', 'plantillas']);
+const MODULOS = new Set(['agenda', 'citas', 'juicios', 'plazos', 'documentos', 'contactos', 'facturas', 'provisiones', 'gastos', 'horas', 'plantillas']);
 const ocultos = () => new Set(S.user?.preferencias?.ocultos || []);
 const visible = (clave) => !ocultos().has(clave);
 // Clientes y Asuntos siempre se ven; las plantillas dependen de los documentos
@@ -447,7 +448,7 @@ function htmlNav() {
     ${link('#/', 'layout-dashboard', 'Inicio')}
     ${moduloVisible('agenda') ? link('#/agenda', 'calendar-days', 'Agenda') : ''}
     ${grupo('Despacho', ['clientes', 'expedientes', 'citas', 'juicios', 'plazos', 'documentos', 'contactos'].filter(moduloVisible).map(ent))}
-    ${grupo('Economía', ['facturas', 'pagos', 'provisiones', 'gastos'].filter(moduloVisible).map(ent))}
+    ${grupo('Economía', ['facturas', 'pagos', 'provisiones', 'gastos', 'horas'].filter(moduloVisible).map(ent))}
     ${grupo('Herramientas', [moduloVisible('documentos') && link('#/e/documentos/herramientas', 'toolbox', 'Herramientas de documentos'), moduloVisible('plantillas') && link('#/plantillas', 'file-pen-line', 'Plantillas'), link('#/perfil', 'settings', 'Configuración')])}`;
 }
 
@@ -848,6 +849,8 @@ function shell() {
       <button class="icon-btn" id="menuBtn" aria-label="Abrir menú" aria-controls="nav" aria-expanded="false">${ico('menu', 'lg')}</button>
       <a class="brand" href="#/" aria-label="Venia, inicio">${logoVenia('claro')}</a>
       ${logoPrism4('blanco')}
+      <button type="button" class="icon-btn" data-buscar aria-label="Buscar">${ico('search')}</button>
+      <button type="button" class="icon-btn campana" data-campana aria-label="Avisos" aria-haspopup="true" aria-expanded="false">${ico('bell')}<span class="campana-num" hidden></span></button>
       <div class="zona-usuario"></div>
     </header>
     <nav class="sidebar" id="nav" aria-label="Navegación principal">
@@ -856,13 +859,16 @@ function shell() {
       <div class="nav-pie" id="navPie"></div>
     </nav>
     <div id="backdrop"></div>
-    <div class="barra-superior">${logoPrism4('auto')}<div class="zona-usuario"></div></div>
+    <div class="barra-superior"><button type="button" class="buscar-global" data-buscar>${ico('search', 'sm')}<span>Buscar…</span><kbd>Ctrl K</kbd></button>${logoPrism4('auto')}<button type="button" class="campana" data-campana aria-label="Avisos" aria-haspopup="true" aria-expanded="false">${ico('bell')}<span class="campana-num" hidden></span></button><div class="zona-usuario"></div></div>
+    <div class="avisos-panel" id="avisosPanel" role="dialog" aria-label="Avisos" hidden></div>
     <div class="usuario-menu" id="usuarioMenu" hidden></div>
     <main id="main"></main>
     <div class="banda-soporte" id="bandaSoporte" role="status" hidden></div>`;
   pintarUsuario();
   pintarBandaSoporte();
   pintarPieNav();
+  actualizarAvisos();
+  pintarCronometro();
   $('#menuBtn').onclick = () => {
     const abierto = document.body.classList.toggle('menu-abierto');
     $('#menuBtn').setAttribute('aria-expanded', String(abierto));
@@ -981,15 +987,74 @@ function vistaLogin() {
     const btn = $('#fLogin button');
     btn.disabled = true;
     try {
-      S.user = await api('/auth/login', { method: 'POST', body: { email: $('#lEmail').value, password: $('#lPass').value } });
-      S.schema = await api('/schema');
-      S.soporteEstado = null;
-      actualizarSoporte();
-      go('#/');
+      const r = await api('/auth/login', { method: 'POST', body: { email: $('#lEmail').value, password: $('#lPass').value } });
+      if (r.requiere2fa) return vistaCodigo2fa(r.desafio);
+      await entrarConUsuario(r);
     } catch (e) {
       $('#lErr').textContent = e.message;
       $('#lErr').hidden = false;
       btn.disabled = false;
+    }
+  };
+}
+
+async function entrarConUsuario(u) {
+  S.user = u;
+  S.schema = await api('/schema');
+  S.soporteEstado = null;
+  actualizarSoporte();
+  go('#/');
+}
+
+// Segundo paso al entrar: el código de la app de autenticación (o un código de recuperación)
+function vistaCodigo2fa(desafio) {
+  let recuperacion = false;
+  $('#app').innerHTML = `
+    <div class="auth">
+      <div class="auth-empresa">${logoPrism4('auto')}</div>${ENLACE_WEB}
+      <form class="card auth-card" id="f2fa" novalidate>
+        <div class="auth-logo">${logoVenia('auto')}</div>
+        <h1>${t('Verificación en dos pasos')}</h1>
+        <p class="intro" id="c2Intro">${t('Escribe el código de 6 cifras que aparece en tu app de autenticación.')}</p>
+        <div class="campo"><label for="c2Codigo" id="c2Etiqueta">${t('Código')}</label><input id="c2Codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" required class="c2-codigo"></div>
+        <div class="error" id="c2Err" hidden></div>
+        <button class="btn primary" type="submit">${t('Entrar')}</button>
+        <p class="muted" style="text-align:center;margin:0"><a href="#" id="c2Cambiar">${t('He perdido el móvil: usar un código de recuperación')}</a></p>
+        <p class="muted" style="text-align:center;margin:0"><a href="#/login" id="c2Volver">${t('Volver')}</a></p>
+      </form>
+    </div>`;
+  const inp = $('#c2Codigo');
+  inp.focus();
+  $('#c2Volver').onclick = (ev) => { ev.preventDefault(); vistaLogin(); };
+  $('#c2Cambiar').onclick = (ev) => {
+    ev.preventDefault();
+    recuperacion = !recuperacion;
+    Object.assign(inp, { value: '', maxLength: recuperacion ? 9 : 6, inputMode: recuperacion ? 'text' : 'numeric' });
+    inp.autocomplete = recuperacion ? 'off' : 'one-time-code';
+    inp.removeAttribute('pattern');
+    $('#c2Etiqueta').textContent = t(recuperacion ? 'Código de recuperación' : 'Código');
+    $('#c2Intro').textContent = t(recuperacion ? 'Escribe uno de los códigos de recuperación que guardaste al activar la verificación (por ejemplo, abcd-efgh). Cada uno sirve una sola vez.' : 'Escribe el código de 6 cifras que aparece en tu app de autenticación.');
+    $('#c2Cambiar').textContent = t(recuperacion ? 'Usar el código de la app' : 'He perdido el móvil: usar un código de recuperación');
+    inp.focus();
+  };
+  // Con 6 cifras escritas (o pegadas) se envía solo
+  inp.addEventListener('input', () => { if (!recuperacion && /^\d{6}$/.test(inp.value)) $('#f2fa').requestSubmit(); });
+  $('#f2fa').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const btn = $('#f2fa button[type=submit]');
+    if (!inp.value.trim()) return inp.focus();
+    btn.disabled = true;
+    try {
+      const u = await api('/auth/login/2fa', { method: 'POST', body: { desafio, codigo: inp.value } });
+      if (u.recuperacionUsada) setTimeout(() => toast(t('Has usado un código de recuperación. Si has perdido el móvil, desactiva y vuelve a activar la verificación en Configuración.')), 800);
+      await entrarConUsuario(u);
+    } catch (e) {
+      $('#c2Err').textContent = e.message;
+      $('#c2Err').hidden = false;
+      inp.value = '';
+      inp.focus();
+      btn.disabled = false;
+      if (/Vuelve a (escribir|empezar)/.test(e.message)) setTimeout(vistaLogin, 2500);
     }
   };
 }
@@ -1071,10 +1136,10 @@ async function vistaRestablecer(q = {}) {
     const btn = $('#fRest button');
     btn.disabled = true;
     try {
-      S.user = await api('/auth/restablecer', { method: 'POST', body: { token: q.token, password } });
-      S.schema = await api('/schema');
+      const r = await api('/auth/restablecer', { method: 'POST', body: { token: q.token, password } });
       toast('Contraseña cambiada');
-      go('#/');
+      if (r.requiere2fa) return vistaCodigo2fa(r.desafio);
+      await entrarConUsuario(r);
     } catch (e) {
       error(e.message);
       btn.disabled = false;
@@ -2203,7 +2268,10 @@ async function vistaLista(el, e, q = {}) {
     <div class="page-head">
       <div class="titulo-lista"><h1>${ico(d.icon)}${esc(d.label)} <span class="cuenta">${rows.length}</span></h1>
         ${e === 'clientes' ? `<label class="solo-activos"><input type="checkbox" id="soloActivos"> Mostrar solo activos</label>` : ''}</div>
-      ${e === 'documentos' ? `<div class="acciones">
+      ${e === 'plazos' ? `<div class="acciones">
+        <button type="button" class="btn" data-calcular-plazo>${ico('hourglass')}Calcular plazo</button>
+        <a class="btn primary ocultar-movil" href="#/e/plazos/nuevo">${ico('plus')}${esc(nuevoTxt(d))}</a>
+      </div>` : e === 'documentos' ? `<div class="acciones">
         <a class="btn" href="#/e/documentos/herramientas" title="Sombrear, imágenes a PDF, pedir documentos al cliente…">${ico('toolbox')}Herramientas</a>
         <a class="btn primary ocultar-movil" href="#/e/${e}/nuevo">${ico('plus')}Añadir documento</a>
       </div>` : `<a class="btn primary ocultar-movil" href="#/e/${e}/nuevo">${ico('plus')}${esc(nuevoTxt(d))}</a>`}
@@ -2611,6 +2679,7 @@ function itemRelacionado(D, re, x) {
     const nJust = (D.documentos || []).filter((doc) => doc.gasto_id === x.id).length;
     extra = `${nJust ? `<span class="j-clip" title="${nJust} ${nJust === 1 ? 'justificante' : 'justificantes'}">${ico('paperclip', 'sm')}${nJust}</span>` : ''}${esc(fDinero(x.importe))}`; sub = esc([x.tipo, x.factura_id ? `Facturado en ${refTxt(D, 'facturas', x.factura_id)}` : x.repercutible ? 'Por facturar' : ''].filter(Boolean).join(' · ')); }
   else if (re === 'provisiones') extra = esc(fDinero(x.importe));
+  else if (re === 'horas') { extra = esc(`${fNum(x.horas)} h${x.importe != null ? ` · ${fDinero(x.importe)}` : ''}`); sub = esc(x.factura_id ? `Facturado en ${refTxt(D, 'facturas', x.factura_id)}` : x.facturable ? 'Por facturar' : 'No se factura'); }
   else if (re === 'pagos') { extra = esc(fDinero(x.importe)); sub = x.factura_id ? esc(`Factura ${refTxt(D, 'facturas', x.factura_id)}`) : 'A cuenta'; }
   else if (re === 'expedientes') { extra = badgeEstado(x.estado); sub = esc(x.materia || ''); }
   else if (re === 'plazos') extra = x.completado ? '<span class="badge ok">Hecho</span>' : '';
@@ -2780,7 +2849,7 @@ function vistaPorAsuntos(D, c, abierto) {
   const volver = (expId) => `#/e/clientes/${c.id}?vista=asuntos${expId ? `&asunto=${expId}` : ''}`;
   const asuntos = D.expedientes.filter((x) => x.cliente_id === c.id);
   // Secciones de cada asunto visibles según Configuración
-  const RELACIONADAS = ['plazos', 'juicios', 'citas', 'contactos', 'facturas', 'gastos', 'provisiones'].filter((re) => seccionVisible('asunto', re));
+  const RELACIONADAS = ['plazos', 'juicios', 'citas', 'contactos', 'facturas', 'horas', 'gastos', 'provisiones'].filter((re) => seccionVisible('asunto', re));
   const verDocs = seccionVisible('asunto', 'documentos');
   const bloques = asuntos.map((x, i) => {
     const cuenta = (re) => D[re].filter((y) => y.expediente_id === x.id).length;
@@ -4238,6 +4307,12 @@ async function vistaFicha(el, e, id, q = {}) {
     if (moduloVisible('documentos')) acciones.push(`<button class="btn" data-pedir-docs>${ico('upload')}Pedir documentos</button>`);
   }
   if (e === 'documentos' && r.cliente_id) acciones.push(`<button class="btn" data-email-doc>${ico('send')}Enviar por email</button>`);
+  const firmable = e === 'documentos' && !r.url && ['pdf', ...DE_WORD].includes(extDe(r));
+  if (firmable) acciones.push(`<button class="btn" data-pedir-firma>${ico('signature')}Pedir firma</button>`);
+  if (e === 'expedientes' && moduloVisible('horas')) {
+    const enMarcha = leerCrono()?.expediente_id === r.id;
+    acciones.push(`<button class="btn ${enMarcha ? 'primary' : ''}" data-cronometro>${ico(enMarcha ? 'square' : 'play')}${enMarcha ? 'Parar cronómetro' : 'Empezar cronómetro'}</button>`);
+  }
   if (e === 'documentos' && r.url) {
     acciones.push(`<a class="btn primary" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${ico('external-link')}Abrir en ${esc(servicioEnlace(r.url))}</a>`);
   } else if (e === 'documentos') {
@@ -4285,7 +4360,7 @@ async function vistaFicha(el, e, id, q = {}) {
   if (e === 'documentos' && r.url) {
     cuerpo += seccion('Documento externo', `<p class="enlace-externo">${ico('external-link', 'sm')}<a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${esc(r.url)}</a></p>
       <p class="muted" style="margin:0">Está guardado en ${esc(servicioEnlace(r.url))}. Para verlo necesitas tener acceso a ese sitio.</p>`);
-  } else if (e === 'documentos') cuerpo += seccion('Vista previa', visor(r));
+  } else if (e === 'documentos') cuerpo += `<div id="firmasDoc"></div>${seccion('Vista previa', visor(r))}`;
   // La documentación va primero, justo debajo de los datos.
   // Solo las secciones visibles según Configuración (módulo y sección de esa ficha)
   const ctx = e === 'clientes' ? 'cliente' : e === 'expedientes' ? 'asunto' : null;
@@ -4376,6 +4451,11 @@ async function vistaFicha(el, e, id, q = {}) {
   if (bEmailCli) bEmailCli.onclick = () => dialogoEmail({ tipo: 'documentos', clienteId: r.id, alTerminar: tras });
   const bEmailDoc = $('[data-email-doc]', el);
   if (bEmailDoc) bEmailDoc.onclick = () => dialogoEmail({ tipo: 'documentos', clienteId: r.cliente_id, documentos: [r.id], alTerminar: tras });
+  const bCrono = $('[data-cronometro]', el);
+  if (bCrono) bCrono.onclick = () => { empezarCronometro(r); render({ mantenerScroll: true }); };
+  const bFirma = $('[data-pedir-firma]', el);
+  if (bFirma) bFirma.onclick = () => dialogoPedirFirma(r, D.clientes.find((c) => c.id === r.cliente_id), () => render({ mantenerScroll: true }));
+  if (firmable) pintarFirmasDoc($('#firmasDoc', el), r.id);
   const bPedir = $('[data-pedir-docs]', el);
   if (bPedir) bPedir.onclick = () => dialogoPedirDocumentos(r);
   // Desde el panel («Reclamar») o un enlace: la factura se abre con el email ya preparado
@@ -4553,7 +4633,7 @@ function leerFormulario(form, campos) {
 }
 
 const lineaHTML = (l = {}) => `
-  <div class="linea ${l.suplido ? 'es-suplido' : ''}" data-gasto="${l.gasto_id || ''}">
+  <div class="linea ${l.suplido ? 'es-suplido' : ''}" data-gasto="${l.gasto_id || ''}" data-hora="${l.hora_id || ''}">
     <input class="l-concepto" placeholder="Concepto" value="${esc(l.concepto || '')}" aria-label="Concepto">
     <input class="l-cantidad" type="number" step="any" inputmode="decimal" value="${esc(l.cantidad ?? 1)}" aria-label="Cantidad">
     <input class="l-precio" type="number" step="0.01" inputmode="decimal" value="${esc(l.precio ?? '')}" placeholder="Precio €" aria-label="Precio">
@@ -4568,6 +4648,7 @@ function leerLineas(cont) {
     precio: Number($('.l-precio', row).value || 0),
     suplido: $('.l-suplido', row).checked,
     gasto_id: Number(row.dataset.gasto) || null,
+    hora_id: Number(row.dataset.hora) || null,
   })).filter((l) => l.concepto || l.precio);
 }
 
@@ -4730,6 +4811,7 @@ async function vistaForm(el, e, id, q) {
         <div class="lineas-acciones">
           <button type="button" class="btn small" id="addLinea">${ico('plus', 'sm')}Concepto</button>
           ${moduloVisible('gastos') ? `<button type="button" class="btn small" id="addGastos">${ico('banknote', 'sm')}Añadir gastos pendientes como suplidos</button>` : ''}
+          ${moduloVisible('horas') ? `<button type="button" class="btn small" id="addHoras">${ico('timer', 'sm')}Añadir horas pendientes</button>` : ''}
         </div>
         <small>Marca «Suplido» en los gastos pagados en nombre del cliente (tasas, procurador…): no llevan IVA ni retención.</small>
         <div class="totales" id="totales"></div>
@@ -4814,6 +4896,19 @@ async function vistaForm(el, e, id, q) {
   }
   enlazarClienteAsunto(form);
   if (e === 'pagos') enlazarFactura(form);
+  // Plazo: calcular la fecha de vencimiento
+  const inpFechaPlazo = e === 'plazos' ? form.elements.namedItem('fecha') : null;
+  if (inpFechaPlazo) {
+    inpFechaPlazo.insertAdjacentHTML('afterend', `<button type="button" class="btn small cp-abrir" data-calcular>${ico('hourglass', 'sm')}${t('Calcular la fecha')}</button>`);
+    $('[data-calcular]', form).onclick = () => dialogoCalculadoraPlazos({
+      alUsar: (fecha, texto) => {
+        inpFechaPlazo.value = fecha;
+        const notas = form.elements.namedItem('notas');
+        if (notas && !notas.value.includes('Cómputo:')) notas.value = `${notas.value ? `${notas.value}\n` : ''}Cómputo: ${texto}.`;
+        toast('Fecha de vencimiento puesta');
+      },
+    });
+  }
   if (e === 'facturas' && !bloqueada) prepararFactura(form, D, r);
   const justificantes = conJustificantes ? prepararJustificantes(form) : null;
 
@@ -4896,6 +4991,24 @@ function prepararFactura(form, D, r) {
       cont.insertAdjacentHTML('beforeend', lineaHTML({ concepto: `${g.concepto} (${fFecha(g.fecha)})`, cantidad: 1, precio: g.importe, suplido: true, gasto_id: g.id }));
     }
     toast(`${candidatos.length} gasto${candidatos.length === 1 ? '' : 's'} añadido${candidatos.length === 1 ? '' : 's'} como suplido`);
+    actualizar();
+  };
+
+  // Horas sin facturar del asunto (o del cliente): cada registro, una línea (horas × tarifa)
+  if ($('#addHoras', form)) $('#addHoras', form).onclick = () => {
+    const cli = Number(selCliente.value);
+    const exp = Number(selExp.value);
+    if (!cli && !exp) return toast('Elige primero el cliente o el asunto', 'error');
+    const yaIncluidas = new Set(leerLineas(form).map((l) => l.hora_id).filter(Boolean));
+    const candidatas = D.horas.filter((h) => h.facturable && (!h.factura_id || h.factura_id === r?.id)
+      && !yaIncluidas.has(h.id) && (exp ? h.expediente_id === exp : h.cliente_id === cli));
+    if (!candidatas.length) return toast('No hay horas pendientes de facturar para este cliente o asunto');
+    const sinTarifa = candidatas.filter((h) => h.tarifa == null).length;
+    for (const row of $$('.linea', cont)) if (!$('.l-concepto', row).value && !$('.l-precio', row).value) row.remove();
+    for (const h of [...candidatas].sort((a, b) => a.fecha.localeCompare(b.fecha))) {
+      cont.insertAdjacentHTML('beforeend', lineaHTML({ concepto: `${h.descripcion} (${fFecha(h.fecha)})`, cantidad: h.horas, precio: h.tarifa ?? '', suplido: false, hora_id: h.id }));
+    }
+    toast(`${candidatas.length} ${candidatas.length === 1 ? 'registro de horas añadido' : 'registros de horas añadidos'}${sinTarifa ? `; ${sinTarifa} sin tarifa: pon el precio por hora` : ''}`);
     actualizar();
   };
 
@@ -5555,6 +5668,110 @@ function htmlRecordatorios(c) {
     <p class="muted" style="margin-bottom:0">${t('Solo se reclaman facturas emitidas que siguen sin pagar, a clientes con email y sin la casilla «No enviarle recordatorios de pago automáticos». Se envían entre las 9:00 y las 20:00, con la factura adjunta, y quedan en el historial del cliente. También puedes reclamar a mano con «Reclamar pago» en cada factura.')}</p>`;
 }
 
+// ----- Verificación en dos pasos (Configuración) -----
+function htmlDosPasos(e) {
+  return e.activo ? `
+    <p class="nota ok">${ico('circle-check', 'sm')}<span>${t('Activada: al entrar te pediremos el código de tu app de autenticación.')} ${t('Te quedan')} ${e.codigosRecuperacion} ${t('códigos de recuperación.')}</span></p>
+    <div class="acciones cal-acciones">
+      <button type="button" class="btn" id="dpRecuperacion">${ico('refresh-cw')}${t('Nuevos códigos de recuperación')}</button>
+      <button type="button" class="btn danger" id="dpQuitar">${ico('x')}${t('Desactivar')}</button>
+    </div>`
+    : `
+    <p class="muted" style="margin-top:0">${t('Además de la contraseña, al entrar se pide un código que cambia cada 30 segundos y solo aparece en tu móvil. Aunque alguien sepa tu contraseña, no podrá entrar. Necesitas una app de autenticación gratuita: Google Authenticator, Microsoft Authenticator o similar.')}</p>
+    <button type="button" class="btn primary" id="dpActivar">${ico('shield-check')}${t('Activar la verificación en dos pasos')}</button>`;
+}
+
+function mostrarCodigosRecuperacion(codigos, alCerrar) {
+  const texto = `Códigos de recuperación de Venia (cada uno sirve una sola vez)\r\n\r\n${codigos.join('\r\n')}\r\n`;
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dialogo dlg-codigos';
+  dlg.setAttribute('aria-labelledby', 'dlgTitulo');
+  dlg.innerHTML = `
+    <form novalidate>
+      <h2 id="dlgTitulo" class="dlg-neutro">${ico('key-round')}${t('Guarda tus códigos de recuperación')}</h2>
+      <p>${t('Si pierdes el móvil, podrás entrar con uno de estos códigos (cada uno sirve una vez). Guárdalos en un sitio seguro: no los volveremos a mostrar.')}</p>
+      <ol class="dp-codigos" translate="no">${codigos.map((c) => `<li><code>${esc(c)}</code></li>`).join('')}</ol>
+      <div class="acciones"><button type="button" class="btn" id="dpCopiar">${t('Copiar')}</button><button type="button" class="btn" id="dpDescargar">${ico('download')}${t('Descargar')}</button></div>
+      <label class="check"><input type="checkbox" id="dpGuardados"> ${t('Ya los he guardado')}</label>
+      <div class="dialogo-acciones"><button type="submit" class="btn primary" disabled>${t('Hecho')}</button></div>
+    </form>`;
+  document.body.append(dlg);
+  $('#dpCopiar', dlg).onclick = async () => { try { await navigator.clipboard.writeText(texto); toast('Códigos copiados'); } catch { toast('No se pudieron copiar', 'error'); } };
+  $('#dpDescargar', dlg).onclick = () => descargarBlob(new Blob([texto], { type: 'text/plain;charset=utf-8' }), 'venia-codigos-recuperacion.txt');
+  $('#dpGuardados', dlg).onchange = (ev) => { $('button[type=submit]', dlg).disabled = !ev.target.checked; };
+  $('form', dlg).onsubmit = (ev) => { ev.preventDefault(); dlg.close(); };
+  dlg.addEventListener('cancel', (ev) => { if (!$('#dpGuardados', dlg).checked) ev.preventDefault(); });
+  dlg.addEventListener('close', () => { dlg.remove(); alCerrar?.(); });
+  dlg.showModal();
+}
+
+async function activarDosPasos() {
+  let datosQr;
+  try { datosQr = await api('/auth/2fa/iniciar', { method: 'POST' }); } catch (err) { return toast(err.message, 'error'); }
+  dialogoFormulario({
+    titulo: t('Activar la verificación en dos pasos'), icono: 'shield-check', boton: t('Activar'),
+    cuerpo: `
+      <ol class="dp-pasos">
+        <li>${t('Abre tu app de autenticación y añade una cuenta nueva escaneando este código:')}</li>
+      </ol>
+      <div class="dp-qr">${datosQr.qr}</div>
+      <p class="muted dp-secreto">${t('¿No puedes escanearlo? Escribe esta clave en la app:')} <code translate="no">${esc(datosQr.secreto)}</code></p>
+      <ol class="dp-pasos" start="2"><li>${t('Escribe el código de 6 cifras que te muestra la app:')}</li></ol>
+      <div class="campo"><input id="dpCodigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required class="c2-codigo" aria-label="${t('Código de 6 cifras')}"></div>`,
+    alAbrir: (dlg) => $('#dpCodigo', dlg).focus(),
+    alEnviar: async (form) => {
+      const r = await api('/auth/2fa/activar', { method: 'POST', body: { codigo: $('#dpCodigo', form).value } });
+      toast('Verificación en dos pasos activada');
+      setTimeout(() => mostrarCodigosRecuperacion(r.codigos, () => render({ mantenerScroll: true })), 50);
+    },
+  });
+}
+
+function prepararDosPasos(el) {
+  const b = (id) => $(id, el);
+  if (b('#dpActivar')) b('#dpActivar').onclick = activarDosPasos;
+  if (b('#dpQuitar')) {
+    b('#dpQuitar').onclick = () => dialogoFormulario({
+      titulo: t('Desactivar la verificación en dos pasos'), icono: 'shield-check', boton: t('Desactivar'),
+      cuerpo: `
+        <p>${t('Tu cuenta quedará protegida solo con la contraseña.')}</p>
+        <div class="campo"><label for="dqPass">${t('Tu contraseña')}</label><input id="dqPass" type="password" autocomplete="current-password" required></div>
+        <div class="campo"><label for="dqCodigo">${t('Código de la app (o de recuperación)')}</label><input id="dqCodigo" autocomplete="one-time-code" required></div>`,
+      alEnviar: async (form) => {
+        await api('/auth/2fa/desactivar', { method: 'POST', body: { password: $('#dqPass', form).value, codigo: $('#dqCodigo', form).value } });
+        toast('Verificación en dos pasos desactivada');
+        render({ mantenerScroll: true });
+      },
+    });
+  }
+  if (b('#dpRecuperacion')) {
+    b('#dpRecuperacion').onclick = () => dialogoFormulario({
+      titulo: t('Nuevos códigos de recuperación'), icono: 'key-round', boton: t('Crear códigos nuevos'),
+      cuerpo: `
+        <p>${t('Los códigos anteriores dejarán de valer.')}</p>
+        <div class="campo"><label for="drCodigo">${t('Código de 6 cifras de tu app')}</label><input id="drCodigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required></div>`,
+      alEnviar: async (form) => {
+        const r = await api('/auth/2fa/recuperacion', { method: 'POST', body: { codigo: $('#drCodigo', form).value } });
+        setTimeout(() => mostrarCodigosRecuperacion(r.codigos, () => render({ mantenerScroll: true })), 50);
+      },
+    });
+  }
+  // Exportar todos los datos
+  if (b('#exDescargar')) {
+    b('#exDescargar').onclick = () => dialogoFormulario({
+      titulo: t('Exportar todos mis datos'), icono: 'archive', boton: t('Descargar ZIP'),
+      cuerpo: `
+        <p>${t('Por seguridad, escribe tu contraseña. La descarga puede tardar si tienes muchos documentos.')}</p>
+        <div class="campo"><label for="exPass">${t('Tu contraseña')}</label><input id="exPass" type="password" autocomplete="current-password" required></div>`,
+      alEnviar: async (form) => {
+        const r = await api('/exportar', { method: 'POST', body: { password: $('#exPass', form).value } });
+        descargar(r.url);
+        toast('Preparando la descarga…');
+      },
+    });
+  }
+}
+
 // Apartados plegables de Configuración (cerrados de entrada)
 const CONFIG_ABIERTAS = new Set();
 const plegable = (id, titulo, icon, pista, contenido) => `
@@ -5575,7 +5792,7 @@ function resumenSoporte() {
 }
 
 async function vistaPerfil(el, q = {}) {
-  const [u, estado, ol, fc, correo] = await Promise.all([api('/auth/me'), api('/avisos/estado'), api('/outlook'), api('/festivos/config'), api('/correo')]);
+  const [u, estado, ol, fc, correo, dosPasos] = await Promise.all([api('/auth/me'), api('/avisos/estado'), api('/outlook'), api('/festivos/config'), api('/correo'), api('/auth/2fa')]);
   S.user = u;
   // El pie del menú (primeros pasos) usa este mismo estado del correo
   S.cache.correoEstado = Promise.resolve(correo);
@@ -5630,6 +5847,10 @@ async function vistaPerfil(el, q = {}) {
         <p class="muted">Para cambiar el enlace o pasar a otro calendario, elige el proveedor:</p>` : ''}
       ${conectorCalendario(ol)}`)}
     ${plegable('festivos', 'Festivos de la agenda', 'party-popper', resumenFestivos, htmlFestivosConfig(fc))}
+    ${plegable('dospasos', 'Verificación en dos pasos', 'shield-check', dosPasos.activo ? 'Activada' : 'Desactivada', htmlDosPasos(dosPasos))}
+    ${plegable('exportar', 'Exportar mis datos', 'archive', 'Todo en un ZIP: datos y documentos', `
+      <p class="muted" style="margin-top:0">Descarga una copia de todo lo tuyo: clientes, asuntos, agenda, facturas y demás (en Excel y en JSON), todos los documentos de cada cliente y tus plantillas. Sirve como copia de seguridad o para llevarte tus datos a otro programa.</p>
+      <button type="button" class="btn" id="exDescargar">${ico('download')}Descargar todo (ZIP)</button>`)}
     ${plegable('soporte', 'Acceso de soporte', 'headset', resumenSoporte(), `
       <p class="muted" style="margin-top:0">Un administrador de Venia solo puede entrar en tu cuenta si tú lo apruebas, durante el tiempo que elijas. Todo lo que haga queda registrado.</p>
       <a class="btn" href="#/soporte">${ico('history', 'sm')}Ver solicitudes e historial</a>`)}
@@ -5702,6 +5923,7 @@ async function vistaPerfil(el, q = {}) {
   prepararFestivos($('#festivos', el));
   if (q.seccion === 'festivos') setTimeout(() => document.getElementById('festivos')?.scrollIntoView({ block: 'start' }), 0);
   $('#bTutorial', el).onclick = () => iniciarTutorial();
+  prepararDosPasos(el);
   // Correo propio y recordatorios de pago
   prepararCorreo(el, correo);
   const fRec = $('#fRecordatorios', el);
@@ -5827,6 +6049,96 @@ async function dialogoEmail({ tipo, clienteId, facturaId, documentos = [], alTer
   };
   dlg.showModal();
   $(b.para ? '#emMensaje' : '#emPara', dlg).focus();
+}
+
+// ----- Firma electrónica (server/firmas.js) -----
+const fechaMsCorta = (ms) => fFecha(new Date(ms).toISOString().slice(0, 10));
+async function pintarFirmasDoc(caja, docId) {
+  if (!caja) return;
+  let lista = [];
+  try { lista = await api(`/documentos/${docId}/firmas`); } catch { return; }
+  if (!lista.length) return;
+  caja.innerHTML = seccion('Firma', `<div class="fd-lista">${lista.map((f) => {
+    const estado = f.estado === 'firmada' ? ['ok', 'Firmado'] : f.estado === 'anulada' ? ['', 'Anulada'] : f.vigente ? ['warn', 'Pendiente'] : ['', 'Caducada'];
+    return `<div class="fd-fila"><span class="badge ${estado[0]}">${t(estado[1])}</span>
+      <span class="fd-texto">${esc(f.nombre)} &lt;${esc(f.email)}&gt; · ${f.estado === 'firmada' ? `${t('firmó el')} ${esc(fFechaHora(new Date(f.firmada).toLocaleString('sv-SE').slice(0, 16).replace(' ', 'T')))}` : `${t('pedida el')} ${esc(fFecha(f.creada))}${f.vigente ? ` · ${t('vale hasta el')} ${fechaMsCorta(f.caduca)}` : ''}`}</span>
+      ${f.documento_firmado_id ? `<a class="btn small" href="#/e/documentos/${f.documento_firmado_id}">${ico('file-text', 'sm')}${t('Ver el firmado')}</a>` : ''}
+      ${f.vigente ? `<button type="button" class="btn small" data-anular-firma="${f.id}">${t('Anular')}</button>` : ''}</div>`;
+  }).join('')}</div>`, { icon: 'signature' });
+  for (const b of $$('[data-anular-firma]', caja)) {
+    b.onclick = async () => {
+      if (!(await confirmar(t('¿Anular esta petición de firma? El enlace dejará de servir.')))) return;
+      try { await api(`/firmas/${b.dataset.anularFirma}`, { method: 'DELETE' }); toast('Petición de firma anulada'); pintarFirmasDoc(caja, docId); } catch (err) { toast(err.message, 'error'); }
+    };
+  }
+}
+
+async function dialogoPedirFirma(doc, cliente, alTerminar) {
+  let correo = { conectado: false };
+  try { correo = await api('/correo'); } catch { /* sin correo: solo enlace */ }
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dialogo dlg-pedir';
+  dlg.setAttribute('aria-labelledby', 'dlgTitulo');
+  dlg.innerHTML = `
+    <form novalidate>
+      <h2 id="dlgTitulo" class="dlg-neutro">${ico('signature')}${t('Pedir firma de')} «${esc(doc.nombre)}»</h2>
+      <div class="pd-paso1">
+        <p class="muted" style="margin:0">${t('Quien firma recibe un enlace, lee el documento, confirma su email con un código y firma con el dedo o el ratón. El documento firmado, con su hoja de pruebas, se guarda en la documentación del cliente.')}</p>
+        <div class="pd-fila">
+          <div class="campo"><label for="pfNombre">${t('Nombre de quien firma')}</label><input id="pfNombre" required maxlength="150" value="${esc(cliente?.nombre || '')}"></div>
+          <div class="campo"><label for="pfEmail">Email</label><input id="pfEmail" type="email" required value="${esc(cliente?.email || '')}"></div>
+        </div>
+        <div class="campo"><label for="pfMensaje">${t('Mensaje (opcional)')}</label><textarea id="pfMensaje" rows="2" maxlength="1000" placeholder="${t('Te envío la hoja de encargo para que la firmes.')}"></textarea></div>
+        <div class="pd-fila">
+          <div class="campo"><label for="pfDias">${t('El enlace vale')}</label><select id="pfDias">${[[7, '1 semana'], [15, '15 días'], [30, '30 días']].map(([d, x]) => `<option value="${d}" ${d === 15 ? 'selected' : ''}>${t(x)}</option>`).join('')}</select></div>
+        </div>
+        <label class="check"><input type="checkbox" id="pfEnviar" ${correo.conectado ? 'checked' : 'disabled'}> ${t('Enviárselo por email desde mi correo')}</label>
+        ${correo.conectado ? '' : `<p class="muted" style="margin:0">${t('Para enviarlo por email desde Venia, conecta tu correo en')} <a href="#/perfil?seccion=correo">${t('Configuración → Correo')}</a>. ${t('Mientras, copia el enlace y mándalo por WhatsApp o como prefieras.')}</p>`}
+      </div>
+      <div class="pd-paso2" hidden></div>
+      <div class="dialogo-acciones">
+        <button type="button" class="btn" data-cancelar>${t('Cerrar')}</button>
+        <button type="submit" class="btn primary" id="pfCrear">${ico('signature')}${t('Pedir firma')}</button>
+      </div>
+    </form>`;
+  document.body.append(dlg);
+  const form = $('form', dlg);
+  let creada = false;
+  $('[data-cancelar]', dlg).onclick = () => dlg.close();
+  dlg.addEventListener('close', () => { dlg.remove(); if (creada) alTerminar?.(); });
+  dlg.addEventListener('click', (ev) => { if (ev.target === dlg) dlg.close(); });
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    if (!form.reportValidity()) return;
+    const btn = $('#pfCrear', dlg);
+    btn.disabled = true;
+    btn.innerHTML = `${ico('signature')}${t('Preparando…')}`;
+    let f;
+    try {
+      f = await api(`/documentos/${doc.id}/firma`, { method: 'POST', body: { nombre: $('#pfNombre', dlg).value, email: $('#pfEmail', dlg).value, mensaje: $('#pfMensaje', dlg).value, dias: Number($('#pfDias', dlg).value), enviar: $('#pfEnviar', dlg).checked } });
+    } catch (err) {
+      toast(err.message, 'error');
+      btn.disabled = false;
+      btn.innerHTML = `${ico('signature')}${t('Pedir firma')}`;
+      return;
+    }
+    creada = true;
+    const pila = String(f.nombre).trim().split(/\s+/)[0];
+    // Mensaje para quien firma: siempre en español
+    const texto = `Hola, ${pila}:\n\nTe envío el documento «${doc.nombre}» para que lo firmes. Puedes leerlo y firmarlo desde el móvil en este enlace:\n${f.url}\n\nEl enlace vale hasta el ${fechaMsCorta(f.caduca)}.\n\nUn saludo,`;
+    const tel = String(cliente?.telefono || '').replace(/[^\d+]/g, '').replace(/^\+/, '').replace(/^00/, '');
+    const telWa = /^[6789]\d{8}$/.test(tel) ? `34${tel}` : tel;
+    $('.pd-paso1', dlg).hidden = true;
+    btn.hidden = true;
+    const paso2 = $('.pd-paso2', dlg);
+    paso2.hidden = false;
+    paso2.innerHTML = `
+      <p class="nota ok">${ico('circle-check', 'sm')}<span>${f.enviado ? `${t('Enviado a')} ${esc(f.email)}. ${t('Te avisaremos cuando firme.')}` : t('Petición creada. Manda el enlace a quien firma:')}</span></p>
+      <div class="pd-url"><input id="pfUrl" readonly value="${esc(f.url)}" aria-label="${t('Enlace para firmar')}"><button type="button" class="btn" id="pfCopiar">${t('Copiar')}</button></div>
+      <div class="pd-botones"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/${telWa && telWa.length >= 9 ? telWa : ''}?text=${encodeURIComponent(texto)}">${ico('message-circle')}WhatsApp</a></div>`;
+    $('#pfCopiar', dlg).onclick = async () => { try { await navigator.clipboard.writeText(f.url); } catch { $('#pfUrl', dlg).select(); document.execCommand('copy'); } toast('Enlace copiado'); };
+  };
+  dlg.showModal();
 }
 
 // Enlace para que el cliente suba documentos sin cuenta (server/enlaces.js)
@@ -6252,6 +6564,274 @@ function enlazarAccesos(el, usuarios) {
   }
 }
 
+// ===================== Cronómetro de horas por asunto =====================
+// Se guarda en el navegador (sigue aunque se recargue o se cambie de pantalla). Al pararlo se abre un
+// registro de horas con el tiempo redondeado hacia arriba a décimas de hora (tramos de 6 minutos).
+const CLAVE_CRONO = 'venia-cronometro';
+const leerCrono = () => { try { return JSON.parse(localStorage.getItem(CLAVE_CRONO) || 'null'); } catch { return null; } };
+let tictac = 0;
+function pintarCronometro() {
+  const c = leerCrono();
+  let el = $('#cronometro');
+  if (!c || !S.user) { el?.remove(); clearInterval(tictac); tictac = 0; return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'cronometro';
+    el.className = 'cronometro';
+    el.setAttribute('role', 'status');
+    document.body.append(el);
+  }
+  const pintar = () => {
+    const s = Math.max(0, Math.floor((Date.now() - c.inicio) / 1000));
+    const hh = Math.floor(s / 3600);
+    const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+    const ss = String(s % 60).padStart(2, '0');
+    const tiempo = $('.cr-tiempo', el);
+    if (tiempo) tiempo.textContent = `${hh}:${mm}:${ss}`;
+  };
+  el.innerHTML = `
+    <span class="cr-punto" aria-hidden="true"></span>
+    <a class="cr-asunto" href="#/e/expedientes/${c.expediente_id}" title="${esc(c.titulo || '')}"><span class="cr-tiempo">0:00:00</span><span class="cr-nombre">${esc(c.numero || c.titulo || '')}</span></a>
+    <button type="button" class="btn small cr-parar" data-parar-crono>${ico('square', 'sm')}${t('Parar')}</button>`;
+  pintar();
+  clearInterval(tictac);
+  tictac = setInterval(pintar, 1000);
+}
+function empezarCronometro(asunto) {
+  const c = leerCrono();
+  if (c && c.expediente_id !== asunto.id) return toast(`Ya hay un cronómetro en marcha en ${c.numero || 'otro asunto'}. Páralo primero.`, 'error');
+  if (c) return pararCronometro();
+  try { localStorage.setItem(CLAVE_CRONO, JSON.stringify({ expediente_id: asunto.id, numero: asunto.numero, titulo: asunto.titulo, inicio: Date.now() })); } catch { return toast('Este navegador no deja guardar el cronómetro', 'error'); }
+  pintarCronometro();
+  toast('Cronómetro en marcha');
+}
+function pararCronometro() {
+  const c = leerCrono();
+  if (!c) return;
+  const minutos = (Date.now() - c.inicio) / 60000;
+  const horas = Math.max(0.1, Math.ceil(minutos / 6) / 10);
+  localStorage.removeItem(CLAVE_CRONO);
+  pintarCronometro();
+  go(`#/e/horas/nuevo?${new URLSearchParams({ expediente_id: c.expediente_id, horas: String(horas), volver: `#/e/expedientes/${c.expediente_id}` })}`);
+  toast(`${Math.round(minutos)} min → ${fNum(horas)} h. ${t('Escribe qué has hecho y guarda.')}`);
+}
+// Otra pestaña lo arranca o lo para
+addEventListener('storage', (ev) => { if (ev.key === CLAVE_CRONO) pintarCronometro(); });
+
+// ===================== Avisos (campana) =====================
+const ICONO_AVISO = { documento: 'upload', firma: 'signature', recordatorio: 'mail', error: 'triangle-alert', info: 'bell' };
+function haceTiempo(iso) {
+  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (min < 1) return t('ahora');
+  if (min < 60) return t(`hace ${min} min`);
+  const h = Math.round(min / 60);
+  if (h < 24) return t(`hace ${h} h`);
+  return fFechaHora(new Date(iso).toLocaleString('sv-SE').slice(0, 16).replace(' ', 'T'));
+}
+async function actualizarAvisos() {
+  if (!S.user || !$('#main')) return;
+  try { S.avisos = await api('/notificaciones'); } catch { return; }
+  const n = S.avisos.sinLeer;
+  for (const c of $$('[data-campana]')) {
+    const num = $('.campana-num', c);
+    num.hidden = !n;
+    num.textContent = n > 9 ? '9+' : String(n);
+    c.setAttribute('aria-label', n ? `${t('Avisos')}: ${n} ${t('sin leer')}` : t('Avisos'));
+  }
+  if (!$('#avisosPanel')?.hidden) pintarAvisos();
+}
+function pintarAvisos() {
+  const panel = $('#avisosPanel');
+  const lista = S.avisos?.lista || [];
+  panel.innerHTML = `
+    <div class="ap-cab"><strong>${t('Avisos')}</strong></div>
+    ${lista.length ? `<div class="ap-lista">${lista.map((a) => `
+      <a class="ap-item ${a.leida ? '' : 'nuevo'} ap-${esc(a.tipo)}" href="${esc(a.enlace || '#/')}" data-aviso="${a.id}">
+        <span class="ap-icono">${ico(ICONO_AVISO[a.tipo] || 'bell', 'sm')}</span>
+        <span class="ap-texto"><span>${esc(a.texto)}</span><small>${esc(haceTiempo(a.creada))}</small></span>
+      </a>`).join('')}</div>`
+    : `<p class="ap-vacio muted">${t('No tienes avisos. Aquí verás cuando un cliente suba documentos o firme, y los recordatorios de pago que se envíen.')}</p>`}`;
+}
+function cerrarAvisos() {
+  const panel = $('#avisosPanel');
+  if (!panel || panel.hidden) return;
+  panel.hidden = true;
+  for (const c of $$('[data-campana]')) c.setAttribute('aria-expanded', 'false');
+}
+async function abrirAvisos(boton) {
+  const panel = $('#avisosPanel');
+  if (!panel.hidden) return cerrarAvisos();
+  if (!S.avisos) await actualizarAvisos();
+  pintarAvisos();
+  const r = boton.getBoundingClientRect();
+  panel.style.top = `${Math.round(r.bottom + 8)}px`;
+  panel.style.right = `${Math.max(8, Math.round(innerWidth - r.right))}px`;
+  panel.hidden = false;
+  boton.setAttribute('aria-expanded', 'true');
+  // Al abrirlos, los nuevos pasan a leídos (se siguen viendo marcados hasta cerrar)
+  if (S.avisos?.sinLeer) {
+    api('/notificaciones/leidas', { method: 'POST', body: {} }).catch(() => {});
+    S.avisos.sinLeer = 0;
+    for (const c of $$('[data-campana] .campana-num')) c.hidden = true;
+    setTimeout(() => { for (const a of S.avisos?.lista || []) a.leida = true; }, 0);
+  }
+}
+
+// ===================== Buscador global (Ctrl+K o «/») =====================
+// Busca en todo lo del abogado a la vez (con los datos que la app ya tiene cargados), sin tildes ni mayúsculas.
+const ORDEN_BUSQUEDA = ['clientes', 'expedientes', 'documentos', 'facturas', 'citas', 'juicios', 'plazos', 'contactos', 'gastos', 'horas', 'pagos', 'provisiones'];
+let buscadorAbierto = false;
+async function dialogoBuscar() {
+  if (buscadorAbierto) return;
+  buscadorAbierto = true;
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dialogo dlg-buscar';
+  dlg.setAttribute('aria-label', t('Buscar en Venia'));
+  dlg.innerHTML = `
+    <div class="bg-cab">${ico('search')}<input type="search" id="bgTexto" placeholder="${t('Busca clientes, asuntos, documentos, facturas…')}" aria-label="${t('Buscar en Venia')}" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="bgLista"><kbd>Esc</kbd></div>
+    <div class="bg-lista" id="bgLista" role="listbox"><p class="bg-vacio muted">${t('Escribe para buscar.')}</p></div>`;
+  document.body.append(dlg);
+  dlg.addEventListener('close', () => { dlg.remove(); buscadorAbierto = false; });
+  dlg.addEventListener('click', (ev) => { if (ev.target === dlg) dlg.close(); });
+  dlg.showModal();
+  const inp = $('#bgTexto', dlg);
+  const lista = $('#bgLista', dlg);
+  inp.focus();
+  let D;
+  try { D = await datos(); } catch (err) { lista.innerHTML = `<p class="bg-vacio">${esc(err.message)}</p>`; return; }
+  const entidades = ORDEN_BUSQUEDA.filter((e) => D[e] && S.schema.entities[e] && moduloVisible(e));
+  // Texto de cada registro, preparado una vez
+  const indice = entidades.flatMap((e) => D[e].map((r) => ({ e, r, nombre: norm(nombre(e, r, false)), todo: norm(textoBusqueda(e, r, D)) })));
+  let resultados = [];
+  let activo = 0;
+  const pintar = () => {
+    const q = norm(inp.value.trim());
+    if (!q) { lista.innerHTML = `<p class="bg-vacio muted">${t('Escribe para buscar.')}</p>`; resultados = []; return; }
+    const palabras = q.split(/\s+/);
+    const puntuados = [];
+    for (const x of indice) {
+      if (!palabras.every((p) => x.todo.includes(p))) continue;
+      // Primero lo que coincide en el nombre, y mejor si empieza por lo buscado
+      const puntos = (x.nombre.startsWith(q) ? 3 : 0) + (palabras.every((p) => x.nombre.includes(p)) ? 2 : 0);
+      puntuados.push({ ...x, puntos });
+    }
+    puntuados.sort((a, b) => b.puntos - a.puntos || entidades.indexOf(a.e) - entidades.indexOf(b.e));
+    const porEntidad = {};
+    resultados = puntuados.filter((x) => (porEntidad[x.e] = (porEntidad[x.e] || 0) + 1) <= 6).slice(0, 30);
+    activo = 0;
+    if (!resultados.length) { lista.innerHTML = `<p class="bg-vacio muted">${t('Nada encontrado con')} «${esc(inp.value.trim())}».</p>`; return; }
+    lista.innerHTML = resultados.map((x, i) => {
+      const d = def(x.e);
+      const cliente = x.e !== 'clientes' && x.r.cliente_id ? refTxt(D, 'clientes', x.r.cliente_id) : '';
+      const fecha = d.fields.find((f) => f.type === 'date' || f.type === 'datetime');
+      const sub = [t(d.singular), cliente, fecha && x.r[fecha.name] ? (x.r[fecha.name].length > 10 ? fFechaHora(x.r[fecha.name]) : fFecha(x.r[fecha.name])) : '', x.e === 'clientes' ? x.r.nif : ''].filter(Boolean).join(' · ');
+      return `<a class="bg-item" role="option" id="bgOp${i}" aria-selected="${i === 0}" href="#/e/${x.e}/${x.r.id}">
+        <span class="bg-icono">${ico(d.icon)}</span><span class="bg-texto"><strong>${esc(nombre(x.e, x.r, false) || '—')}</strong><small>${esc(sub)}</small></span></a>`;
+    }).join('');
+    inp.setAttribute('aria-activedescendant', 'bgOp0');
+  };
+  const marcar = (i) => {
+    const items = $$('.bg-item', lista);
+    if (!items.length) return;
+    activo = (i + items.length) % items.length;
+    items.forEach((it, k) => it.setAttribute('aria-selected', String(k === activo)));
+    items[activo].scrollIntoView({ block: 'nearest' });
+    inp.setAttribute('aria-activedescendant', items[activo].id);
+  };
+  inp.addEventListener('input', pintar);
+  inp.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowDown') { ev.preventDefault(); marcar(activo + 1); }
+    else if (ev.key === 'ArrowUp') { ev.preventDefault(); marcar(activo - 1); }
+    else if (ev.key === 'Enter') { ev.preventDefault(); const it = $$('.bg-item', lista)[activo]; if (it) { dlg.close(); go(it.getAttribute('href')); } }
+  });
+  lista.addEventListener('click', (ev) => { if (ev.target.closest('.bg-item')) dlg.close(); });
+  pintar();
+}
+
+// ===================== Calculadora de plazos procesales =====================
+// Cómputo (arts. 130, 133 y 135 LEC; 182 y 183 LOPJ): se empieza a contar el día siguiente a la notificación.
+// Inhábiles: sábados, domingos, 24 y 31 de diciembre, festivos del despacho (nacionales, autonómicos y locales
+// de Configuración) y, si se marca, agosto. Por días hábiles se saltan; por días naturales o por meses, si el
+// último día es inhábil se pasa al siguiente hábil. Se puede presentar hasta las 15:00 del día hábil siguiente.
+// La lógica del cómputo está en plazos.js (se puede probar aparte)
+
+async function festivosParaPlazo(desde) {
+  const y = Number(desde.slice(0, 4));
+  try {
+    const r = await api(`/festivos?anios=${y},${y + 1},${y + 2}`);
+    return new Map(r.festivos.map((f) => [f.fecha, f.nombre]));
+  } catch {
+    return new Map();
+  }
+}
+
+// alUsar(fecha, descripcion): si se pasa, el resultado tiene «Usar esta fecha» (formulario de plazo)
+function dialogoCalculadoraPlazos({ alUsar, desde = hoy() } = {}) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dialogo dlg-plazos';
+  dlg.setAttribute('aria-labelledby', 'dlgTitulo');
+  dlg.innerHTML = `
+    <form novalidate>
+      <h2 id="dlgTitulo" class="dlg-neutro">${ico('hourglass')}${t('Calcular un plazo')}</h2>
+      <div class="cp-fila">
+        <div class="campo"><label for="cpDesde">${t('Notificado el')}</label><input type="date" id="cpDesde" required value="${esc(desde)}"></div>
+        <div class="campo"><label for="cpCantidad">${t('Plazo')}</label><input type="number" id="cpCantidad" required min="1" max="999" value="20" inputmode="numeric"></div>
+        <div class="campo"><label for="cpUnidad">${t('En')}</label><select id="cpUnidad">
+          <option value="habiles">${t('días hábiles')}</option><option value="naturales">${t('días naturales')}</option>
+          <option value="meses">${t('meses')}</option><option value="anios">${t('años')}</option></select></div>
+      </div>
+      <label class="check"><input type="checkbox" id="cpAgosto" checked> ${t('Agosto inhábil (civil, contencioso, social)')}</label>
+      <div class="cp-resultado" id="cpResultado" aria-live="polite"></div>
+      <p class="muted cp-nota">${t('Cuenta desde el día siguiente a la notificación y descuenta sábados, domingos, 24 y 31 de diciembre, agosto si está marcado y los festivos de tu despacho (Configuración → Festivos). Revisa siempre el cómputo: no conoce suspensiones ni festivos que no hayas añadido.')}</p>
+      <div class="dialogo-acciones">
+        <button type="button" class="btn" data-cancelar>${t('Cerrar')}</button>
+        <button type="button" class="btn primary" id="cpUsar" hidden>${ico('check')}${t(alUsar ? 'Usar esta fecha' : 'Crear el plazo')}</button>
+      </div>
+    </form>`;
+  document.body.append(dlg);
+  let ultimo = null;
+  let festivos = new Map();
+  let anioFestivos = null;
+  const calcular = async () => {
+    const desdeV = $('#cpDesde', dlg).value;
+    const cantidad = Math.round(Number($('#cpCantidad', dlg).value));
+    const caja = $('#cpResultado', dlg);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(desdeV) || !(cantidad >= 1 && cantidad <= 999)) { caja.innerHTML = ''; $('#cpUsar', dlg).hidden = true; return; }
+    if (anioFestivos !== desdeV.slice(0, 4)) { anioFestivos = desdeV.slice(0, 4); festivos = await festivosParaPlazo(desdeV); }
+    const unidad = $('#cpUnidad', dlg).value;
+    const r = calcularPlazo({ desde: desdeV, cantidad, unidad, agostoInhabil: $('#cpAgosto', dlg).checked, festivos });
+    const findes = r.saltados.filter((s) => s.motivo === 'fin de semana').length;
+    const agosto = r.saltados.filter((s) => s.motivo === 'agosto').length;
+    const otros = r.saltados.filter((s) => s.motivo !== 'fin de semana' && s.motivo !== 'agosto');
+    const nombreUnidad = { habiles: 'días hábiles', naturales: 'días naturales', meses: cantidad === 1 ? 'mes' : 'meses', anios: cantidad === 1 ? 'año' : 'años' }[unidad];
+    ultimo = { fecha: r.vence, texto: `${cantidad} ${nombreUnidad} desde la notificación del ${fFecha(desdeV)}` };
+    caja.innerHTML = `
+      <div class="cp-vence"><span>${t('Vence el')}</span><strong>${esc(fechaLarga(r.vence))}</strong></div>
+      <p class="cp-presentar">${ico('clock', 'sm')}<span>${t('Se puede presentar hasta las 15:00 del')} <strong>${esc(fechaLarga(r.presentarHasta))}</strong> (art. 135 LEC).</span></p>
+      ${r.saltados.length || r.prorroga ? `<details class="cp-detalle"><summary>${t('Días descontados')}</summary><ul>
+        ${findes ? `<li>${findes} ${t(findes === 1 ? 'día de fin de semana' : 'días de fin de semana')}</li>` : ''}
+        ${agosto ? `<li>${agosto} ${t('días de agosto')}</li>` : ''}
+        ${otros.map((s) => `<li>${esc(fFecha(s.fecha))}: ${esc(s.motivo)}</li>`).join('')}
+        ${r.prorroga ? `<li>${t('El último día')} (${esc(fFecha(r.prorroga.de))}) ${t('era inhábil')} (${esc(r.prorroga.motivo)}): ${t('pasa al siguiente hábil')}</li>` : ''}
+      </ul></details>` : ''}`;
+    $('#cpUsar', dlg).hidden = false;
+  };
+  dlg.addEventListener('input', calcular);
+  dlg.addEventListener('change', calcular);
+  $('[data-cancelar]', dlg).onclick = () => dlg.close();
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', (ev) => { if (ev.target === dlg) dlg.close(); });
+  $('#cpUsar', dlg).onclick = () => {
+    if (!ultimo) return;
+    dlg.close();
+    if (alUsar) alUsar(ultimo.fecha, ultimo.texto);
+    else go(`#/e/plazos/nuevo?${new URLSearchParams({ fecha: ultimo.fecha, notas: `Cómputo: ${ultimo.texto}.` })}`);
+  };
+  dlg.showModal();
+  calcular();
+  $('#cpCantidad', dlg).focus();
+}
+
 // ===================== Tutorial: recorrido de bienvenida =====================
 // Sale solo la primera vez (preferencia «tutorial») y se repite desde Configuración.
 // Cada paso puede ir a una pantalla (ruta) y señalar un elemento (sel); si no lo encuentra, la tarjeta va centrada.
@@ -6475,6 +7055,26 @@ async function iniciar() {
     render();
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarMenu(); });
+  document.addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-calcular-plazo]')) dialogoCalculadoraPlazos();
+    if (ev.target.closest('[data-buscar]')) dialogoBuscar();
+    if (ev.target.closest('[data-parar-crono]')) pararCronometro();
+    const campana = ev.target.closest('[data-campana]');
+    if (campana) { abrirAvisos(campana); return; }
+    // Clic en un aviso o fuera del panel: se cierra
+    if (ev.target.closest('.ap-item') || !ev.target.closest('#avisosPanel')) cerrarAvisos();
+  });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') cerrarAvisos(); });
+  setInterval(actualizarAvisos, 60_000);
+  // Buscador: Ctrl+K (o Cmd+K) en cualquier sitio, o «/» si no se está escribiendo
+  document.addEventListener('keydown', (ev) => {
+    if (!S.user || !$('#main')) return;
+    const escribiendo = ev.target.closest?.('input, textarea, select, [contenteditable]');
+    if (((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') || (ev.key === '/' && !escribiendo && !document.querySelector('dialog[open]'))) {
+      ev.preventDefault();
+      dialogoBuscar();
+    }
+  });
   await render();
   try {
     const aviso = sessionStorage.getItem('venia-aviso');

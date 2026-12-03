@@ -12,6 +12,7 @@ import { huella } from './auth.js';
 import { subida, crearDocumento, TIPOS, MAX_MB } from './documentos.js';
 import { smtpConfigurado, transporte } from './avisos.js';
 import { HttpError, fechaCorta, ahoraISO } from './util.js';
+import { notificar } from './notificaciones.js';
 
 export const MAX_ARCHIVOS_ENLACE = 30;
 const nombrePila = (n) => String(n || '').trim().split(/\s+/)[0] || '';
@@ -141,5 +142,6 @@ subidaPublicaRouter.post('/subida/:token', (req, _res, next) => {
   await db.run('UPDATE documentos SET creado_por = ? WHERE id = ? AND user_id = ?', 'El cliente (con enlace)', doc.id, e.user_id);
   await db.run('UPDATE enlaces_subida SET subidos = subidos + 1, ultimo = ? WHERE id = ?', ahoraISO(), e.id);
   avisarAbogado(e, nombre);
+  await notificar(e.user_id, { tipo: 'documento', texto: `${e.cliente.nombre} ha subido «${nombre}» con el enlace que le enviaste`, enlace: `#/e/documentos/${doc.id}` });
   res.status(201).json({ ok: true, nombre, quedan: Math.max(0, MAX_ARCHIVOS_ENLACE - e.subidos - 1) });
 });

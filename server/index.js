@@ -19,6 +19,9 @@ import { publicoRouter } from './publico.js';
 import { correoRouter, iniciarRecordatorios } from './correo.js';
 import { enlacesRouter, subidaPublicaRouter } from './enlaces.js';
 import { convertirRouter } from './convertir.js';
+import { notificacionesRouter, iniciarNotificaciones } from './notificaciones.js';
+import { exportarRouter } from './exportar.js';
+import { firmasRouter, firmaPublicaRouter, iniciarFirmas } from './firmas.js';
 import { HttpError } from './util.js';
 import { traducir } from '../public/i18n.js';
 
@@ -52,6 +55,7 @@ app.use('/api/auth', authRouter);
 app.use('/api/publico', publicoRouter);
 // Sin sesión: el cliente sube documentos con el enlace que le ha mandado su abogado
 app.use('/api/publico', subidaPublicaRouter);
+app.use('/api/publico', firmaPublicaRouter);
 app.use('/api', requireAuth);
 app.get('/api/schema', (_req, res) => res.json({ entities: ENTITIES, profileFields: PROFILE_FIELDS, avisosFields: AVISOS_FIELDS, apartados: APARTADOS, metaFields: META_FIELDS }));
 app.use('/api', documentosRouter);
@@ -66,6 +70,9 @@ app.use('/api', notasRouter);
 app.use('/api', correoRouter);
 app.use('/api', enlacesRouter);
 app.use('/api', convertirRouter);
+app.use('/api', notificacionesRouter);
+app.use('/api', exportarRouter);
+app.use('/api', firmasRouter);
 app.use('/api', crudRouter);
 app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Ruta no encontrada')));
 
@@ -105,6 +112,8 @@ try {
   await iniciarBD();
   await iniciarSoporte();
   await iniciarNotas();
+  await iniciarNotificaciones();
+  await iniciarFirmas();
   almacen = await iniciarAlmacen();
 } catch (e) {
   console.error('\nNo se pudo conectar con Supabase:', e.message, '\nRevisa SUPABASE_DB_URL, SUPABASE_URL y SUPABASE_SERVICE_KEY en el archivo .env\n');

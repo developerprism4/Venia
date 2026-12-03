@@ -15,6 +15,7 @@ import { rutaUsuario } from './documentos.js';
 import { facturaPdf } from './facturaPdf.js';
 import { sinSoporte } from './soporte.js';
 import { HttpError, hoyISO, ahoraISO, horaActual, fechaCorta, dinero, redondear } from './util.js';
+import { notificar } from './notificaciones.js';
 
 // ----- Proveedores con contraseña de aplicación -----
 export const PROVEEDORES = {
@@ -318,7 +319,9 @@ async function recordatoriosDe(u) {
     const b = await borrador(u.id, { tipo: 'recordatorio', facturaId: f.id });
     try {
       await enviarAlCliente(u.id, { ...b, tipo: 'recordatorio', factura_id: f.id });
+      await notificar(u.id, { tipo: 'recordatorio', texto: `Recordatorio de pago enviado a ${b.para} (factura ${f.numero})`, enlace: `#/e/facturas/${f.id}` });
     } catch (e) {
+      await notificar(u.id, { tipo: 'error', texto: `No se pudo enviar el recordatorio de la factura ${f.numero}: ${e.message}`, enlace: '#/perfil?seccion=correo' });
       // Se apunta el fallo (sale en Configuración) y no se insiste hasta la próxima vuelta
       await db.run('UPDATE usuarios SET correo_error = ? WHERE id = ?', `No se pudo enviar un recordatorio de pago: ${e.message}`.slice(0, 500), u.id);
       await db.run('UPDATE facturas SET recordatorio_ultimo = ? WHERE id = ? AND user_id = ?', hoy, f.id, u.id);

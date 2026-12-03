@@ -226,6 +226,9 @@ export async function iniciarBD() {
     { name: 'smtp_usuario', type: 'text' }, { name: 'smtp_clave', type: 'text' }, { name: 'ms_token', type: 'text' },
     // Recordatorios automáticos de facturas vencidas: activados y días tras el vencimiento («3,15»)
     { name: 'recordatorios_activos', type: 'checkbox' }, { name: 'recordatorios_dias', type: 'text' },
+    // Verificación en dos pasos (app de autenticación): secreto cifrado, códigos de recuperación (huellas)
+    { name: 'totp_activo', type: 'checkbox' }, { name: 'totp_secreto', type: 'text' }, { name: 'totp_pendiente', type: 'text' },
+    { name: 'totp_recuperacion', type: 'text' }, { name: 'totp_ultimo', type: 'number' },
   ]);
   // Enlaces para que un cliente suba documentos sin cuenta (se guarda la huella del enlace, no el enlace)
   await db.exec(`

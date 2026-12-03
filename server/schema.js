@@ -15,7 +15,7 @@ export const ENTITIES = {
     display: 'nombre',
     order: 'nombre COLLATE NOCASE',
     list: ['nombre', 'tipo', 'nif', 'telefono', 'email', 'activo'],
-    related: ['documentos', 'expedientes', 'contactos', 'citas', 'facturas', 'pagos', 'provisiones', 'gastos'],
+    related: ['documentos', 'expedientes', 'contactos', 'citas', 'facturas', 'pagos', 'provisiones', 'gastos', 'horas'],
     fields: [
       { name: 'tipo', label: 'Tipo', type: 'select', options: ['Particular', 'Empresa'], default: 'Particular' },
       { name: 'nombre', label: 'Nombre / Razón social', type: 'text', required: true },
@@ -40,7 +40,7 @@ export const ENTITIES = {
     order: 'fecha_apertura DESC, id DESC',
     list: ['numero', 'titulo', 'cliente_id', 'materia', 'estado'],
     filter: 'estado',
-    related: ['documentos', 'juicios', 'plazos', 'citas', 'gastos', 'provisiones', 'facturas', 'pagos', 'contactos'],
+    related: ['documentos', 'juicios', 'plazos', 'citas', 'horas', 'gastos', 'provisiones', 'facturas', 'pagos', 'contactos'],
     fields: [
       { name: 'numero', label: 'Nº de asunto', type: 'text', placeholder: 'Se genera automáticamente' },
       { name: 'titulo', label: 'Título', type: 'text', required: true, placeholder: 'Reclamación de cantidad, divorcio…' },
@@ -187,6 +187,29 @@ export const ENTITIES = {
     ],
   },
 
+  // Control de horas por asunto (a mano o con el cronómetro); se pueden pasar a una factura
+  horas: {
+    label: 'Horas',
+    singular: 'Registro de horas',
+    icon: 'timer',
+    display: 'descripcion',
+    displayDate: 'fecha',
+    order: 'fecha DESC, id DESC',
+    list: ['fecha', 'descripcion', 'expediente_id', 'horas', 'importe', 'factura_id'],
+    fields: [
+      { name: 'fecha', label: 'Fecha', type: 'date', required: true, default: '@today' },
+      { name: 'expediente_id', label: 'Asunto', type: 'ref', ref: 'expedientes', required: true },
+      { name: 'cliente_id', label: 'Cliente', type: 'ref', ref: 'clientes' },
+      { name: 'descripcion', label: 'Trabajo realizado', type: 'text', required: true, placeholder: 'Redacción de la demanda, reunión con el cliente…' },
+      { name: 'horas', label: 'Horas', type: 'number', required: true, help: 'En horas y decimales: 1,5 es una hora y media; 0,25, un cuarto de hora' },
+      { name: 'tarifa', label: 'Tarifa por hora', type: 'money', help: 'Si la dejas vacía se usa la de Configuración → Datos del despacho' },
+      { name: 'importe', label: 'Importe', type: 'money', computed: true },
+      { name: 'facturable', label: 'Se factura al cliente', type: 'checkbox', default: 1 },
+      { name: 'factura_id', label: 'Facturado en', type: 'ref', ref: 'facturas', readonly: true },
+      { name: 'notas', label: 'Notas', type: 'textarea' },
+    ],
+  },
+
   provisiones: {
     label: 'Provisiones de fondos',
     singular: 'Provisión',
@@ -213,7 +236,7 @@ export const ENTITIES = {
     order: 'fecha DESC, id DESC',
     list: ['numero', 'fecha', 'cliente_id', 'total', 'estado'],
     filter: 'estado',
-    related: ['pagos', 'gastos'],
+    related: ['pagos', 'gastos', 'horas'],
     fields: [
       { name: 'numero', label: 'Nº factura', type: 'text', placeholder: 'Se asigna al emitirla' },
       { name: 'cliente_id', label: 'Cliente', type: 'ref', ref: 'clientes', required: true },
@@ -281,6 +304,7 @@ export const PROFILE_FIELDS = [
   { name: 'direccion', label: 'Dirección', type: 'text' },
   { name: 'telefono', label: 'Teléfono', type: 'tel' },
   { name: 'iban', label: 'IBAN (para cobros)', type: 'text' },
+  { name: 'tarifa_hora', label: 'Tarifa por hora', type: 'money', help: 'Para el control de horas: se usa cuando un registro no tiene tarifa propia' },
 ];
 
 // Preferencias de avisos por email.
@@ -318,6 +342,7 @@ export const APARTADOS = [
       { clave: 'pagos', label: 'Pagos', icon: 'wallet' },
       { clave: 'provisiones', label: 'Provisiones de fondos', icon: 'piggy-bank' },
       { clave: 'gastos', label: 'Gastos', icon: 'banknote' },
+      { clave: 'horas', label: 'Horas', icon: 'timer' },
       { clave: 'plantillas', label: 'Plantillas', icon: 'file-pen-line', modulo: 'documentos' },
     ],
   },
@@ -353,6 +378,7 @@ export const APARTADOS = [
       { clave: 'cliente:pagos', label: 'Pagos', modulo: 'pagos' },
       { clave: 'cliente:provisiones', label: 'Provisiones de fondos', modulo: 'provisiones' },
       { clave: 'cliente:gastos', label: 'Gastos', modulo: 'gastos' },
+      { clave: 'cliente:horas', label: 'Horas', modulo: 'horas' },
     ],
   },
   {
@@ -367,6 +393,7 @@ export const APARTADOS = [
       { clave: 'asunto:plazos', label: 'Plazos', modulo: 'plazos' },
       { clave: 'asunto:citas', label: 'Citas', modulo: 'citas' },
       { clave: 'asunto:gastos', label: 'Gastos', modulo: 'gastos' },
+      { clave: 'asunto:horas', label: 'Horas', modulo: 'horas' },
       { clave: 'asunto:provisiones', label: 'Provisiones de fondos', modulo: 'provisiones' },
       { clave: 'asunto:facturas', label: 'Facturas', modulo: 'facturas' },
       { clave: 'asunto:pagos', label: 'Pagos', modulo: 'pagos' },

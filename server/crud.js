@@ -55,12 +55,14 @@ function cleanLines(v) {
     const cantidad = Number(String(l?.cantidad ?? 1).replace(',', '.'));
     const precio = Number(String(l?.precio ?? 0).replace(',', '.'));
     const gasto = Number(l?.gasto_id);
+    const hora = Number(l?.hora_id);
     return {
       concepto: String(l?.concepto ?? '').trim().slice(0, 500),
       cantidad: Number.isFinite(cantidad) ? cantidad : 1,
       precio: Number.isFinite(precio) ? redondear(precio) : 0,
       suplido: !!l?.suplido,
       gasto_id: Number.isInteger(gasto) && gasto > 0 ? gasto : null,
+      hora_id: Number.isInteger(hora) && hora > 0 ? hora : null,
     };
   }).filter((l) => l.concepto || l.precio);
 }
@@ -238,6 +240,18 @@ const hooks = {
     },
   },
 
+  // Horas: si no tiene tarifa propia se usa la del despacho; el importe es horas × tarifa
+  horas: {
+    async beforeSave(data, existing, userId, merged) {
+      if (merged.horas != null && (merged.horas <= 0 || merged.horas > 24 * 31)) throw new HttpError(400, 'Las horas no son válidas');
+      if (merged.tarifa == null) {
+        const u = await db.get('SELECT tarifa_hora FROM usuarios WHERE id = ?', userId);
+        if (u?.tarifa_hora != null) data.tarifa = merged.tarifa = Number(u.tarifa_hora);
+      }
+      data.importe = merged.importe = merged.tarifa != null ? redondear((Number(merged.horas) || 0) * Number(merged.tarifa)) : null;
+    },
+  },
+
   expedientes: {
     async beforeSave(data, existing, userId, merged) {
       if (!merged.numero) {
@@ -267,6 +281,12 @@ const hooks = {
           throw new HttpError(400, `El gasto «${l.concepto}» ya está incluido en otra factura`);
         }
       }
+      for (const l of lineas) {
+        if (!l.hora_id) continue;
+        const h = await db.get('SELECT factura_id FROM horas WHERE id = ? AND user_id = ?', l.hora_id, userId);
+        if (!h) throw new HttpError(400, 'Uno de los registros de horas de la factura no existe');
+        if (h.factura_id && h.factura_id !== existing?.id) throw new HttpError(400, `Las horas «${l.concepto}» ya están incluidas en otra factura`);
+      }
       const totales = calcularTotales(merged);
       Object.assign(data, totales);
       Object.assign(merged, totales);
@@ -282,12 +302,15 @@ const hooks = {
       if (row.estado === 'Anulada') {
         // Los gastos de una factura anulada vuelven a estar disponibles
         await db.run('UPDATE gastos SET factura_id = NULL WHERE factura_id = ? AND user_id = ?', row.id, userId);
+      await db.run('UPDATE horas SET factura_id = NULL WHERE factura_id = ? AND user_id = ?', row.id, userId);
         return;
       }
       if (existing && existing.estado !== 'Borrador') return;
       await db.run('UPDATE gastos SET factura_id = NULL WHERE factura_id = ? AND user_id = ?', row.id, userId);
+      await db.run('UPDATE horas SET factura_id = NULL WHERE factura_id = ? AND user_id = ?', row.id, userId);
       for (const l of JSON.parse(row.lineas || '[]')) {
         if (l.gasto_id) await db.run('UPDATE gastos SET factura_id = ? WHERE id = ? AND user_id = ?', row.id, l.gasto_id, userId);
+        if (l.hora_id) await db.run('UPDATE horas SET factura_id = ? WHERE id = ? AND user_id = ?', row.id, l.hora_id, userId);
       }
     },
     async beforeDelete(row, userId) {
@@ -295,6 +318,7 @@ const hooks = {
         throw new HttpError(409, 'Solo se pueden borrar borradores. Las facturas emitidas se anulan cambiando su estado.');
       }
       await db.run('UPDATE gastos SET factura_id = NULL WHERE factura_id = ? AND user_id = ?', row.id, userId);
+      await db.run('UPDATE horas SET factura_id = NULL WHERE factura_id = ? AND user_id = ?', row.id, userId);
     },
   },
 };
@@ -437,6 +461,7 @@ export async function borrarClienteCompleto(id, userId) {
     const { n: emitidas } = await db.get(`SELECT COUNT(*) AS n FROM facturas WHERE ${f.where} AND estado != 'Borrador'`, ...f.params);
     if (emitidas) throw bloqueo(emitidas);
     await db.run(`UPDATE gastos SET factura_id = NULL WHERE user_id = ? AND factura_id IN (SELECT id FROM facturas WHERE ${f.where})`, userId, ...f.params);
+    await db.run(`UPDATE horas SET factura_id = NULL WHERE user_id = ? AND factura_id IN (SELECT id FROM facturas WHERE ${f.where})`, userId, ...f.params);
     const d = alcance.find((a) => a.name === 'documentos');
     documentos.push(...await db.all(`SELECT * FROM documentos WHERE ${d.where}`, ...d.params));
     // Primero lo que cuelga de los asuntos; después los asuntos y por último el cliente.

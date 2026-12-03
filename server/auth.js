@@ -6,6 +6,9 @@ import { PROFILE_FIELDS, AVISOS_FIELDS, CLAVES_APARTADOS, ENTITIES, META_FIELDS 
 import { HttpError, ZONA } from './util.js';
 import { smtpConfigurado, transporte } from './avisos.js';
 import { COOKIE_SOPORTE, accesoDeCookie, conSoporte, sinSoporte, quitarCookieSoporte } from './soporte.js';
+import QRCode from 'qrcode';
+import { nuevoSecreto, verificarTotp, urlOtpauth, codigosRecuperacion } from './totp.js';
+import { cifrar, descifrar } from './cifrado.js';
 
 const scryptAsync = promisify(scrypt);
 const SESION_DIAS = 30;
@@ -175,7 +178,91 @@ function fallo(clave) {
 
 const emailValido = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
+// ----- Verificación en dos pasos (app de autenticación) -----
+const desafios = new Map(); // desafío → { userId, hasta, intentos }: entre la contraseña y el código
+const huellaCodigo = (c) => createHash('sha256').update(String(c).toLowerCase().replace(/[^a-z0-9]/g, '')).digest('hex');
+
+// Con la verificación activada no se abre sesión hasta dar el código; si no, se entra directamente
+async function entrarOPedirCodigo(req, res, userId) {
+  const u = await db.get('SELECT totp_activo FROM usuarios WHERE id = ?', userId);
+  if (u?.totp_activo) {
+    const desafio = randomBytes(24).toString('hex');
+    desafios.set(desafio, { userId, hasta: Date.now() + 5 * 60_000, intentos: 0 });
+    for (const [k, v] of desafios) if (v.hasta < Date.now()) desafios.delete(k);
+    return { requiere2fa: true, desafio };
+  }
+  await db.run('UPDATE usuarios SET ultimo_acceso = ? WHERE id = ?', new Date().toISOString(), userId);
+  await crearSesion(req, res, userId);
+  return getPerfil(userId);
+}
+
+// true si el código de la app vale; 'recuperacion' si era un código de recuperación (se gasta); si no, false
+async function comprobarSegundoPaso(userId, codigo) {
+  const u = await db.get('SELECT totp_secreto, totp_recuperacion, totp_ultimo FROM usuarios WHERE id = ?', userId);
+  const secreto = descifrar(u?.totp_secreto);
+  const c = String(codigo || '').trim();
+  if (secreto && /^\d{3}\s?\d{3}$/.test(c)) {
+    const paso = verificarTotp(secreto, c, Number(u.totp_ultimo) || -1);
+    if (paso === null) return false;
+    await db.run('UPDATE usuarios SET totp_ultimo = ? WHERE id = ?', paso, userId);
+    return true;
+  }
+  let lista = [];
+  try { lista = JSON.parse(u?.totp_recuperacion || '[]'); } catch { /* sin códigos */ }
+  const h = huellaCodigo(c);
+  if (!c || !lista.includes(h)) return false;
+  await db.run('UPDATE usuarios SET totp_recuperacion = ? WHERE id = ?', JSON.stringify(lista.filter((x) => x !== h)), userId);
+  return 'recuperacion';
+}
+
 export const authRouter = Router();
+
+authRouter.get('/2fa', requireAuth, async (req, res) => {
+  const u = await db.get('SELECT totp_activo, totp_recuperacion FROM usuarios WHERE id = ?', req.user.id);
+  let quedan = 0;
+  try { quedan = JSON.parse(u.totp_recuperacion || '[]').length; } catch { /* nada */ }
+  res.json({ activo: !!u.totp_activo, codigosRecuperacion: quedan });
+});
+
+// Paso 1 de activarla: un secreto nuevo (aún sin usar) y su código QR para la app
+authRouter.post('/2fa/iniciar', requireAuth, sinSoporte, async (req, res) => {
+  const u = await db.get('SELECT email, totp_activo FROM usuarios WHERE id = ?', req.user.id);
+  if (u.totp_activo) throw new HttpError(409, 'Ya tienes activada la verificación en dos pasos');
+  const secreto = nuevoSecreto();
+  await db.run('UPDATE usuarios SET totp_pendiente = ? WHERE id = ?', cifrar(secreto), req.user.id);
+  const url = urlOtpauth(secreto, u.email);
+  res.json({ secreto: secreto.replace(/(.{4})/g, '$1 ').trim(), qr: await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) });
+});
+
+// Paso 2: con el primer código de la app se activa y se dan los códigos de recuperación (solo esta vez)
+authRouter.post('/2fa/activar', requireAuth, sinSoporte, async (req, res) => {
+  const u = await db.get('SELECT totp_pendiente FROM usuarios WHERE id = ?', req.user.id);
+  const secreto = descifrar(u?.totp_pendiente);
+  if (!secreto) throw new HttpError(400, 'Vuelve a empezar la activación');
+  const paso = verificarTotp(secreto, req.body?.codigo);
+  if (paso === null) throw new HttpError(400, 'El código no es correcto. Escribe el que aparece ahora en la app.');
+  const codigos = codigosRecuperacion();
+  await db.run('UPDATE usuarios SET totp_activo = 1, totp_secreto = ?, totp_pendiente = NULL, totp_ultimo = ?, totp_recuperacion = ? WHERE id = ?',
+    cifrar(secreto), paso, JSON.stringify(codigos.map(huellaCodigo)), req.user.id);
+  res.json({ activo: true, codigos });
+});
+
+// Códigos de recuperación nuevos (los anteriores dejan de valer); pide un código de la app
+authRouter.post('/2fa/recuperacion', requireAuth, sinSoporte, async (req, res) => {
+  if ((await comprobarSegundoPaso(req.user.id, req.body?.codigo)) !== true) throw new HttpError(400, 'El código de la app no es correcto');
+  const codigos = codigosRecuperacion();
+  await db.run('UPDATE usuarios SET totp_recuperacion = ? WHERE id = ?', JSON.stringify(codigos.map(huellaCodigo)), req.user.id);
+  res.json({ codigos });
+});
+
+// Desactivarla: con la contraseña y un código (de la app o de recuperación)
+authRouter.post('/2fa/desactivar', requireAuth, sinSoporte, async (req, res) => {
+  const u = await db.get('SELECT password_hash FROM usuarios WHERE id = ?', req.user.id);
+  if (!(await verifyPassword(String(req.body?.password || ''), u.password_hash))) throw new HttpError(400, 'La contraseña no es correcta');
+  if (!(await comprobarSegundoPaso(req.user.id, req.body?.codigo))) throw new HttpError(400, 'El código no es correcto');
+  await db.run('UPDATE usuarios SET totp_activo = 0, totp_secreto = NULL, totp_pendiente = NULL, totp_recuperacion = NULL, totp_ultimo = NULL WHERE id = ?', req.user.id);
+  res.json({ activo: false });
+});
 
 // Estado inicial de la app: si el registro está abierto sin invitación (solo el primer usuario) y, si hay sesión, el usuario.
 authRouter.get('/config', async (req, res) => {
@@ -230,9 +317,20 @@ authRouter.post('/login', async (req, res) => {
   }
   intentos.delete(clave);
   if (user.activo === 0) throw new HttpError(403, 'Esta cuenta está desactivada. Habla con el administrador de Venia.');
-  await db.run('UPDATE usuarios SET ultimo_acceso = ? WHERE id = ?', new Date().toISOString(), user.id);
-  await crearSesion(req, res, user.id);
-  res.json(await getPerfil(user.id));
+  res.json(await entrarOPedirCodigo(req, res, user.id));
+});
+
+// Segundo paso: el código de la app de autenticación (o uno de recuperación)
+authRouter.post('/login/2fa', async (req, res) => {
+  const d = desafios.get(String(req.body?.desafio || ''));
+  if (!d || d.hasta < Date.now()) throw new HttpError(401, 'Ha pasado demasiado tiempo. Vuelve a escribir tu email y contraseña.');
+  if (d.intentos >= 5) { desafios.delete(String(req.body.desafio)); throw new HttpError(429, 'Demasiados códigos incorrectos. Vuelve a empezar.'); }
+  const ok = await comprobarSegundoPaso(d.userId, req.body?.codigo);
+  if (!ok) { d.intentos++; throw new HttpError(401, 'El código no es correcto. Mira el que aparece ahora en tu app de autenticación.'); }
+  desafios.delete(String(req.body.desafio));
+  await db.run('UPDATE usuarios SET ultimo_acceso = ? WHERE id = ?', new Date().toISOString(), d.userId);
+  await crearSesion(req, res, d.userId);
+  res.json({ ...(await getPerfil(d.userId)), recuperacionUsada: ok === 'recuperacion' });
 });
 
 // ----- ¿Has olvidado tu contraseña? -----
@@ -303,8 +401,7 @@ authRouter.post('/restablecer', async (req, res) => {
     // Con la contraseña nueva se cierran todas las sesiones abiertas
     await db.run('DELETE FROM sesiones WHERE user_id = ?', r.user_id);
   });
-  await crearSesion(req, res, r.user_id);
-  res.json(await getPerfil(r.user_id));
+  res.json(await entrarOPedirCodigo(req, res, r.user_id));
 });
 
 authRouter.post('/logout', async (req, res) => {
@@ -329,6 +426,7 @@ authRouter.put('/me', requireAuth, async (req, res) => {
     if (f.type === 'checkbox') v = v ? 1 : 0;
     else if (f.type === 'number') v = v === '' || v == null ? null : Math.max(0, Math.min(60, Math.round(Number(v)) || 0));
     else if (f.type === 'time') v = /^\d{2}:\d{2}$/.test(v) ? v : '08:00';
+    else if (f.type === 'money') { const n = Number(String(v ?? '').replace(',', '.')); v = v === '' || v == null || !Number.isFinite(n) ? null : Math.round(n * 100) / 100; }
     else v = String(v ?? '').trim() || null;
     if (f.required && !v) throw new HttpError(400, `El campo «${f.label}» es obligatorio`);
     if (f.type === 'email' && v && !emailValido(v)) throw new HttpError(400, `«${f.label}» no es un email válido`);
