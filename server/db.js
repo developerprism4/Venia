@@ -230,6 +230,8 @@ export async function iniciarBD() {
     { name: 'totp_activo', type: 'checkbox' }, { name: 'totp_secreto', type: 'text' }, { name: 'totp_pendiente', type: 'text' },
     { name: 'totp_recuperacion', type: 'text' }, { name: 'totp_ultimo', type: 'number' },
   ]);
+  // Última vez que se usó cada sesión (para cerrarla por inactividad)
+  await ensureColumns('sesiones', [{ name: 'ultima_actividad', type: 'number' }]);
   // Enlaces para que un cliente suba documentos sin cuenta (se guarda la huella del enlace, no el enlace)
   await db.exec(`
     CREATE TABLE IF NOT EXISTS enlaces_subida (

@@ -1810,7 +1810,7 @@ button.stat-link:active { transform: scale(.98); }
 
 /* ---------------- Buscador global ---------------- */
 .buscar-global {
-  margin-right: auto; display: inline-flex; align-items: center; gap: .5rem; height: 38px; min-width: 260px; padding: 0 .6rem 0 .75rem;
+  display: inline-flex; align-items: center; gap: .5rem; height: 40px; width: 100%; padding: 0 .6rem 0 .8rem;
   border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--muted); font: 500 .9rem var(--font); cursor: pointer;
   transition: border-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
 }
@@ -1818,7 +1818,7 @@ button.stat-link:active { transform: scale(.98); }
 .buscar-global:focus-visible { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--focus); }
 .buscar-global span { flex: 1; text-align: left; }
 .buscar-global kbd, .bg-cab kbd { font: 600 .7rem var(--font); padding: .12rem .35rem; border-radius: 5px; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); }
-.dialogo.dlg-buscar { width: min(94vw, 620px); margin-top: 12vh; margin-bottom: auto; padding: 0; overflow: hidden; }
+.dialogo.dlg-buscar { width: min(94vw, 720px); margin-top: 12vh; margin-bottom: auto; padding: 0; overflow: hidden; }
 .dialogo.dlg-buscar[open] { display: flex; flex-direction: column; max-height: 70vh; }
 .bg-cab { display: flex; align-items: center; gap: .6rem; padding: .75rem 1rem; border-bottom: 1px solid var(--border); color: var(--muted); }
 .bg-cab input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font: 500 1.02rem var(--font); color: var(--text); padding: .3rem 0; box-shadow: none; }
@@ -1892,3 +1892,14 @@ button.stat-link:active { transform: scale(.98); }
 
 /* Móvil estrecho: la barra de arriba lleva menú, Venia, buscador, avisos y usuario; el logo de PRISM4 no cabe */
 @media (max-width: 420px) { .topbar .logo-prism4 { display: none; } }
+
+/* Barra de arriba (ordenador): buscador centrado de 520 px; a la derecha PRISM4, avisos y usuario.
+   Si no cabe todo, el buscador se estrecha antes de montarse sobre lo de la derecha. */
+.barra-superior { display: grid; grid-template-columns: 1fr minmax(220px, 520px) 1fr; align-items: center; }
+.barra-superior .buscar-global { grid-column: 2; }
+.bs-derecha { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 1.1rem; }
+/* Hasta 1560 px el nombre no cabe con el buscador centrado: solo las iniciales (el nombre está en el menú) */
+@media (max-width: 1560px) { .barra-superior .usuario-nombre { display: none; } .barra-superior .usuario-btn { padding-right: .45rem; } }
+
+/* Funciones que el abogado ha quitado en Configuración */
+body.sin-buscador [data-buscar], body.sin-avisos [data-campana] { display: none !important; }

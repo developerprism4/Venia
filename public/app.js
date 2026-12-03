@@ -69,6 +69,10 @@ const ocultos = () => new Set(S.user?.preferencias?.ocultos || []);
 const visible = (clave) => !ocultos().has(clave);
 // Clientes y Asuntos siempre se ven; las plantillas dependen de los documentos
 const moduloVisible = (m) => !MODULOS.has(m) || (visible(m) && (m !== 'plantillas' || visible('documentos')));
+// Función de «Funciones» (Configuración → Apartados visibles); `modulo`: el módulo del que depende
+const funcion = (f, modulo = null) => visible(`funcion:${f}`) && (!modulo || moduloVisible(modulo));
+// Herramientas de documentos que se ven (para el menú y la página de herramientas)
+const hayHerramientasDoc = () => moduloVisible('documentos') && ['sombrear', 'imagenes-pdf', 'convertir', 'pedir-documentos', 'emails'].some((f) => visible(`funcion:${f}`));
 // Sección `re` dentro de la ficha `ctx` ('cliente' o 'asunto')
 const seccionVisible = (ctx, re) => moduloVisible(re) && visible(`${ctx}:${re}`);
 // Flecha «Volver» arriba a la izquierda al entrar en un registro: vuelve a la pantalla de la que se vino
@@ -229,8 +233,9 @@ function descargar(url) {
 const S = { user: null, schema: null, cache: {}, registroAbierto: true, busqueda: {} };
 
 // `archivo: true`: la respuesta es un archivo y se devuelve como Blob (los errores siguen llegando en JSON)
-async function api(path, { method = 'GET', body, form, archivo = false } = {}) {
-  const opts = { method, headers: { 'X-Idioma': IDIOMA }, credentials: 'same-origin' };
+// `fondo: true`: consulta automática (no la hace la persona); no cuenta como actividad para la sesión
+async function api(path, { method = 'GET', body, form, archivo = false, fondo = false } = {}) {
+  const opts = { method, headers: { 'X-Idioma': IDIOMA, ...(fondo ? { 'X-Venia-Fondo': '1' } : {}) }, credentials: 'same-origin' };
   if (form) opts.body = form;
   else if (body !== undefined) {
     opts.headers['Content-Type'] = 'application/json';
@@ -253,6 +258,7 @@ async function api(path, { method = 'GET', body, form, archivo = false } = {}) {
     S.user = null;
     S.cache = {};
     go('#/login');
+    setTimeout(() => toast('La sesión se ha cerrado. Vuelve a entrar.'), 300);
     const e = new Error('La sesión ha caducado');
     e.sesion = true;
     throw e;
@@ -449,7 +455,7 @@ function htmlNav() {
     ${moduloVisible('agenda') ? link('#/agenda', 'calendar-days', 'Agenda') : ''}
     ${grupo('Despacho', ['clientes', 'expedientes', 'citas', 'juicios', 'plazos', 'documentos', 'contactos'].filter(moduloVisible).map(ent))}
     ${grupo('Economía', ['facturas', 'pagos', 'provisiones', 'gastos', 'horas'].filter(moduloVisible).map(ent))}
-    ${grupo('Herramientas', [moduloVisible('documentos') && link('#/e/documentos/herramientas', 'toolbox', 'Herramientas de documentos'), moduloVisible('plantillas') && link('#/plantillas', 'file-pen-line', 'Plantillas'), link('#/perfil', 'settings', 'Configuración')])}`;
+    ${grupo('Herramientas', [hayHerramientasDoc() && link('#/e/documentos/herramientas', 'toolbox', 'Herramientas de documentos'), moduloVisible('plantillas') && link('#/plantillas', 'file-pen-line', 'Plantillas'), link('#/perfil', 'settings', 'Configuración')])}`;
 }
 
 // ===================== Usuario: foto, menú, tema e idioma =====================
@@ -524,7 +530,7 @@ function aplicarIdioma(idioma = S.user?.preferencias?.idioma) {
 }
 
 const htmlUsuario = (id) => `
-  <button class="usuario-btn" id="${id}" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="usuarioMenu">
+  <button class="usuario-btn" id="${id}" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="usuarioMenu" aria-label="${esc(S.user?.nombre || 'Mi cuenta')}">
     ${avatar(S.user)}
     <span class="usuario-nombre">${esc(S.user?.nombre || '')}</span>
     ${ico('chevron-down', 'sm usuario-flecha')}
@@ -797,7 +803,7 @@ async function pintarPieNav() {
   let ocultos = false;
   try { ocultos = localStorage.getItem(CLAVE_PASOS_OCULTOS) === String(S.user.id); } catch { /* sin almacenamiento */ }
   const hechos = pasos.filter((p) => p.hecho).length;
-  const verPasos = pasos.length && hechos < pasos.length && !ocultos;
+  const verPasos = pasos.length && hechos < pasos.length && !ocultos && funcion('primeros-pasos');
   let plegada = false;
   try { plegada = localStorage.getItem(CLAVE_PASOS_PLEGADOS) === '1'; } catch { /* sin almacenamiento */ }
   pie.innerHTML = `
@@ -859,7 +865,7 @@ function shell() {
       <div class="nav-pie" id="navPie"></div>
     </nav>
     <div id="backdrop"></div>
-    <div class="barra-superior"><button type="button" class="buscar-global" data-buscar>${ico('search', 'sm')}<span>Buscar…</span><kbd>Ctrl K</kbd></button>${logoPrism4('auto')}<button type="button" class="campana" data-campana aria-label="Avisos" aria-haspopup="true" aria-expanded="false">${ico('bell')}<span class="campana-num" hidden></span></button><div class="zona-usuario"></div></div>
+    <div class="barra-superior"><button type="button" class="buscar-global" data-buscar>${ico('search', 'sm')}<span>Buscar…</span><kbd>Ctrl K</kbd></button><div class="bs-derecha">${logoPrism4('auto')}<button type="button" class="campana" data-campana aria-label="Avisos" aria-haspopup="true" aria-expanded="false">${ico('bell')}<span class="campana-num" hidden></span></button><div class="zona-usuario"></div></div></div>
     <div class="avisos-panel" id="avisosPanel" role="dialog" aria-label="Avisos" hidden></div>
     <div class="usuario-menu" id="usuarioMenu" hidden></div>
     <main id="main"></main>
@@ -911,6 +917,8 @@ async function render({ mantenerScroll = false } = {}) {
 
   shell();
   marcarNav(path);
+  document.body.classList.toggle('sin-buscador', !funcion('buscador'));
+  document.body.classList.toggle('sin-avisos', !funcion('avisos'));
   // Primera vez: recorrido de bienvenida (no con un acceso de soporte)
   if (!S.tutorialOfrecido && S.user.preferencias && !S.user.preferencias.tutorial && !S.user.soporte) {
     S.tutorialOfrecido = true;
@@ -974,6 +982,7 @@ function vistaLogin() {
         <div class="auth-logo">${logoVenia('auto')}</div>
         <h1 class="solo-lector">Venia</h1>
         <p class="intro">Entra en tu despacho</p>
+        ${S.avisoLogin ? `<p class="nota" role="status">${ico('clock', 'sm')}<span>${esc(t(S.avisoLogin))}</span></p>` : ''}
         <div class="campo"><label for="lEmail">Email</label><input id="lEmail" type="email" autocomplete="username" required></div>
         <div class="campo"><label for="lPass">Contraseña</label><input id="lPass" type="password" autocomplete="current-password" required></div>
         <div class="error" id="lErr" hidden></div>
@@ -1000,6 +1009,8 @@ function vistaLogin() {
 
 async function entrarConUsuario(u) {
   S.user = u;
+  S.avisoLogin = null; // el aviso de «sesión cerrada por inactividad» ya no hace falta
+  marcarActividad(true);
   S.schema = await api('/schema');
   S.soporteEstado = null;
   actualizarSoporte();
@@ -1188,6 +1199,7 @@ async function vistaRegistro(q = {}) {
     btn.disabled = true;
     try {
       S.user = await api('/auth/registro', { method: 'POST', body: { nombre: $('#rNombre').value, email: $('#rEmail').value, password: $('#rPass').value, invitacion: q.invitacion || undefined } });
+      marcarActividad(true);
       S.schema = await api('/schema');
       toast('Cuenta creada. Completa los datos de tu despacho.');
       go('#/perfil');
@@ -2269,10 +2281,10 @@ async function vistaLista(el, e, q = {}) {
       <div class="titulo-lista"><h1>${ico(d.icon)}${esc(d.label)} <span class="cuenta">${rows.length}</span></h1>
         ${e === 'clientes' ? `<label class="solo-activos"><input type="checkbox" id="soloActivos"> Mostrar solo activos</label>` : ''}</div>
       ${e === 'plazos' ? `<div class="acciones">
-        <button type="button" class="btn" data-calcular-plazo>${ico('hourglass')}Calcular plazo</button>
+        ${funcion('calculadora', 'plazos') ? `<button type="button" class="btn" data-calcular-plazo>${ico('hourglass')}Calcular plazo</button>` : ''}
         <a class="btn primary ocultar-movil" href="#/e/plazos/nuevo">${ico('plus')}${esc(nuevoTxt(d))}</a>
       </div>` : e === 'documentos' ? `<div class="acciones">
-        <a class="btn" href="#/e/documentos/herramientas" title="Sombrear, imágenes a PDF, pedir documentos al cliente…">${ico('toolbox')}Herramientas</a>
+        ${hayHerramientasDoc() ? `<a class="btn" href="#/e/documentos/herramientas" title="Sombrear, imágenes a PDF, pedir documentos al cliente…">${ico('toolbox')}Herramientas</a>` : ''}
         <a class="btn primary ocultar-movil" href="#/e/${e}/nuevo">${ico('plus')}Añadir documento</a>
       </div>` : `<a class="btn primary ocultar-movil" href="#/e/${e}/nuevo">${ico('plus')}${esc(nuevoTxt(d))}</a>`}
     </div>
@@ -3157,18 +3169,18 @@ async function vistaHerramientasDocs(el) {
       <span class="hd-texto"><strong>${titulo}</strong><small>${texto}</small></span>
       ${ico('chevron-right', 'sm')}
     ${href ? '</a>' : '</button>'}`;
-  const grupo = (titulo, tarjetas) => `<section class="hd-grupo"><h2>${titulo}</h2><div class="hd-rejilla">${tarjetas.filter(Boolean).map(tarjeta).join('')}</div></section>`;
+  const grupo = (titulo, tarjetas) => (tarjetas.some(Boolean) ? `<section class="hd-grupo"><h2>${titulo}</h2><div class="hd-rejilla">${tarjetas.filter(Boolean).map(tarjeta).join('')}</div></section>` : '');
   el.innerHTML = `
     <div class="page-head"><div class="titulo-volver">${botonVolver('#/e/documentos')}<div><h1>${ico('toolbox')}Herramientas de documentos</h1><div class="sub"><a href="#/e/documentos">Documentos</a></div></div></div></div>
     ${grupo('Crear y preparar', [
-      { href: '#/e/documentos/imagenes-pdf', icono: 'images', titulo: 'Imágenes a PDF', texto: 'Junta fotos o escaneos en un solo PDF, en el orden que quieras.' },
-      { href: '#/e/documentos/convertir', icono: 'arrow-left-right', titulo: 'PDF ↔ Word', texto: 'Pasa un PDF a Word para editarlo, o un Word a PDF para enviarlo.' },
-      { href: '#/e/documentos/sombrear', icono: 'file-pen-line', titulo: 'Sombrear un documento', texto: 'Tapa nombres, DNI o direcciones de un Word o PDF antes de compartirlo.' },
+      funcion('imagenes-pdf') && { href: '#/e/documentos/imagenes-pdf', icono: 'images', titulo: 'Imágenes a PDF', texto: 'Junta fotos o escaneos en un solo PDF, en el orden que quieras.' },
+      funcion('convertir') && { href: '#/e/documentos/convertir', icono: 'arrow-left-right', titulo: 'PDF ↔ Word', texto: 'Pasa un PDF a Word para editarlo, o un Word a PDF para enviarlo.' },
+      funcion('sombrear') && { href: '#/e/documentos/sombrear', icono: 'file-pen-line', titulo: 'Sombrear un documento', texto: 'Tapa nombres, DNI o direcciones de un Word o PDF antes de compartirlo.' },
       moduloVisible('plantillas') && { href: '#/plantillas', icono: 'file-text', titulo: 'Plantillas', texto: 'Hoja de encargo, consentimiento RGPD… Se generan desde la ficha del cliente o del asunto.' },
     ])}
     ${grupo('Con tus clientes', [
-      { accion: 'pedir', icono: 'upload', titulo: 'Pedir documentos a un cliente', texto: 'Mándale un enlace para que te suba fotos o archivos sin registrarse.' },
-      { accion: 'email', icono: 'send', titulo: 'Enviar documentos por email', texto: 'Elige el cliente y los documentos; salen desde tu correo.' },
+      funcion('pedir-documentos') && { accion: 'pedir', icono: 'upload', titulo: 'Pedir documentos a un cliente', texto: 'Mándale un enlace para que te suba fotos o archivos sin registrarse.' },
+      funcion('emails') && { accion: 'email', icono: 'send', titulo: 'Enviar documentos por email', texto: 'Elige el cliente y los documentos; salen desde tu correo.' },
       { href: '#/e/documentos/nuevo', icono: 'camera', titulo: 'Subir un documento', texto: 'Haz una foto, elige un archivo o guarda un enlace de OneDrive o Drive.' },
     ])}`;
   for (const b of $$('[data-accion]', el)) {
@@ -4297,19 +4309,19 @@ async function vistaFicha(el, e, id, q = {}) {
     }
     if (r.estado === 'Emitida') acciones.push(`<button class="btn primary" data-estado="Pagada">${ico('circle-check')}Marcar como pagada</button>`);
     // Enviar la factura por email (desde el correo del abogado) y reclamarla si está vencida
-    if (['Emitida', 'Pagada'].includes(r.estado)) acciones.push(`<button class="btn" data-email-factura="factura">${ico('send')}Enviar por email</button>`);
-    if (r.estado === 'Emitida' && r.vencimiento && r.vencimiento < hoy() && pendienteFactura(D, r) > 0) {
+    if (funcion('emails') && ['Emitida', 'Pagada'].includes(r.estado)) acciones.push(`<button class="btn" data-email-factura="factura">${ico('send')}Enviar por email</button>`);
+    if (funcion('emails') && r.estado === 'Emitida' && r.vencimiento && r.vencimiento < hoy() && pendienteFactura(D, r) > 0) {
       acciones.push(`<button class="btn" data-email-factura="recordatorio">${ico('mail')}Reclamar pago</button>`);
     }
   }
   if (e === 'clientes') {
-    acciones.push(`<button class="btn" data-email-cliente>${ico('send')}Enviar email</button>`);
-    if (moduloVisible('documentos')) acciones.push(`<button class="btn" data-pedir-docs>${ico('upload')}Pedir documentos</button>`);
+    if (funcion('emails')) acciones.push(`<button class="btn" data-email-cliente>${ico('send')}Enviar email</button>`);
+    if (funcion('pedir-documentos', 'documentos')) acciones.push(`<button class="btn" data-pedir-docs>${ico('upload')}Pedir documentos</button>`);
   }
-  if (e === 'documentos' && r.cliente_id) acciones.push(`<button class="btn" data-email-doc>${ico('send')}Enviar por email</button>`);
-  const firmable = e === 'documentos' && !r.url && ['pdf', ...DE_WORD].includes(extDe(r));
+  if (e === 'documentos' && r.cliente_id && funcion('emails')) acciones.push(`<button class="btn" data-email-doc>${ico('send')}Enviar por email</button>`);
+  const firmable = e === 'documentos' && !r.url && ['pdf', ...DE_WORD].includes(extDe(r)) && funcion('firma');
   if (firmable) acciones.push(`<button class="btn" data-pedir-firma>${ico('signature')}Pedir firma</button>`);
-  if (e === 'expedientes' && moduloVisible('horas')) {
+  if (e === 'expedientes' && funcion('cronometro', 'horas')) {
     const enMarcha = leerCrono()?.expediente_id === r.id;
     acciones.push(`<button class="btn ${enMarcha ? 'primary' : ''}" data-cronometro>${ico(enMarcha ? 'square' : 'play')}${enMarcha ? 'Parar cronómetro' : 'Empezar cronómetro'}</button>`);
   }
@@ -4319,8 +4331,8 @@ async function vistaFicha(el, e, id, q = {}) {
     acciones.push(`<a class="btn" href="/api/documentos/${id}/archivo" target="_blank" rel="noopener">${ico('external-link')}Abrir</a>`);
     acciones.push(`<a class="btn" href="/api/documentos/${id}/archivo?descargar">${ico('download')}Descargar</a>`);
     acciones.push(`<button type="button" class="btn" data-guardar-como>${ico('download')}Guardar como…</button>`);
-    if (puedeSombrear(r)) acciones.push(`<a class="btn" href="#/e/documentos/${id}/sombrear">${ico('file-pen-line')}Sombrear</a>`);
-    if (extDe(r) === 'pdf') acciones.push(`<a class="btn" href="#/e/documentos/convertir?doc=${id}">${ico('arrow-left-right')}Convertir a Word</a>`);
+    if (puedeSombrear(r) && funcion('sombrear')) acciones.push(`<a class="btn" href="#/e/documentos/${id}/sombrear">${ico('file-pen-line')}Sombrear</a>`);
+    if (!funcion('convertir')) { /* PDF ↔ Word oculto */ } else if (extDe(r) === 'pdf') acciones.push(`<a class="btn" href="#/e/documentos/convertir?doc=${id}">${ico('arrow-left-right')}Convertir a Word</a>`);
     else if (DE_WORD.includes(extDe(r))) acciones.push(`<a class="btn" href="#/e/documentos/convertir?doc=${id}">${ico('arrow-left-right')}Convertir a PDF</a>`);
   }
   if (e === 'plazos' && !r.completado) acciones.push(`<button class="btn primary" data-completar>${ico('check')}Marcar como hecho</button>`);
@@ -4459,7 +4471,7 @@ async function vistaFicha(el, e, id, q = {}) {
   const bPedir = $('[data-pedir-docs]', el);
   if (bPedir) bPedir.onclick = () => dialogoPedirDocumentos(r);
   // Desde el panel («Reclamar») o un enlace: la factura se abre con el email ya preparado
-  if (e === 'facturas' && q.reclamar && ['Emitida', 'Pagada'].includes(r.estado)) {
+  if (e === 'facturas' && q.reclamar && funcion('emails') && ['Emitida', 'Pagada'].includes(r.estado)) {
     setTimeout(() => dialogoEmail({ tipo: 'recordatorio', facturaId: r.id, alTerminar: () => { invalidar('contactos', 'facturas'); go(`#/e/facturas/${r.id}`); } }), 0);
   }
 
@@ -4897,7 +4909,7 @@ async function vistaForm(el, e, id, q) {
   enlazarClienteAsunto(form);
   if (e === 'pagos') enlazarFactura(form);
   // Plazo: calcular la fecha de vencimiento
-  const inpFechaPlazo = e === 'plazos' ? form.elements.namedItem('fecha') : null;
+  const inpFechaPlazo = e === 'plazos' && funcion('calculadora') ? form.elements.namedItem('fecha') : null;
   if (inpFechaPlazo) {
     inpFechaPlazo.insertAdjacentHTML('afterend', `<button type="button" class="btn small cp-abrir" data-calcular>${ico('hourglass', 'sm')}${t('Calcular la fecha')}</button>`);
     $('[data-calcular]', form).onclick = () => dialogoCalculadoraPlazos({
@@ -5847,6 +5859,9 @@ async function vistaPerfil(el, q = {}) {
         <p class="muted">Para cambiar el enlace o pasar a otro calendario, elige el proveedor:</p>` : ''}
       ${conectorCalendario(ol)}`)}
     ${plegable('festivos', 'Festivos de la agenda', 'party-popper', resumenFestivos, htmlFestivosConfig(fc))}
+    ${plegable('sesion', 'Cierre de sesión por inactividad', 'clock', `Tras ${({ 15: '15 minutos', 30: '30 minutos', 60: '1 hora', 120: '2 horas', 240: '4 horas', 480: '8 horas' })[u.preferencias?.inactividad || 30]} sin uso`, `
+      <p class="muted" style="margin-top:0">Por seguridad, si no usas Venia durante este tiempo se cierra la sesión en este dispositivo. Un minuto antes te avisamos para que puedas seguir conectado.</p>
+      <div class="campo" style="max-width:18rem"><label for="inMinutos">Cerrar la sesión tras</label><select id="inMinutos">${[[15, '15 minutos'], [30, '30 minutos'], [60, '1 hora'], [120, '2 horas'], [240, '4 horas'], [480, '8 horas']].map(([m, txt]) => `<option value="${m}" ${m === (u.preferencias?.inactividad || 30) ? 'selected' : ''}>${txt} ${'sin uso'}</option>`).join('')}</select></div>`)}
     ${plegable('dospasos', 'Verificación en dos pasos', 'shield-check', dosPasos.activo ? 'Activada' : 'Desactivada', htmlDosPasos(dosPasos))}
     ${plegable('exportar', 'Exportar mis datos', 'archive', 'Todo en un ZIP: datos y documentos', `
       <p class="muted" style="margin-top:0">Descarga una copia de todo lo tuyo: clientes, asuntos, agenda, facturas y demás (en Excel y en JSON), todos los documentos de cada cliente y tus plantillas. Sirve como copia de seguridad o para llevarte tus datos a otro programa.</p>
@@ -5923,6 +5938,14 @@ async function vistaPerfil(el, q = {}) {
   prepararFestivos($('#festivos', el));
   if (q.seccion === 'festivos') setTimeout(() => document.getElementById('festivos')?.scrollIntoView({ block: 'start' }), 0);
   $('#bTutorial', el).onclick = () => iniciarTutorial();
+  $('#inMinutos', el).onchange = async (ev) => {
+    try {
+      S.user = await api('/auth/preferencias', { method: 'PUT', body: { inactividad: Number(ev.target.value) } });
+      marcarActividad(true);
+      toast('Guardado');
+      render({ mantenerScroll: true });
+    } catch (err) { toast(err.message, 'error'); }
+  };
   prepararDosPasos(el);
   // Correo propio y recordatorios de pago
   prepararCorreo(el, correo);
@@ -6390,7 +6413,7 @@ async function actualizarSoporte() {
   if (s && Date.now() >= s.hasta) return salirSoporte('Se ha acabado el tiempo del acceso de soporte');
   S.soporteConsultado = Date.now();
   try {
-    S.soporteEstado = await api('/soporte/estado');
+    S.soporteEstado = await api('/soporte/estado', { fondo: true });
   } catch { /* sin conexión: se reintenta en el siguiente minuto */ }
   pintarBandaSoporte();
 }
@@ -6618,6 +6641,74 @@ function pararCronometro() {
 // Otra pestaña lo arranca o lo para
 addEventListener('storage', (ev) => { if (ev.key === CLAVE_CRONO) pintarCronometro(); });
 
+// ===================== Cierre de sesión por inactividad =====================
+// La actividad (ratón, teclado, toques, desplazamiento) se apunta en el navegador y se comparte entre pestañas.
+// Un minuto antes de llegar al límite se avisa con una cuenta atrás; al llegar, se cierra la sesión.
+// El servidor también la cierra por su cuenta (por si la pestaña se cerró o el ordenador se quedó dormido).
+const CLAVE_ACTIVIDAD = 'venia-actividad';
+let ultimaMarca = 0;
+let ultimoPing = Date.now();
+let avisoInactividad = null;
+const limiteInactividad = () => (S.user?.preferencias?.inactividad || 30) * 60_000;
+const leerActividad = () => { try { return Number(localStorage.getItem(CLAVE_ACTIVIDAD)) || 0; } catch { return 0; } };
+function marcarActividad(forzar = false) {
+  const ahora = Date.now();
+  if (!forzar && ahora - ultimaMarca < 10_000) return;
+  ultimaMarca = ahora;
+  try { localStorage.setItem(CLAVE_ACTIVIDAD, String(ahora)); } catch { /* sin almacenamiento */ }
+  // Si la persona está trabajando sin pedir nada al servidor (leyendo, escribiendo), se le avisa de que sigue ahí
+  if (S.user && ahora - ultimoPing > 5 * 60_000) { ultimoPing = ahora; api('/auth/me').catch(() => {}); }
+}
+function cerrarAvisoInactividad() { avisoInactividad?.close(); avisoInactividad = null; }
+async function cerrarPorInactividad() {
+  cerrarAvisoInactividad();
+  if (!S.user) return;
+  S.avisoLogin = 'Se ha cerrado la sesión por inactividad. Vuelve a entrar para seguir.';
+  await salir();
+}
+function mostrarAvisoInactividad() {
+  if (avisoInactividad) return;
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dialogo';
+  dlg.setAttribute('role', 'alertdialog');
+  dlg.setAttribute('aria-labelledby', 'inTitulo');
+  dlg.innerHTML = `
+    <form novalidate>
+      <h2 id="inTitulo" class="dlg-neutro">${ico('clock')}${t('¿Sigues ahí?')}</h2>
+      <p>${t('Por seguridad, la sesión se cerrará en')} <strong id="inCuenta">60</strong> ${t('segundos por inactividad.')}</p>
+      <div class="dialogo-acciones">
+        <button type="button" class="btn" data-salir>${t('Cerrar sesión')}</button>
+        <button type="submit" class="btn primary">${t('Seguir conectado')}</button>
+      </div>
+    </form>`;
+  document.body.append(dlg);
+  avisoInactividad = dlg;
+  $('form', dlg).onsubmit = (ev) => { ev.preventDefault(); marcarActividad(true); ultimoPing = Date.now(); api('/auth/me').catch(() => {}); cerrarAvisoInactividad(); };
+  $('[data-salir]', dlg).onclick = () => { cerrarAvisoInactividad(); salir(); };
+  dlg.addEventListener('cancel', (ev) => ev.preventDefault());
+  dlg.addEventListener('close', () => { dlg.remove(); if (avisoInactividad === dlg) avisoInactividad = null; });
+  dlg.showModal();
+  $('button[type=submit]', dlg).focus();
+}
+function revisarInactividad() {
+  if (!S.user || !$('#main')) return cerrarAvisoInactividad();
+  const resto = (leerActividad() || ultimaMarca || Date.now()) + limiteInactividad() - Date.now();
+  if (resto <= 0) return cerrarPorInactividad();
+  if (resto <= 60_000) {
+    mostrarAvisoInactividad();
+    const c = $('#inCuenta', avisoInactividad);
+    if (c) c.textContent = String(Math.ceil(resto / 1000));
+  } else cerrarAvisoInactividad(); // otra pestaña ha tenido actividad
+}
+function iniciarVigilanteInactividad() {
+  marcarActividad(true);
+  for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart']) document.addEventListener(ev, () => { if (!avisoInactividad) marcarActividad(); }, { passive: true, capture: true });
+  addEventListener('scroll', () => { if (!avisoInactividad) marcarActividad(); }, { passive: true, capture: true });
+  // Al volver a la pestaña se revisa enseguida (tras dormir el ordenador, por ejemplo)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarInactividad(); });
+  setInterval(revisarInactividad, 1000);
+}
+
 // ===================== Avisos (campana) =====================
 const ICONO_AVISO = { documento: 'upload', firma: 'signature', recordatorio: 'mail', error: 'triangle-alert', info: 'bell' };
 function haceTiempo(iso) {
@@ -6629,8 +6720,8 @@ function haceTiempo(iso) {
   return fFechaHora(new Date(iso).toLocaleString('sv-SE').slice(0, 16).replace(' ', 'T'));
 }
 async function actualizarAvisos() {
-  if (!S.user || !$('#main')) return;
-  try { S.avisos = await api('/notificaciones'); } catch { return; }
+  if (!S.user || !$('#main') || !funcion('avisos')) return;
+  try { S.avisos = await api('/notificaciones', { fondo: true }); } catch { return; }
   const n = S.avisos.sinLeer;
   for (const c of $$('[data-campana]')) {
     const num = $('.campana-num', c);
@@ -6682,7 +6773,7 @@ async function abrirAvisos(boton) {
 const ORDEN_BUSQUEDA = ['clientes', 'expedientes', 'documentos', 'facturas', 'citas', 'juicios', 'plazos', 'contactos', 'gastos', 'horas', 'pagos', 'provisiones'];
 let buscadorAbierto = false;
 async function dialogoBuscar() {
-  if (buscadorAbierto) return;
+  if (buscadorAbierto || !funcion('buscador')) return;
   buscadorAbierto = true;
   const dlg = document.createElement('dialog');
   dlg.className = 'dialogo dlg-buscar';
@@ -6837,18 +6928,30 @@ function dialogoCalculadoraPlazos({ alUsar, desde = hoy() } = {}) {
 // Cada paso puede ir a una pantalla (ruta) y señalar un elemento (sel); si no lo encuentra, la tarjeta va centrada.
 function pasosTutorial() {
   const enMovil = movil.matches;
+  const herramientas = [funcion('imagenes-pdf') && 'juntar fotos en un PDF', funcion('convertir') && 'pasar de PDF a Word y al revés', funcion('sombrear') && 'tapar nombres o DNI (sombrear)', funcion('pedir-documentos') && 'pedir documentos a un cliente'].filter(Boolean);
+  const enFicha = [funcion('emails') && 'enviarle un email con documentos', funcion('pedir-documentos', 'documentos') && 'pedirle que te suba los suyos con un enlace'].filter(Boolean);
+  const seguridad = ['activar la verificación en dos pasos', 'elegir cuándo se cierra la sesión por inactividad', 'exportar todos tus datos'];
+  const lista = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} y ${l.at(-1)}` : l[0] || '');
   return [
-    { titulo: 'Bienvenido a Venia', texto: 'Te enseño lo principal en un minuto. Puedes saltarlo y repetirlo cuando quieras desde Configuración.' },
+    { titulo: 'Bienvenido a Venia', texto: 'Te enseño todo lo que puedes hacer en unos minutos. Puedes saltarlo y repetirlo cuando quieras desde Configuración o desde «Ver el tutorial» en el menú.' },
     enMovil
       ? { ruta: '#/', sel: '#menuBtn', titulo: 'El menú', texto: 'Pulsa aquí para ir a cada sección. Dentro, los apartados Despacho, Economía y Herramientas se contraen pulsando su título.' }
       : { ruta: '#/', sel: '#navLinks', titulo: 'El menú', texto: 'Desde aquí vas a cada sección. Los apartados Despacho, Economía y Herramientas se contraen pulsando su título.' },
+    !enMovil && funcion('primeros-pasos') && document.querySelector('#navPie .pp-tarjeta') && { ruta: '#/', sel: '#navPie .pp-tarjeta', titulo: 'Primeros pasos', texto: 'Lo que te falta para dejar Venia lista: los datos del despacho, tu primer cliente y conectar tu correo. Desaparece al completarlo y se puede contraer.' },
+    funcion('buscador') && { ruta: '#/', sel: enMovil ? '.topbar [data-buscar]' : '.barra-superior .buscar-global', titulo: 'Buscador', texto: 'Encuentra al instante cualquier cliente, asunto, documento o factura. También se abre con Ctrl+K o con la tecla «/».' },
+    funcion('avisos') && { ruta: '#/', sel: enMovil ? '.topbar [data-campana]' : '.barra-superior [data-campana]', titulo: 'Avisos', texto: 'Aquí te avisamos cuando un cliente sube documentos o firma, y de los recordatorios de pago que se envían.' },
     { ruta: '#/', sel: '#main .stats, #main .panel-cols', titulo: 'Tu panel', texto: 'Cada día ves aquí lo urgente: plazos que vencen, citas y juicios de la semana, documentos que caducan y facturas sin cobrar.' },
-    { ruta: '#/e/clientes', sel: '#main .page-head .btn.primary, #main .fab', titulo: 'Clientes', texto: 'Crea aquí tus clientes. En la ficha de cada uno tienes sus asuntos, documentos, facturas e historial. Desde ella puedes enviarle un email con documentos o pedirle que te suba los suyos con un enlace.' },
-    moduloVisible('documentos') && { ruta: '#/e/documentos', sel: '#main a[href="#/e/documentos/herramientas"]', titulo: 'Documentos y herramientas', texto: 'Guarda fotos y archivos de cada cliente. En «Herramientas» tapas nombres o DNI de un Word o PDF, juntas fotos en un PDF o pides documentos a un cliente con un enlace.' },
+    { ruta: '#/e/clientes', sel: '#main .page-head .btn.primary, #main .fab', titulo: 'Clientes', texto: `Crea aquí tus clientes. En la ficha de cada uno tienes sus asuntos, documentos, facturas e historial${enFicha.length ? `, y desde ella puedes ${lista(enFicha)}` : ''}.` },
+    moduloVisible('plazos') && { ruta: '#/e/plazos', sel: funcion('calculadora') ? '#main [data-calcular-plazo]' : '#main .page-head', titulo: 'Plazos', texto: funcion('calculadora') ? 'Con «Calcular plazo» pones la fecha de notificación y los días y te dice cuándo vence, descontando fines de semana, festivos y agosto, y hasta cuándo puedes presentar.' : 'Tus plazos, con aviso en el panel y por email antes de que venzan.' },
     moduloVisible('agenda') && { ruta: '#/agenda', sel: '#main .page-head', titulo: 'Agenda', texto: 'Citas, juicios y plazos en un calendario, con los festivos de tu zona. Puedes ver también tu calendario de Outlook o Google.' },
-    moduloVisible('facturas') && { ruta: '#/e/facturas', sel: '#main .page-head .btn.primary, #main .fab', titulo: 'Facturas', texto: 'Crea la factura, emítela y envíala por email con el PDF adjunto. Si vence sin pagarse, puedes reclamarla con un clic o dejar que Venia mande los recordatorios.' },
-    { ruta: '#/perfil', sel: '#correo', titulo: 'Conecta tu correo', texto: 'Para enviar facturas y documentos desde tu dirección, conecta aquí tu correo (Gmail, Outlook, IONOS…). Solo se hace una vez.', abrir: 'correo' },
-    { titulo: '¡Listo!', texto: 'Ya conoces lo principal. Puedes repetir este recorrido cuando quieras desde Configuración → «Ver el tutorial».' },
+    moduloVisible('documentos') && { ruta: '#/e/documentos', sel: hayHerramientasDoc() ? '#main a[href="#/e/documentos/herramientas"]' : '#main .page-head', titulo: 'Documentos', texto: `Guarda fotos y archivos de cada cliente.${funcion('firma') ? ' En la ficha de un documento puedes «Pedir firma»: tu cliente lo firma con el dedo desde el móvil y te llega firmado.' : ''}` },
+    hayHerramientasDoc() && herramientas.length && { ruta: '#/e/documentos/herramientas', sel: '#main .hd-grupo', titulo: 'Herramientas de documentos', texto: `Todo lo que puedes hacer con documentos en un sitio: ${lista(herramientas)}.` },
+    moduloVisible('facturas') && { ruta: '#/e/facturas', sel: '#main .page-head .btn.primary, #main .fab', titulo: 'Facturas', texto: `Crea la factura, emítela${funcion('emails') ? ' y envíala por email con el PDF adjunto. Si vence sin pagarse, la reclamas con un clic o dejas que Venia mande los recordatorios' : ' y descárgala en PDF'}.` },
+    moduloVisible('horas') && { ruta: '#/e/horas', sel: '#main .page-head .btn.primary, #main .fab', titulo: 'Horas', texto: `Apunta el tiempo que dedicas a cada asunto${funcion('cronometro') ? ' a mano o con el cronómetro de la ficha del asunto' : ''}, y pásalo a la factura con «Añadir horas pendientes».` },
+    funcion('emails') && { ruta: '#/perfil', sel: '#correo', titulo: 'Conecta tu correo', texto: 'Para enviar facturas y documentos desde tu dirección, conecta aquí tu correo (Gmail, Outlook, IONOS…). Solo se hace una vez.', abrir: 'correo' },
+    { ruta: '#/perfil', sel: '#apartados', titulo: 'Elige qué ves', texto: 'En «Apartados visibles» quitas los módulos y funciones que no uses; desaparecen de todo el programa y no se borra nada.' },
+    { ruta: '#/perfil', sel: '#dospasos', titulo: 'Seguridad', texto: `En Configuración también puedes ${lista(seguridad)}.` },
+    { titulo: '¡Listo!', texto: 'Ya lo conoces todo. Puedes repetir este recorrido cuando quieras desde «Ver el tutorial».' },
   ].filter(Boolean);
 }
 
@@ -7066,6 +7169,7 @@ async function iniciar() {
   });
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') cerrarAvisos(); });
   setInterval(actualizarAvisos, 60_000);
+  iniciarVigilanteInactividad();
   // Buscador: Ctrl+K (o Cmd+K) en cualquier sitio, o «/» si no se está escribiendo
   document.addEventListener('keydown', (ev) => {
     if (!S.user || !$('#main')) return;

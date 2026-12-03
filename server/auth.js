@@ -45,7 +45,7 @@ function setSessionCookie(req, res, token, maxAgeSec) {
 async function crearSesion(req, res, userId) {
   const token = randomBytes(32).toString('hex');
   const expires = Date.now() + SESION_DIAS * 86400_000;
-  await db.run('INSERT INTO sesiones (token, user_id, expires_at) VALUES (?, ?, ?)', token, userId, expires);
+  await db.run('INSERT INTO sesiones (token, user_id, expires_at, ultima_actividad) VALUES (?, ?, ?, ?)', token, userId, expires, Date.now());
   await db.run('DELETE FROM sesiones WHERE expires_at < ?', Date.now());
   setSessionCookie(req, res, token, SESION_DIAS * 86400);
 }
@@ -54,6 +54,8 @@ const PERFIL_COLS = ['id', 'email', ...PROFILE_FIELDS.map((f) => f.name), ...AVI
 
 export const TEMAS = ['claro', 'oscuro'];
 export const IDIOMAS = ['es', 'en'];
+// Minutos sin actividad tras los que se cierra la sesión (lo elige cada abogado)
+export const INACTIVIDAD = [15, 30, 60, 120, 240, 480];
 
 // Columnas que se pueden mostrar en el listado de cada entidad (no las líneas de factura ni los campos internos)
 export const columnasPosibles = (entidad) => (ENTITIES[entidad] ? [...ENTITIES[entidad].fields.filter((f) => f.type !== 'lines' && !f.soloEnlace), ...META_FIELDS] : []).map((f) => f.name);
@@ -76,6 +78,7 @@ export function leerPreferencias(texto) {
     idioma: IDIOMAS.includes(p.idioma) ? p.idioma : 'es',
     // Ya ha visto (o saltado) el recorrido de bienvenida
     tutorial: !!p.tutorial,
+    inactividad: INACTIVIDAD.includes(Number(p.inactividad)) ? Number(p.inactividad) : 30,
     columnas: Object.fromEntries(Object.entries(p.columnas && typeof p.columnas === 'object' ? p.columnas : {})
       .map(([e, l]) => [e, ENTITIES[e] ? columnasValidas(e, l) : null]).filter(([, l]) => l)),
   };
@@ -97,20 +100,26 @@ async function usuarioDeSesion(req) {
   const cookies = parseCookies(req.headers.cookie);
   const token = cookies[COOKIE];
   if (!token) return null;
-  const row = await db.get(`SELECT s.user_id, u.es_admin FROM sesiones s JOIN usuarios u ON u.id = s.user_id
+  const row = await db.get(`SELECT s.user_id, s.ultima_actividad, u.es_admin, u.preferencias FROM sesiones s JOIN usuarios u ON u.id = s.user_id
     WHERE s.token = ? AND s.expires_at > ? AND COALESCE(u.activo, 1) = 1`, token, Date.now());
   if (!row) return null;
+  // Demasiado tiempo sin usarla: se cierra (aunque la pestaña siga abierta o el ordenador se quedara encendido)
+  const limite = leerPreferencias(row.preferencias).inactividad * 60_000;
+  if (row.ultima_actividad && Date.now() - Number(row.ultima_actividad) > limite) {
+    await db.run('DELETE FROM sesiones WHERE token = ?', token);
+    return null;
+  }
   if (row.es_admin && cookies[COOKIE_SOPORTE]) {
     const a = await accesoDeCookie(cookies[COOKIE_SOPORTE], row.user_id);
     if (a) {
       return {
-        id: a.user_id, token, admin: false,
+        id: a.user_id, token, admin: false, ultimaActividad: Number(row.ultima_actividad) || 0,
         soporte: { accesoId: a.id, adminId: row.user_id, adminNombre: a.admin_nombre, usuarioNombre: a.usuario_nombre, usuarioEmail: a.usuario_email, hasta: Number(a.hasta) },
       };
     }
   }
   // La cookie de soporte ya no vale (terminado, caducado…): se vuelve a la cuenta propia y se avisa a la app
-  return { id: row.user_id, token, admin: !!row.es_admin, soporteTerminado: !!cookies[COOKIE_SOPORTE] };
+  return { id: row.user_id, token, admin: !!row.es_admin, soporteTerminado: !!cookies[COOKIE_SOPORTE], ultimaActividad: Number(row.ultima_actividad) || 0 };
 }
 
 function avisarFinSoporte(s, req, res) {
@@ -149,6 +158,10 @@ export async function requireAuth(req, res, next) {
   avisarFinSoporte(s, req, res);
   req.user = { id: s.id, admin: s.admin, soporte: s.soporte || null };
   req.sessionToken = s.token;
+  // Las consultas automáticas (avisos, soporte) llevan «X-Venia-Fondo» y no cuentan; se apunta como mucho una vez por minuto
+  if (!req.get('x-venia-fondo') && Date.now() - (s.ultimaActividad || 0) > 60_000) {
+    await db.run('UPDATE sesiones SET ultima_actividad = ? WHERE token = ?', Date.now(), s.token);
+  }
   // Con un acceso de soporte, lo que se cree, cambie o borre queda en el historial del abogado
   if (s.soporte) return conSoporte(req, res, { userId: s.id, accesoId: s.soporte.accesoId, adminNombre: s.soporte.adminNombre }, next);
   next();
@@ -455,6 +468,10 @@ authRouter.put('/preferencias', requireAuth, async (req, res) => {
     p.idioma = body.idioma;
   }
   if ('tutorial' in body) p.tutorial = !!body.tutorial;
+  if ('inactividad' in body) {
+    if (!INACTIVIDAD.includes(Number(body.inactividad))) throw new HttpError(400, 'Tiempo no válido');
+    p.inactividad = Number(body.inactividad);
+  }
   // Columnas de un listado: { entidad, campos } (campos null = volver a las de serie)
   if ('columnas' in body) {
     const { entidad, campos } = body.columnas || {};
@@ -466,7 +483,7 @@ authRouter.put('/preferencias', requireAuth, async (req, res) => {
       p.columnas[entidad] = l;
     }
   }
-  if (!['ocultos', 'tema', 'idioma', 'columnas', 'tutorial'].some((k) => k in body)) throw new HttpError(400, 'Formato de preferencias no válido');
+  if (!['ocultos', 'tema', 'idioma', 'columnas', 'tutorial', 'inactividad'].some((k) => k in body)) throw new HttpError(400, 'Formato de preferencias no válido');
   await db.run('UPDATE usuarios SET preferencias = ? WHERE id = ?', JSON.stringify(p), req.user.id);
   res.json(await getPerfil(req.user.id));
 });
