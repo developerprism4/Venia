@@ -659,7 +659,9 @@ a.stat-link:active { transform: scale(.98); }
 .logo-prism4 { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 .logo-prism4 img:first-child { height: 30px; width: auto; }
 .logo-prism4 img:last-child { height: 11.5px; width: auto; }
-.topbar .logo-prism4 { margin-left: auto; gap: 6px; opacity: .92; }
+/* Móvil: PRISM4 junto a Venia, separado por una línea fina; lupa, avisos y foto, a la derecha */
+.topbar .logo-prism4 { gap: 6px; opacity: .92; margin-left: .4rem; padding-left: .65rem; border-left: 1px solid rgba(255, 255, 255, .2); min-height: 24px; }
+.topbar [data-buscar] { margin-left: auto; }
 .topbar .logo-prism4 img:first-child { height: 24px; }
 .topbar .logo-prism4 img:last-child { height: 9.5px; }
 /* Escritorio: barra fija arriba con PRISM4 y el usuario, a la misma altura que el logo de Venia */
@@ -1891,7 +1893,7 @@ button.stat-link:active { transform: scale(.98); }
 .fd-texto { flex: 1; min-width: 12rem; color: var(--text-2); }
 
 /* Móvil estrecho: la barra de arriba lleva menú, Venia, buscador, avisos y usuario; el logo de PRISM4 no cabe */
-@media (max-width: 420px) { .topbar .logo-prism4 { display: none; } }
+@media (max-width: 420px) { .topbar .logo-prism4 img:last-child { display: none; } }
 
 /* Barra de arriba (ordenador): buscador centrado de 520 px; a la derecha PRISM4, avisos y usuario.
    Si no cabe todo, el buscador se estrecha antes de montarse sobre lo de la derecha. */
@@ -1904,3 +1906,6 @@ button.stat-link:active { transform: scale(.98); }
 /* Funciones que el abogado ha quitado en Configuración */
 body.sin-buscador [data-buscar], body.sin-avisos [data-campana] { display: none !important; }
 @media (pointer: coarse) { .bg-cab kbd { display: none; } }
+/* Si el buscador (o también los avisos) están quitados, el siguiente icono es el que va a la derecha */
+body.sin-buscador .topbar [data-campana] { margin-left: auto; }
+body.sin-buscador.sin-avisos .topbar .zona-usuario { margin-left: auto; }
