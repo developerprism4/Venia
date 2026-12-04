@@ -1,9 +1,12 @@
 // Peticiones públicas (sin sesión) que llegan desde la web de presentación (venia.prism4.io).
-// Ahora mismo, solo «Solicitar demo»: se envía un email a venia@prism4.io con «Responder a» la persona
-// interesada. Nunca se envía nada a la dirección que escribe el visitante (no sirve para mandar spam).
+// Ahora mismo, solo «Solicitar demo»: se guarda la solicitud (aparece en Venia, en Usuarios → Solicitudes de demo,
+// y como aviso en la campana de los administradores) y se envía un email a venia@prism4.io con «Responder a» la
+// persona interesada. Nunca se envía nada a la dirección que escribe el visitante (no sirve para mandar spam).
 import { Router } from 'express';
 import { HttpError } from './util.js';
 import { smtpConfigurado, transporte } from './avisos.js';
+import { db } from './db.js';
+import { notificar } from './notificaciones.js';
 
 const DESTINO = process.env.DEMO_DESTINO || 'venia@prism4.io';
 const emailValido = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e);
@@ -39,7 +42,21 @@ publicoRouter.post('/demo', async (req, res) => {
   if (!emailValido(datos.email)) throw new HttpError(400, 'Escribe un email válido para poder responderte');
   if (datos.mensaje.length < 10) throw new HttpError(400, 'Escribe un mensaje');
   frenar(req.ip);
-  if (!smtpConfigurado()) throw new HttpError(503, 'Ahora mismo no podemos enviar la solicitud. Escríbenos a venia@prism4.io.');
+  // Se guarda y se avisa a los administradores en la app (aunque el correo falle, la solicitud no se pierde)
+  let guardada = false;
+  try {
+    await db.run('INSERT INTO solicitudes_demo (nombre, despacho, email, telefono, abogados, mensaje) VALUES (?, ?, ?, ?, ?, ?)',
+      datos.nombre, datos.despacho || null, datos.email, datos.telefono || null, datos.abogados || null, datos.mensaje);
+    guardada = true;
+    const admins = await db.all('SELECT id FROM usuarios WHERE es_admin = 1 AND COALESCE(activo, 1) = 1');
+    for (const a of admins) {
+      await notificar(a.id, { tipo: 'demo', texto: `Solicitud de demo: ${datos.nombre}${datos.despacho ? ` (${datos.despacho})` : ''}`, enlace: '#/usuarios?seccion=demos' });
+    }
+  } catch (e) {
+    console.error('No se pudo guardar la solicitud de demo:', e.message);
+    if (!smtpConfigurado()) throw new HttpError(503, 'Ahora mismo no podemos enviar la solicitud. Escríbenos a venia@prism4.io.');
+  }
+  if (!smtpConfigurado()) return res.json({ ok: true });
   const filas = [
     ['Nombre', datos.nombre], ['Despacho', datos.despacho], ['Email', datos.email],
     ['Teléfono', datos.telefono], ['Abogados en el despacho', datos.abogados],
@@ -58,8 +75,9 @@ publicoRouter.post('/demo', async (req, res) => {
         <p style="font:12px Arial,sans-serif;color:#64748b">Enviado desde la web venia.prism4.io. Responde a este correo para contestar a ${esc(datos.nombre)}.</p>`,
     });
   } catch (e) {
-    console.error('No se pudo enviar la solicitud de demo:', e.message);
-    throw new HttpError(502, 'No se pudo enviar la solicitud. Inténtalo de nuevo o escríbenos a venia@prism4.io.');
+    // Ya está guardada en Venia: el email es solo una copia
+    console.error('No se pudo enviar por email la solicitud de demo:', e.message);
+    if (!guardada) throw new HttpError(502, 'No se pudo enviar la solicitud. Inténtalo de nuevo o escríbenos a venia@prism4.io.');
   }
   res.json({ ok: true });
 });

@@ -148,14 +148,18 @@ documentosRouter.post('/documentos/enlace', async (req, res) => {
 });
 
 documentosRouter.get('/documentos/:id/archivo', async (req, res) => {
-  const row = await getOwned('documentos', req.params.id, req.user.id);
+  await enviarDocumento(res, await getOwned('documentos', req.params.id, req.user.id), req.user.id, req.query);
+});
+
+// Envía el archivo de un documento (del abogado `userId`); también lo usa el jefe del despacho, en solo lectura
+export async function enviarDocumento(res, row, userId, query = {}) {
   if (row.url && !row.archivo) return res.redirect(row.url);
-  const contenido = row.archivo ? await leerArchivo(rutaUsuario(req.user.id, row.archivo)) : null;
+  const contenido = row.archivo ? await leerArchivo(rutaUsuario(userId, row.archivo)) : null;
   if (!contenido) throw new HttpError(404, 'Archivo no encontrado');
   const ext = extname(row.archivo).toLowerCase();
-  const inline = EN_LINEA.has(ext) && !('descargar' in req.query);
+  const inline = EN_LINEA.has(ext) && !('descargar' in query);
   res.setHeader('Content-Type', TIPOS[ext] || 'application/octet-stream');
   res.setHeader('Content-Disposition', contentDisposition(inline ? 'inline' : 'attachment', row.nombre_original || `documento${ext}`));
   res.setHeader('Cache-Control', 'private, no-cache');
   res.send(contenido);
-});
+}

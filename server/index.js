@@ -22,6 +22,7 @@ import { convertirRouter } from './convertir.js';
 import { notificacionesRouter, iniciarNotificaciones } from './notificaciones.js';
 import { exportarRouter } from './exportar.js';
 import { firmasRouter, firmaPublicaRouter, iniciarFirmas } from './firmas.js';
+import { despachosAdminRouter, despachoRouter, iniciarDespachos } from './despachos.js';
 import { HttpError } from './util.js';
 import { traducir } from '../public/i18n.js';
 
@@ -65,6 +66,8 @@ app.use('/api', avisosRouter);
 app.use('/api', outlookRouter);
 app.use('/api', festivosRouter);
 app.use('/api', adminRouter);
+app.use('/api', despachosAdminRouter);
+app.use('/api', despachoRouter);
 app.use('/api', soporteRouter);
 app.use('/api', notasRouter);
 app.use('/api', correoRouter);
@@ -114,6 +117,7 @@ try {
   await iniciarNotas();
   await iniciarNotificaciones();
   await iniciarFirmas();
+  await iniciarDespachos();
   almacen = await iniciarAlmacen();
 } catch (e) {
   console.error('\nNo se pudo conectar con Supabase:', e.message, '\nRevisa SUPABASE_DB_URL, SUPABASE_URL y SUPABASE_SERVICE_KEY en el archivo .env\n');

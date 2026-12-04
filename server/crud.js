@@ -432,6 +432,11 @@ async function alcanceCliente(clienteId, userId) {
   return out;
 }
 
+// Lo que hay que hacer tras borrar un registro fuera del CRUD (p. ej. borrar el archivo de un documento)
+export async function trasBorrar(entity, row, userId) {
+  await hooks[entity]?.afterDelete?.(row, userId);
+}
+
 export async function dependenciasCliente(id, userId) {
   const c = await getOwned('clientes', id, userId);
   const alcance = await alcanceCliente(c.id, userId);

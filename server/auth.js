@@ -72,8 +72,11 @@ function columnasValidas(entidad, lista) {
 export function leerPreferencias(texto) {
   let p = {};
   try { p = JSON.parse(texto || '{}') || {}; } catch { /* se usan los valores por defecto */ }
+  // Apartados que ha quitado el administrador: el abogado no puede volver a activarlos
+  const bloqueados = Array.isArray(p.bloqueados) ? p.bloqueados.filter((c) => CLAVES_APARTADOS.has(c)) : [];
   return {
     ocultos: Array.isArray(p.ocultos) ? p.ocultos.filter((c) => CLAVES_APARTADOS.has(c)) : [],
+    bloqueados,
     tema: TEMAS.includes(p.tema) ? p.tema : 'claro', // quien tuviera «sistema» (ya no existe) pasa a claro
     idioma: IDIOMAS.includes(p.idioma) ? p.idioma : 'es',
     // Ya ha visto (o saltado) el recorrido de bienvenida
@@ -88,6 +91,9 @@ export async function getPerfil(userId) {
   const u = await db.get(`SELECT ${PERFIL_COLS.join(', ')}, preferencias, foto_v, es_admin FROM usuarios WHERE id = ?`, userId);
   if (u) {
     u.preferencias = leerPreferencias(u.preferencias);
+    // La app oculta lo que ha quitado el abogado y lo que le ha quitado el administrador
+    u.preferencias.ocultos = [...new Set([...u.preferencias.ocultos, ...u.preferencias.bloqueados])];
+    u.equipo = await (await import('./despachos.js')).despachoDe(userId);
     u.foto_v = u.foto_v || 0; // 0 = sin foto; si no, versión para que el navegador no use una copia antigua
     u.es_admin = !!u.es_admin;
   }
@@ -314,6 +320,8 @@ authRouter.post('/registro', async (req, res) => {
     if (inv) await db.run('UPDATE invitaciones SET usada = ? WHERE id = ?', new Date().toISOString(), inv.id);
     return Number(r.lastInsertRowid);
   });
+  // Despacho y datos de ejemplo de la invitación
+  if (inv) await (await import('./despachos.js')).trasAlta(id, inv);
   await crearSesion(req, res, id);
   res.status(201).json(await getPerfil(id));
 });
@@ -457,7 +465,8 @@ authRouter.put('/preferencias', requireAuth, async (req, res) => {
   const p = leerPreferencias(fila?.preferencias);
   if ('ocultos' in body) {
     if (!Array.isArray(body.ocultos)) throw new HttpError(400, 'Formato de preferencias no válido');
-    p.ocultos = [...new Set(body.ocultos.map(String).filter((c) => CLAVES_APARTADOS.has(c)))];
+    // Lo bloqueado por el administrador no se guarda como elección del abogado (así, si se lo devuelve, vuelve a verlo)
+    p.ocultos = [...new Set(body.ocultos.map(String).filter((c) => CLAVES_APARTADOS.has(c) && !p.bloqueados.includes(c)))];
   }
   if ('tema' in body) {
     if (!TEMAS.includes(body.tema)) throw new HttpError(400, 'Tema no válido');

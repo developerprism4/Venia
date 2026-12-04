@@ -452,6 +452,7 @@ function htmlNav() {
   };
   return `
     ${link('#/', 'layout-dashboard', 'Inicio')}
+    ${S.user?.equipo?.rol === 'jefe' ? link('#/despacho', 'building-2', 'Mi despacho') : ''}
     ${moduloVisible('agenda') ? link('#/agenda', 'calendar-days', 'Agenda') : ''}
     ${grupo('Despacho', ['clientes', 'expedientes', 'citas', 'juicios', 'plazos', 'documentos', 'contactos'].filter(moduloVisible).map(ent))}
     ${grupo('Economía', ['facturas', 'pagos', 'provisiones', 'gastos', 'horas'].filter(moduloVisible).map(ent))}
@@ -547,7 +548,7 @@ function htmlMenuUsuario() {
     <div class="usuario-grupo">
       <button type="button" class="usuario-item" data-accion="perfil">${ico('user')}Foto y nombre</button>
       ${S.user?.soporte ? '' : `<button type="button" class="usuario-item" data-accion="password">${ico('key-round')}Cambiar contraseña</button>`}
-      ${S.user?.es_admin ? `<a class="usuario-item" href="#/usuarios">${ico('users')}Usuarios e invitaciones</a>` : ''}
+      ${S.user?.es_admin ? `<a class="usuario-item" href="#/usuarios">${ico('users')}Administración</a>` : ''}
       <a class="usuario-item" href="#/perfil">${ico('settings')}Configuración</a>
       <a class="usuario-item" href="#/soporte">${ico('headset')}Acceso de soporte</a>
     </div>
@@ -939,7 +940,8 @@ async function render({ mantenerScroll = false } = {}) {
     else if (p[0] === 'agenda') await vistaAgenda(el, q);
     else if (p[0] === 'plantillas') await vistaPlantillas(el);
     else if (p[0] === 'perfil') await vistaPerfil(el, q);
-    else if (p[0] === 'usuarios') await vistaUsuarios(el);
+    else if (p[0] === 'usuarios') await vistaUsuarios(el, q);
+    else if (p[0] === 'despacho') await (p[1] === 'm' && p[2] ? vistaMiembroDespacho(el, Number(p[2]), q) : vistaDespacho(el, q));
     else if (p[0] === 'soporte') await vistaSoporte(el);
     else if (p[0] === 'e' && p[1]) {
       def(p[1]);
@@ -1307,38 +1309,112 @@ function prepararFestivos(raiz) {
   };
 }
 
-// Interruptores de Configuración → Apartados visibles
+// Interruptores de Configuración → Apartados visibles: un desplegable por grupo, con su interruptor de «todo».
+// También los usa el administrador para quitarle apartados a un abogado (modo 'admin').
+const AP_ABIERTOS = new Set();
+const bloqueados = () => new Set(S.user?.preferencias?.bloqueados || []);
+
+// Estado de cada interruptor: encendido, si se puede cambiar y por qué no
+function estadoApartado(it, modo, datos) {
+  if (modo === 'admin') return { on: !datos.bl.has(it.clave), libre: true };
+  if (datos.bl.has(it.clave)) return { on: false, libre: false, nota: 'Lo ha quitado el administrador', candado: true };
+  const nombreModulo = (m) => S.schema.apartados[0].items.find((i) => i.clave === m)?.label || m;
+  if (it.modulo && !moduloVisible(it.modulo)) {
+    return datos.bl.has(it.modulo)
+      ? { on: false, libre: false, nota: `Lo ha quitado el administrador («${nombreModulo(it.modulo)}»)`, candado: true }
+      : { on: false, libre: false, nota: `Oculto porque has ocultado «${nombreModulo(it.modulo)}»` };
+  }
+  return { on: !datos.oc.has(it.clave), libre: true };
+}
+
+function htmlGruposApartados(modo, datos) {
+  return `<div class="ap-grupos">${S.schema.apartados.map((g) => {
+    const est = g.items.map((it) => [it, estadoApartado(it, modo, datos)]);
+    const libres = est.filter(([, e]) => e.libre);
+    const encendidos = libres.filter(([, e]) => e.on).length;
+    const vistos = est.filter(([, e]) => e.on).length;
+    const todo = libres.length > 0 && encendidos === libres.length;
+    const parte = encendidos > 0 && !todo;
+    const quitados = g.items.length - vistos;
+    const pista = modo === 'admin'
+      ? (quitados ? `${quitados} quitado${quitados === 1 ? '' : 's'}` : 'Todo permitido')
+      : (!quitados ? 'Todo visible' : vistos ? `${vistos} de ${g.items.length} visibles` : 'Todo oculto');
+    return `<div class="ap-grupo" data-grupo="${g.id}">
+      <details ${AP_ABIERTOS.has(`${modo}:${g.id}`) ? 'open' : ''} data-abierto="${modo}:${g.id}">
+        <summary><span class="ap-g-titulo"><strong>${esc(g.titulo)}</strong><small>${esc(pista)}</small></span>${ico('chevron-right', 'sm ap-flecha')}</summary>
+        <div class="ap-cuerpo">
+          <p class="ap-ayuda">${esc(g.ayuda)}</p>
+          ${est.map(([it, e]) => `<label class="interruptor ${e.libre ? '' : 'bloqueado'}">
+            ${it.icon ? ico(it.icon, 'sm') : '<span class="ap-sin-icono"></span>'}
+            <span class="txt">${esc(it.label)}${e.nota ? `<small>${e.candado ? ico('lock', 'sm') : ''}${esc(e.nota)}</small>` : ''}</span>
+            <input type="checkbox" role="switch" data-clave="${it.clave}" ${e.on ? 'checked' : ''} ${e.libre ? '' : 'disabled'} aria-label="${modo === 'admin' ? 'Permitir' : 'Mostrar'} ${esc(it.label)}">
+          </label>`).join('')}
+          ${g.fijos ? `<p class="fijos">Siempre visibles: ${g.fijos.join(', ')}.</p>` : ''}
+        </div>
+      </details>
+      <label class="interruptor-mini ap-todo" title="${modo === 'admin' ? 'Permitir o quitar todo el grupo' : 'Mostrar u ocultar todo el grupo'}">
+        <input type="checkbox" role="switch" data-grupo-todo="${g.id}" ${todo ? 'checked' : ''} ${parte ? 'data-parcial="1"' : ''} ${libres.length ? '' : 'disabled'} aria-label="${modo === 'admin' ? 'Permitir todo' : 'Mostrar todo'}: ${esc(g.titulo)}">
+      </label>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+// Enlaza los interruptores; `guardar(lista, mensaje)` recibe la lista nueva de claves apagadas
+function enlazarGruposApartados(el, modo, datos, guardar) {
+  const apagadas = () => new Set(modo === 'admin' ? datos.bl : datos.oc);
+  for (const d of $$('details[data-abierto]', el)) d.addEventListener('toggle', () => (d.open ? AP_ABIERTOS.add(d.dataset.abierto) : AP_ABIERTOS.delete(d.dataset.abierto)));
+  // Interruptor de grupo a medias: se ve como indeterminado
+  for (const inp of $$('[data-parcial]', el)) inp.indeterminate = true;
+  for (const inp of $$('[data-clave]', el)) {
+    inp.onchange = () => {
+      const l = apagadas();
+      if (inp.checked) l.delete(inp.dataset.clave); else l.add(inp.dataset.clave);
+      const msg = modo === 'admin' ? (inp.checked ? 'Apartado permitido' : 'Apartado quitado') : (inp.checked ? 'Apartado visible' : 'Apartado oculto');
+      guardar([...l], msg);
+    };
+  }
+  for (const inp of $$('[data-grupo-todo]', el)) {
+    inp.onchange = () => {
+      const g = S.schema.apartados.find((x) => x.id === inp.dataset.grupoTodo);
+      const l = apagadas();
+      // Apagado o a medias: se enciende todo; encendido: se apaga todo (solo lo que se puede cambiar)
+      const encender = inp.checked;
+      for (const it of g.items) {
+        if (modo !== 'admin' && datos.bl.has(it.clave)) continue;
+        if (encender) l.delete(it.clave); else l.add(it.clave);
+      }
+      const que = modo === 'admin' ? (encender ? 'todo permitido' : 'todo quitado') : (encender ? 'todo visible' : 'todo oculto');
+      guardar([...l], `«${g.titulo}»: ${que}`);
+    };
+  }
+}
+
 function htmlApartados() {
   const oc = ocultos();
-  const nombreModulo = (m) => S.schema.apartados[0].items.find((i) => i.clave === m)?.label || m;
+  const bl = bloqueados();
+  const libres = S.schema.apartados.flatMap((g) => g.items.map((i) => i.clave)).filter((c) => !bl.has(c));
   return `<p class="muted">Elige qué quieres ver. Los cambios se guardan al momento y se aplican en el ordenador y en el móvil. Ocultar no borra ningún dato.</p>
-    <div class="apartados">${S.schema.apartados.map((g) => `
-      <div class="grupo-apartados">
-        <h3>${esc(g.titulo)}</h3><p>${esc(g.ayuda)}</p>
-        ${g.items.map((it) => {
-          const bloqueadoPor = it.modulo && !moduloVisible(it.modulo) ? it.modulo : null;
-          return `<label class="interruptor ${bloqueadoPor ? 'bloqueado' : ''}">
-            ${it.icon ? ico(it.icon, 'sm') : ''}
-            <span class="txt">${esc(it.label)}${bloqueadoPor ? `<small>Oculto porque has ocultado «${esc(nombreModulo(bloqueadoPor))}»</small>` : ''}</span>
-            <input type="checkbox" role="switch" data-clave="${it.clave}" ${!oc.has(it.clave) && !bloqueadoPor ? 'checked' : ''} ${bloqueadoPor ? 'disabled' : ''} aria-label="Mostrar ${esc(it.label)}">
-          </label>`;
-        }).join('')}
-        ${g.fijos ? `<p class="fijos">Siempre visibles: ${g.fijos.join(', ')}.</p>` : ''}
-      </div>`).join('')}
+    ${bl.size ? `<p class="nota">${ico('lock', 'sm')}<span>El administrador de Venia ha quitado algunos apartados de tu cuenta. Si los necesitas, pídeselo.</span></p>` : ''}
+    <div class="ap-global">
+      <button type="button" class="btn small" id="bMostrarTodo" ${libres.some((c) => oc.has(c)) ? '' : 'disabled'}>${ico('eye', 'sm')}Mostrar todo</button>
+      <button type="button" class="btn small" id="bQuitarTodo" ${libres.every((c) => oc.has(c)) ? 'disabled' : ''}>${ico('eye-off', 'sm')}Quitar todo</button>
     </div>
-    <div class="form-acciones"><button type="button" class="btn" id="bMostrarTodo" ${oc.size ? '' : 'disabled'}>${ico('check')}Mostrar todo</button></div>`;
+    ${htmlGruposApartados('usuario', { oc, bl })}`;
 }
 
 function prepararApartados(el) {
-  for (const inp of $$('[data-clave]', el)) {
-    inp.onchange = () => {
-      const oc = ocultos();
-      if (inp.checked) oc.delete(inp.dataset.clave); else oc.add(inp.dataset.clave);
-      guardarOcultos([...oc], inp.checked ? 'Apartado visible' : 'Apartado oculto');
+  const caja = $('#apartados', el);
+  if (!caja) return;
+  enlazarGruposApartados(caja, 'usuario', { oc: ocultos(), bl: bloqueados() }, (lista, msg) => guardarOcultos(lista, msg));
+  const b = $('#bMostrarTodo', caja);
+  if (b) b.onclick = () => guardarOcultos([], 'Todos los apartados vuelven a estar visibles');
+  const q = $('#bQuitarTodo', caja);
+  if (q) {
+    q.onclick = async () => {
+      if (!(await confirmar(t('Se ocultarán todos los módulos, funciones y bloques que se pueden quitar. Solo quedarán Inicio, Clientes, Asuntos y Configuración. No se borra ningún dato. ¿Continuar?'), { boton: t('Quitar todo') }))) return;
+      guardarOcultos(S.schema.apartados.flatMap((g) => g.items.map((i) => i.clave)), 'Apartados ocultos');
     };
   }
-  const b = $('#bMostrarTodo', el);
-  if (b) b.onclick = () => guardarOcultos([], 'Todos los apartados vuelven a estar visibles');
 }
 
 // ===================== Panel de inicio =====================
@@ -1629,6 +1705,220 @@ document.addEventListener('keydown', (ev) => {
 addEventListener('resize', () => cerrarLista({ foco: false }));
 addEventListener('scroll', (ev) => { if (listaAbierta && !listaAbierta.pop.contains(ev.target)) cerrarLista({ foco: false }); }, true);
 addEventListener('hashchange', () => cerrarLista({ foco: false }));
+
+// ===================== Calendario con el diseño de Venia (ordenador) =====================
+// Los campos de fecha siguen siendo los de siempre (se puede escribir la fecha, valores y eventos iguales),
+// pero en el ordenador, al pulsarlos, se abre este calendario en lugar del del sistema. En el móvil, el nativo.
+let calAbierto = null;
+const esFecha = (el) => el?.tagName === 'INPUT' && (el.type === 'date' || el.type === 'datetime-local');
+const isoDe = (y, m, d) => new Date(Date.UTC(y, m, d, 12)).toISOString().slice(0, 10);
+const sumarDiasIso = (iso, n) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const sumarMesesIso = (iso, n) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  const ultimo = new Date(Date.UTC(y, m - 1 + n + 1, 0)).getUTCDate();
+  return isoDe(y, m - 1 + n, Math.min(d, ultimo));
+};
+const localeCal = () => (S.user?.preferencias?.idioma === 'en' ? 'en-GB' : 'es-ES');
+const mayus = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+function cerrarCalendario({ foco = true } = {}) {
+  if (!calAbierto) return;
+  const { pop, input } = calAbierto;
+  calAbierto.limpiar?.();
+  calAbierto = null;
+  pop.remove();
+  input.classList.remove('fecha-abierta');
+  input.setAttribute('aria-expanded', 'false');
+  if (foco) input.focus({ preventScroll: true });
+}
+
+function abrirCalendario(input) {
+  if (calAbierto?.input === input) return cerrarCalendario();
+  cerrarCalendario({ foco: false });
+  cerrarLista({ foco: false });
+  const conHora = input.type === 'datetime-local';
+  const min = (input.min || '').slice(0, 10);
+  const max = (input.max || '').slice(0, 10);
+  const fuera = (iso) => (min && iso < min) || (max && iso > max);
+  // Estado: día elegido, día resaltado (teclado), mes que se ve y hora
+  const desdeValor = () => {
+    const v = input.value;
+    return { sel: v ? v.slice(0, 10) : '', hora: conHora && v ? v.slice(11, 16) : '' };
+  };
+  let { sel, hora } = desdeValor();
+  if (conHora && !hora) {
+    // Sin hora todavía: la próxima hora en punto (entre las 9 y las 19)
+    const h = Number(ahora().slice(11, 13)) + 1;
+    hora = `${pad(Math.min(19, Math.max(9, h)))}:00`;
+  }
+  let activo = sel || hoy();
+  let vista = activo.slice(0, 7);
+
+  const pop = document.createElement('div');
+  pop.className = `sf-pop${conHora ? ' con-hora' : ''}`;
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-label', t(conHora ? 'Elegir fecha y hora' : 'Elegir fecha'));
+  document.body.append(pop);
+  if (pop.showPopover) { pop.setAttribute('popover', 'manual'); pop.showPopover(); }
+  input.classList.add('fecha-abierta');
+  input.setAttribute('aria-expanded', 'true');
+  calAbierto = { pop, input };
+
+  const loc = localeCal();
+  // Lunes a domingo (1 de enero de 2024 fue lunes)
+  const semana = Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat(loc, { weekday: 'narrow', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 1 + i, 12))));
+  const largo = new Intl.DateTimeFormat(loc, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const minutos = [...new Set([...Array.from({ length: 12 }, (_, i) => pad(i * 5)), hora.slice(3, 5)])].sort();
+
+  function pintar() {
+    const [y, m] = vista.split('-').map(Number);
+    const primero = new Date(Date.UTC(y, m - 1, 1, 12));
+    const inicio = sumarDiasIso(isoDe(y, m - 1, 1), -((primero.getUTCDay() + 6) % 7));
+    const h = hoy();
+    const dias = Array.from({ length: 42 }, (_, i) => sumarDiasIso(inicio, i));
+    const titulo = mayus(new Intl.DateTimeFormat(loc, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(primero));
+    pop.innerHTML = `
+      <div class="sf-cab">
+        <button type="button" class="sf-nav" data-mes="-1" aria-label="${esc(t('Mes anterior'))}">${ico('chevron-left', 'sm')}</button>
+        <strong class="sf-titulo" aria-live="polite">${esc(titulo)}</strong>
+        <button type="button" class="sf-nav" data-mes="1" aria-label="${esc(t('Mes siguiente'))}">${ico('chevron-right', 'sm')}</button>
+      </div>
+      <div class="sf-semana" aria-hidden="true">${semana.map((d) => `<span>${esc(d)}</span>`).join('')}</div>
+      <div class="sf-rejilla" role="grid">${dias.map((d) => {
+        const cls = [d.slice(0, 7) !== vista && 'fuera-mes', d === h && 'hoy', d === sel && 'elegido', d === activo && 'activo'].filter(Boolean).join(' ');
+        return `<button type="button" class="sf-dia ${cls}" data-dia="${d}" tabindex="-1" ${fuera(d) ? 'disabled' : ''} aria-pressed="${d === sel}" aria-label="${esc(largo.format(new Date(`${d}T12:00:00Z`)))}">${Number(d.slice(8, 10))}</button>`;
+      }).join('')}</div>
+      ${conHora ? `<div class="sf-hora">${ico('clock', 'sm')}<span>${esc(t('Hora'))}</span>
+        <select data-hora aria-label="${esc(t('Hora'))}">${Array.from({ length: 24 }, (_, i) => pad(i)).map((x) => `<option ${x === hora.slice(0, 2) ? 'selected' : ''}>${x}</option>`).join('')}</select>
+        <span class="sf-dos-puntos">:</span>
+        <select data-minuto aria-label="${esc(t('Minutos'))}">${minutos.map((x) => `<option ${x === hora.slice(3, 5) ? 'selected' : ''}>${x}</option>`).join('')}</select></div>` : ''}
+      <div class="sf-pie">
+        <button type="button" class="btn small" data-cal="hoy">${esc(t('Hoy'))}</button>
+        ${input.required ? '' : `<button type="button" class="btn small ghost" data-cal="borrar">${esc(t('Borrar'))}</button>`}
+        ${conHora ? `<button type="button" class="btn small primary" data-cal="aceptar" ${sel ? '' : 'disabled'}>${esc(t('Aceptar'))}</button>` : ''}
+      </div>`;
+  }
+
+  // Pasa el valor al campo y avisa como si lo hubiera escrito el usuario
+  function aplicar(valor) {
+    const cambia = input.value !== valor;
+    input.value = valor;
+    cerrarCalendario();
+    if (cambia) {
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
+  const elegirDia = (d) => {
+    if (fuera(d)) return;
+    if (!conHora) return aplicar(d);
+    sel = d;
+    activo = d;
+    vista = d.slice(0, 7);
+    pintar();
+  };
+  const mover = (d) => {
+    if (fuera(d)) return;
+    activo = d;
+    vista = d.slice(0, 7);
+    pintar();
+  };
+
+  pop.addEventListener('mousedown', (ev) => { if (!ev.target.closest('select')) ev.preventDefault(); });
+  pop.addEventListener('click', (ev) => {
+    const dia = ev.target.closest('[data-dia]');
+    if (dia && !dia.disabled) return elegirDia(dia.dataset.dia);
+    const nav = ev.target.closest('[data-mes]');
+    if (nav) {
+      activo = sumarMesesIso(activo, Number(nav.dataset.mes));
+      vista = activo.slice(0, 7);
+      return pintar();
+    }
+    const accion = ev.target.closest('[data-cal]')?.dataset.cal;
+    if (accion === 'hoy') return elegirDia(hoy());
+    if (accion === 'borrar') return aplicar('');
+    if (accion === 'aceptar' && sel) aplicar(`${sel}T${hora}`);
+  });
+  pop.addEventListener('change', (ev) => {
+    if (ev.target.matches('[data-hora]')) hora = `${ev.target.value}:${hora.slice(3, 5)}`;
+    if (ev.target.matches('[data-minuto]')) hora = `${hora.slice(0, 2)}:${ev.target.value}`;
+  });
+  // Si se escribe la fecha en el campo con el calendario abierto, el calendario la sigue
+  const alEscribir = () => {
+    const v = desdeValor();
+    if (!v.sel) return;
+    sel = v.sel;
+    activo = v.sel;
+    vista = v.sel.slice(0, 7);
+    if (conHora && v.hora) hora = v.hora;
+    pintar();
+  };
+  input.addEventListener('input', alEscribir);
+  calAbierto.limpiar = () => input.removeEventListener('input', alEscribir);
+  calAbierto.teclas = (ev) => {
+    if (ev.target.closest?.('.sf-hora')) {
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); cerrarCalendario(); }
+      return;
+    }
+    const pasos = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+    if (ev.key in pasos && !ev.altKey) { ev.preventDefault(); mover(sumarDiasIso(activo, pasos[ev.key])); }
+    else if (ev.key === 'PageUp' || ev.key === 'PageDown') { ev.preventDefault(); mover(sumarMesesIso(activo, ev.key === 'PageUp' ? -1 : 1)); }
+    else if (ev.key === 'Home') { ev.preventDefault(); mover(sumarDiasIso(activo, -((new Date(`${activo}T12:00:00Z`).getUTCDay() + 6) % 7))); }
+    else if (ev.key === 'End') { ev.preventDefault(); mover(sumarDiasIso(activo, 6 - ((new Date(`${activo}T12:00:00Z`).getUTCDay() + 6) % 7))); }
+    else if (ev.key === 'Enter') {
+      ev.preventDefault();
+      if (!conHora) elegirDia(activo);
+      else if (sel === activo) aplicar(`${sel}T${hora}`);
+      else elegirDia(activo);
+    } else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); cerrarCalendario(); }
+    else if (ev.key === 'Tab') cerrarCalendario({ foco: false });
+  };
+  pintar();
+
+  // Debajo del campo (o encima si no cabe)
+  const r = input.getBoundingClientRect();
+  const alto = pop.offsetHeight;
+  const ancho = pop.offsetWidth;
+  const abajo = innerHeight - r.bottom - 8;
+  pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - ancho - 8))}px`;
+  pop.style.top = abajo >= alto || abajo >= r.top ? `${r.bottom + 6}px` : `${Math.max(8, r.top - alto - 6)}px`;
+  pop.style.transformOrigin = abajo >= alto || abajo >= r.top ? 'top left' : 'bottom left';
+}
+
+document.addEventListener('mousedown', (ev) => {
+  const input = ev.target.closest?.('input');
+  if (esFecha(input) && conRaton.matches && !input.disabled && !input.readOnly && ev.button === 0) {
+    // El icono del calendario abre y cierra; el resto del campo abre (y deja escribir la fecha)
+    const r = input.getBoundingClientRect();
+    if (ev.clientX > r.right - 40) ev.preventDefault();
+    input.focus({ preventScroll: true });
+    if (calAbierto?.input === input && ev.clientX <= r.right - 40) return;
+    abrirCalendario(input);
+    return;
+  }
+  if (calAbierto && !ev.target.closest('.sf-pop') && !ev.target.closest('.lista-select')) cerrarCalendario({ foco: false });
+}, true);
+// Sin el calendario del sistema (Firefox lo abre al pulsar el campo)
+document.addEventListener('click', (ev) => {
+  const input = ev.target.closest?.('input');
+  if (esFecha(input) && conRaton.matches) ev.preventDefault();
+}, true);
+document.addEventListener('keydown', (ev) => {
+  if (calAbierto) {
+    if (listaAbierta) return; // la lista de horas o minutos tiene el teclado
+    if (ev.target === calAbierto.input || calAbierto.pop.contains(ev.target)) calAbierto.teclas(ev);
+    return;
+  }
+  const input = ev.target.closest?.('input');
+  if (!esFecha(input) || !conRaton.matches || input.disabled || input.readOnly) return;
+  if ((ev.altKey && ev.key === 'ArrowDown') || ev.key === 'F4') {
+    ev.preventDefault();
+    abrirCalendario(input);
+  }
+}, true);
+addEventListener('resize', () => cerrarCalendario({ foco: false }));
+addEventListener('scroll', (ev) => { if (calAbierto && !calAbierto.pop.contains(ev.target) && !ev.target.closest?.('.lista-select')) cerrarCalendario({ foco: false }); }, true);
+addEventListener('hashchange', () => cerrarCalendario({ foco: false }));
 
 // Confirmación con el diseño de la app (en lugar de la ventana del navegador). Devuelve true o false.
 function confirmar(texto, { boton, peligro } = {}) {
@@ -5344,46 +5634,105 @@ const ESTADO_INVITACION = { pendiente: ['warn', 'Pendiente'], usada: ['ok', 'Usa
 // created_at llega como «AAAA-MM-DD HH:MM:SS» en UTC
 const isoUtc = (t) => (t && !t.includes('T') ? `${t.replace(' ', 'T')}Z` : t);
 
-async function vistaUsuarios(el) {
+async function vistaUsuarios(el, q = {}) {
   if (!S.user?.es_admin) throw new Error('Solo un administrador puede ver esta página');
-  const [usuarios, invitaciones, accesos] = await Promise.all([api('/admin/usuarios'), api('/admin/invitaciones'), api('/admin/accesos')]);
+  const [usuarios, invitaciones, accesos, despachos, demos] = await Promise.all([
+    api('/admin/usuarios'), api('/admin/invitaciones'), api('/admin/accesos'), api('/admin/despachos'), api('/admin/demos'),
+  ]);
   const interruptor = (u, campo, txt) => `
     <label class="interruptor-mini" title="${u.yo ? 'No puedes cambiarlo en tu propia cuenta' : ''}">
       <input type="checkbox" role="switch" data-usuario="${u.id}" data-campo="${campo}" ${u[campo] ? 'checked' : ''} ${u.yo ? 'disabled' : ''} aria-label="${esc(txt)} · ${esc(u.nombre || u.email)}">
     </label>`;
+  const opcionesDespacho = (actual) => `<option value="">Sin despacho</option>${despachos.map((d) => `<option value="${d.id}" ${d.id === actual ? 'selected' : ''}>${esc(d.nombre)}</option>`).join('')}`;
+  const nuevas = demos.filter((d) => d.estado === 'nueva');
+  const otras = demos.filter((d) => d.estado !== 'nueva');
+  const ESTADO_DEMO = { nueva: ['warn', 'Nueva'], invitada: ['info', 'Acceso enviado'], alta: ['ok', 'Ya tiene cuenta'], descartada: ['', 'Descartada'] };
+  const filaDemo = (d) => {
+    const [cls, txt] = ESTADO_DEMO[d.estado] || ['', d.estado];
+    return `<article class="demo ${d.estado}">
+      <div class="demo-cab">
+        <div class="demo-quien"><strong>${esc(d.nombre)}</strong>${d.despacho ? `<span>${esc(d.despacho)}</span>` : ''}</div>
+        <span class="badge ${cls}">${txt}</span>
+      </div>
+      <div class="demo-datos">
+        <a href="mailto:${esc(d.email)}">${ico('mail', 'sm')}${esc(d.email)}</a>
+        ${d.telefono ? `<a href="tel:${esc(String(d.telefono).replace(/\s/g, ''))}">${ico('phone', 'sm')}${esc(d.telefono)}</a>` : ''}
+        ${d.abogados ? `<span>${ico('users', 'sm')}${esc(d.abogados)} ${String(d.abogados).trim() === '1' ? 'abogado' : 'abogados'}</span>` : ''}
+        <span>${ico('clock', 'sm')}${esc(hace(d.creada))}</span>
+      </div>
+      ${d.mensaje ? `<p class="demo-mensaje">${esc(d.mensaje)}</p>` : ''}
+      <div class="demo-acciones">
+        ${d.estado === 'alta' ? `<span class="muted">${ico('circle-check', 'sm')} Cuenta creada${d.usuario_nombre ? `: ${esc(d.usuario_nombre)}` : ''}</span>` : `
+          <button type="button" class="btn small ${d.estado === 'nueva' ? 'primary' : ''}" data-dar-acceso="${d.id}">${ico('user-plus', 'sm')}${d.estado === 'invitada' ? 'Enviar otro acceso' : 'Dar acceso'}</button>
+          ${d.estado === 'descartada' ? `<button type="button" class="btn small" data-demo-estado="${d.id}" data-estado="nueva">${ico('rotate-ccw', 'sm')}Recuperar</button>`
+            : d.estado === 'nueva' ? `<button type="button" class="btn small ghost" data-demo-estado="${d.id}" data-estado="descartada">${ico('x', 'sm')}Descartar</button>` : ''}`}
+      </div>
+    </article>`;
+  };
+
   el.innerHTML = `
-    <div class="page-head"><div><h1>${ico('users')}Usuarios e invitaciones</h1>
-      <div class="sub">Solo pueden darse de alta los abogados a los que invites. Desde aquí no se ven los datos de sus clientes: para entrar en una cuenta, pide acceso y espera a que el abogado lo apruebe.</div></div></div>
+    <div class="page-head"><div><h1>${ico('users')}Administración</h1>
+      <div class="sub">Solicitudes de demo, despachos, usuarios e invitaciones. Desde aquí no se ven los datos de los clientes de nadie: para entrar en una cuenta, pide acceso y espera a que el abogado lo apruebe.</div></div></div>
+    <section class="seccion" id="demos">
+      <div class="seccion-head"><h2>${ico('sparkles')}Solicitudes de demo${nuevas.length ? ` <span class="badge warn">${nuevas.length} nueva${nuevas.length === 1 ? '' : 's'}</span>` : ''}</h2></div>
+      ${demos.length ? `
+        <div class="demos">${nuevas.map(filaDemo).join('') || '<p class="muted" style="margin:0">No hay solicitudes nuevas.</p>'}</div>
+        ${otras.length ? `<details class="demos-antiguas"><summary>${ico('chevron-right', 'sm')}Atendidas y descartadas (${otras.length})</summary><div class="demos">${otras.map(filaDemo).join('')}</div></details>` : ''}`
+        : '<div class="vacio">Aquí aparecerán las personas que pidan una demo desde la web. También te llegará un aviso a la campana.</div>'}
+    </section>
     ${seccion('Invitar a un abogado', `
-      <form class="invitar" id="fInvitar" novalidate>
-        <input type="email" id="invEmail" placeholder="email@despacho.es" aria-label="Email del abogado" autocomplete="off" required>
+      <form class="invitar invitar-completo" id="fInvitar" novalidate>
+        <div class="campo"><label for="invEmail">Email</label><input type="email" id="invEmail" placeholder="email@despacho.es" autocomplete="off" required></div>
+        <div class="campo"><label for="invDatos">La cuenta empieza</label><select id="invDatos"><option value="vacio">Vacía</option><option value="ejemplo">Con datos de ejemplo (para probar)</option></select></div>
+        <div class="campo"><label for="invDespacho">Despacho</label><select id="invDespacho">${opcionesDespacho(null)}</select></div>
+        <div class="campo" id="invRolCampo" hidden><label for="invRol">Papel</label><select id="invRol"><option value="miembro">Trabajador</option><option value="jefe">Jefe del despacho</option></select></div>
         <button class="btn primary" type="submit">${ico('send', 'sm')}Crear invitación</button>
       </form>
       <div id="invResultado"></div>
-      <p class="muted" style="margin:.6rem 0 0">El enlace solo sirve para ese email, se puede usar una vez y caduca en 7 días.</p>`, { icon: 'mail' })}
+      <p class="muted" style="margin:.6rem 0 0">El enlace solo sirve para ese email, se puede usar una vez y caduca en 7 días. Con datos de ejemplo, la cuenta empieza con clientes, asuntos, agenda y facturas ficticios que luego se pueden quitar.</p>`, { icon: 'mail' })}
+    ${seccion('Despachos', `
+      <p class="muted" style="margin-top:0">Agrupa a varios abogados. Cada uno sigue con sus propios datos; el jefe del despacho ve un resumen de todos y puede consultar los datos de cada uno, sin poder cambiarlos. El jefe también puede invitar a sus trabajadores.</p>
+      <form class="invitar" id="fDespacho" novalidate>
+        <input type="text" id="desNombre" placeholder="Nombre del despacho" aria-label="Nombre del despacho nuevo" autocomplete="off" required>
+        <button class="btn" type="submit">${ico('plus', 'sm')}Crear despacho</button>
+      </form>
+      ${despachos.length ? `<div class="despachos-lista">${despachos.map((d) => `
+        <div class="despacho-fila">
+          <div class="despacho-nombre">${ico('building-2')}<div><strong>${esc(d.nombre)}</strong><small>${d.miembros.length ? d.miembros.map((m) => `${esc(m.nombre)}${m.rol === 'jefe' ? ' (jefe)' : ''}`).join(', ') : 'Sin abogados todavía'}</small></div></div>
+          <div class="acciones-usuario">
+            <button type="button" class="btn small" data-renombrar="${d.id}" data-nombre="${esc(d.nombre)}">${ico('pencil', 'sm')}Renombrar</button>
+            <button type="button" class="btn small danger" data-borrar-despacho="${d.id}" data-nombre="${esc(d.nombre)}">${ico('trash-2', 'sm')}Borrar</button>
+          </div>
+        </div>`).join('')}</div>` : ''}`, { icon: 'building-2' })}
     ${seccion('Usuarios', `
       <div class="tabla-wrap"><table class="tabla tabla-usuarios">
-        <thead><tr><th>Usuario</th><th>Alta</th><th>Último acceso</th><th>Administrador</th><th>Cuenta activa</th><th>Acciones</th></tr></thead>
+        <thead><tr><th>Usuario</th><th>Despacho</th><th>Último acceso</th><th>Administrador</th><th>Cuenta activa</th><th>Acciones</th></tr></thead>
         <tbody>${usuarios.map((u) => `
           <tr class="${u.activo ? '' : 'inactiva'}" style="cursor:default">
-            <td data-label=""><div class="celda-usuario"><strong>${esc(u.nombre || '—')}${u.yo ? ' <span class="badge info">Tú</span>' : ''}</strong><small class="muted">${esc(u.email)}</small></div></td>
-            <td data-label="Alta">${esc(fFecha(String(u.created_at || '').slice(0, 10)))}</td>
+            <td data-label=""><div class="celda-usuario"><strong>${esc(u.nombre || '—')}${u.yo ? ' <span class="badge info">Tú</span>' : ''}</strong><small class="muted">${esc(u.email)} · alta el ${esc(fFecha(String(u.created_at || '').slice(0, 10)))}</small></div></td>
+            <td data-label="Despacho"><div class="celda-despacho">
+              <select data-despacho-de="${u.id}" aria-label="Despacho de ${esc(u.nombre || u.email)}">${opcionesDespacho(u.despacho_id)}</select>
+              <select data-rol-de="${u.id}" aria-label="Papel en el despacho" ${u.despacho_id ? '' : 'hidden'}><option value="miembro" ${u.despacho_rol !== 'jefe' ? 'selected' : ''}>Trabajador</option><option value="jefe" ${u.despacho_rol === 'jefe' ? 'selected' : ''}>Jefe</option></select>
+            </div></td>
             <td data-label="Último acceso">${u.ultimo_acceso ? esc(hace(u.ultimo_acceso)) : '<span class="muted">Nunca</span>'}</td>
             <td data-label="Administrador">${interruptor(u, 'es_admin', 'Administrador')}</td>
             <td data-label="Cuenta activa">${interruptor(u, 'activo', 'Cuenta activa')}</td>
-            <td data-label="Acciones">${u.yo || !u.activo ? '' : `<div class="acciones-usuario">
-              <button type="button" class="btn small" data-restablecer="${u.id}" title="Genera un enlace para que ponga una contraseña nueva">${ico('key-round', 'sm')}Enlace nueva</button>
-              ${celdaAcceso(u, accesos)}</div>`}</td>
+            <td data-label="Acciones">${!u.activo ? '' : `<div class="acciones-usuario">
+              <button type="button" class="btn small" data-apartados="${u.id}" data-nombre="${esc(u.nombre || u.email)}" title="Elegir qué apartados puede usar">${ico('layout-dashboard', 'sm')}Apartados${u.bloqueados ? ` <span class="badge warn">${u.bloqueados}</span>` : ''}</button>
+              <button type="button" class="btn small" data-ejemplo="${u.id}" data-nombre="${esc(u.nombre || u.email)}" title="Cargar o quitar los datos de ejemplo">${ico('database', 'sm')}Datos de ejemplo</button>
+              ${u.yo ? '' : `<button type="button" class="btn small" data-restablecer="${u.id}" title="Genera un enlace para que ponga una contraseña nueva">${ico('key-round', 'sm')}Enlace nueva</button>
+              ${celdaAcceso(u, accesos)}`}</div>`}</td>
           </tr>`).join('')}</tbody>
       </table></div>`, { icon: 'users' })}
     ${seccion('Invitaciones enviadas', invitaciones.length ? `
       <div class="tabla-wrap"><table class="tabla">
-        <thead><tr><th>Email</th><th>Estado</th><th>Creada</th><th>Caduca</th><th></th></tr></thead>
+        <thead><tr><th>Email</th><th>Estado</th><th>Cuenta</th><th>Creada</th><th>Caduca</th><th></th></tr></thead>
         <tbody>${invitaciones.map((i) => {
           const [cls, txt] = ESTADO_INVITACION[i.estado] || ['', i.estado];
           return `<tr style="cursor:default">
             <td data-label="">${esc(i.email)}</td>
             <td data-label="Estado"><span class="badge ${cls}">${txt}</span></td>
+            <td data-label="Cuenta">${i.datos === 'ejemplo' ? 'Con datos de ejemplo' : 'Vacía'}${i.despacho ? ` · ${esc(i.despacho)}${i.despacho_rol === 'jefe' ? ' (jefe)' : ''}` : ''}</td>
             <td data-label="Creada">${esc(hace(isoUtc(i.creada)))}${i.creada_por ? ` · ${esc(i.creada_por)}` : ''}</td>
             <td data-label="Caduca">${i.estado === 'pendiente' ? esc(fFechaHora(ahora(new Date(Number(i.caduca))))) : '—'}</td>
             <td data-label="">${i.estado === 'pendiente' ? `<button type="button" class="btn small danger" data-anular="${i.id}">${ico('x', 'sm')}Anular</button>` : ''}</td>
@@ -5391,46 +5740,99 @@ async function vistaUsuarios(el) {
         }).join('')}</tbody>
       </table></div>` : '<div class="vacio">Todavía no has invitado a nadie.</div>', { icon: 'send' })}`;
 
+  // ----- Invitar -----
+  const invDespacho = $('#invDespacho', el);
+  invDespacho.onchange = () => { $('#invRolCampo', el).hidden = !invDespacho.value; };
   $('#fInvitar', el).onsubmit = async (ev) => {
     ev.preventDefault();
     const email = $('#invEmail', el).value.trim();
     if (!email) return toast('Escribe el email del abogado', 'error');
-    const btn = $('#fInvitar button', el);
+    const btn = $('#fInvitar button[type=submit]', el);
     btn.disabled = true;
     try {
-      const r = await api('/admin/invitaciones', { method: 'POST', body: { email } });
-      $('#invResultado', el).innerHTML = `
-        <div class="nota ok invitacion-lista">
-          ${ico('circle-check', 'sm')}
-          <div>
-            <strong>Invitación creada para ${esc(r.email)}</strong>
-            <span>${r.enviado ? 'Se le ha enviado por email. También puedes copiar el enlace:' : 'Copia este enlace y envíaselo (por email o WhatsApp). Solo se muestra ahora:'}</span>
-            <div class="enlace-copiar"><input type="text" readonly value="${esc(r.enlace)}" aria-label="Enlace de invitación" id="invEnlace"><button type="button" class="btn small" id="invCopiar">${ico('check', 'sm')}Copiar</button></div>
-          </div>
-        </div>`;
-      $('#invEmail', el).value = '';
-      $('#invCopiar', el).onclick = async () => {
-        const campo = $('#invEnlace', el);
-        try { await navigator.clipboard.writeText(campo.value); } catch { campo.select(); document.execCommand('copy'); }
-        toast('Enlace copiado');
-      };
-      // La lista de invitaciones se actualiza sin perder el enlace que se acaba de mostrar
-      const resultado = $('#invResultado', el).innerHTML;
+      const r = await api('/admin/invitaciones', { method: 'POST', body: { email, datos: $('#invDatos', el).value, despacho_id: invDespacho.value || null, rol: $('#invRol', el).value } });
+      const resultado = htmlEnlaceInvitacion(r);
       await render({ mantenerScroll: true });
       const nuevo = $('#invResultado');
-      if (nuevo) {
-        nuevo.innerHTML = resultado;
-        $('#invCopiar').onclick = async () => {
-          const campo = $('#invEnlace');
-          try { await navigator.clipboard.writeText(campo.value); } catch { campo.select(); document.execCommand('copy'); }
-          toast('Enlace copiado');
-        };
+      if (nuevo) { nuevo.innerHTML = resultado; enlazarCopiar(nuevo); }
+    } catch (err) {
+      toast(err.message, 'error');
+      btn.disabled = false;
+    }
+  };
+
+  // ----- Solicitudes de demo -----
+  for (const b of $$('[data-dar-acceso]', el)) {
+    b.onclick = () => dialogoDarAcceso(demos.find((d) => d.id === Number(b.dataset.darAcceso)));
+  }
+  for (const b of $$('[data-demo-estado]', el)) {
+    b.onclick = async () => {
+      try {
+        await api(`/admin/demos/${b.dataset.demoEstado}`, { method: 'PUT', body: { estado: b.dataset.estado } });
+        toast(b.dataset.estado === 'descartada' ? 'Solicitud descartada' : 'Solicitud recuperada');
+        render({ mantenerScroll: true });
+      } catch (err) {
+        toast(err.message, 'error');
       }
+    };
+  }
+
+  // ----- Despachos -----
+  $('#fDespacho', el).onsubmit = async (ev) => {
+    ev.preventDefault();
+    const nombreD = $('#desNombre', el).value.trim();
+    if (!nombreD) return toast('Escribe el nombre del despacho', 'error');
+    try {
+      await api('/admin/despachos', { method: 'POST', body: { nombre: nombreD } });
+      toast(`Despacho «${nombreD}» creado. Añade a sus abogados en la lista de usuarios.`);
+      render({ mantenerScroll: true });
     } catch (err) {
       toast(err.message, 'error');
     }
-    btn.disabled = false;
   };
+  for (const b of $$('[data-renombrar]', el)) {
+    b.onclick = async () => {
+      const nuevoNombre = await pedirTexto('Renombrar despacho', 'Nombre del despacho', b.dataset.nombre);
+      if (!nuevoNombre || nuevoNombre === b.dataset.nombre) return;
+      try {
+        await api(`/admin/despachos/${b.dataset.renombrar}`, { method: 'PUT', body: { nombre: nuevoNombre } });
+        toast('Despacho renombrado');
+        render({ mantenerScroll: true });
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+  }
+  for (const b of $$('[data-borrar-despacho]', el)) {
+    b.onclick = async () => {
+      if (!(await confirmar(`¿Borrar el despacho «${b.dataset.nombre}»? Sus abogados conservan sus cuentas y todos sus datos; solo dejan de estar agrupados.`, { boton: 'Borrar', peligro: true }))) return;
+      try {
+        await api(`/admin/despachos/${b.dataset.borrarDespacho}`, { method: 'DELETE' });
+        toast('Despacho borrado');
+        render({ mantenerScroll: true });
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+  }
+  // Despacho y papel de cada usuario
+  const guardarDespacho = async (id) => {
+    const sel = $(`[data-despacho-de="${id}"]`, el);
+    const rol = $(`[data-rol-de="${id}"]`, el);
+    try {
+      await api(`/admin/usuarios/${id}/despacho`, { method: 'PUT', body: { despacho_id: sel.value || null, rol: rol.value } });
+      rol.hidden = !sel.value;
+      toast(sel.value ? `${rol.value === 'jefe' ? 'Jefe' : 'Trabajador'} de «${sel.options[sel.selectedIndex].text}»` : 'Ya no está en ningún despacho');
+      if (Number(id) === S.user.id) S.user = await api('/auth/me');
+      render({ mantenerScroll: true });
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+  for (const s of $$('[data-despacho-de]', el)) s.onchange = () => guardarDespacho(s.dataset.despachoDe);
+  for (const s of $$('[data-rol-de]', el)) s.onchange = () => guardarDespacho(s.dataset.rolDe);
+  for (const b of $$('[data-apartados]', el)) b.onclick = () => dialogoApartadosUsuario(Number(b.dataset.apartados), b.dataset.nombre);
+  for (const b of $$('[data-ejemplo]', el)) b.onclick = () => dialogoDatosEjemplo(Number(b.dataset.ejemplo), b.dataset.nombre);
 
   enlazarAccesos(el, usuarios);
   for (const c of $$('[data-usuario]', el)) {
@@ -5451,24 +5853,14 @@ async function vistaUsuarios(el) {
       b.disabled = true;
       try {
         const r = await api(`/admin/usuarios/${b.dataset.restablecer}/restablecer`, { method: 'POST' });
-        const dlg = document.createElement('dialog');
-        dlg.className = 'dialogo';
-        dlg.setAttribute('aria-labelledby', 'dlgTitulo');
-        dlg.innerHTML = `
+        const dlg = abrirDialogo(`
           <form method="dialog">
             <h2 id="dlgTitulo" class="dlg-neutro">${ico('key-round')}Enlace para nueva contraseña</h2>
             <p>Envíaselo a <strong>${esc(r.email)}</strong>. Caduca en 1 hora y solo se puede usar una vez.</p>
             <div class="enlace-copiar"><input type="text" readonly value="${esc(r.enlace)}" aria-label="Enlace para nueva contraseña"><button type="button" class="btn small" data-copiar>${ico('check', 'sm')}Copiar</button></div>
             <div class="dialogo-acciones"><button class="btn" value="cerrar" autofocus>Cerrar</button></div>
-          </form>`;
-        document.body.append(dlg);
-        $('[data-copiar]', dlg).onclick = async () => {
-          const campo = $('input', dlg);
-          try { await navigator.clipboard.writeText(campo.value); } catch { campo.select(); document.execCommand('copy'); }
-          toast('Enlace copiado');
-        };
-        dlg.addEventListener('close', () => dlg.remove());
-        dlg.showModal();
+          </form>`);
+        enlazarCopiar(dlg);
       } catch (err) {
         toast(err.message, 'error');
       }
@@ -5481,6 +5873,441 @@ async function vistaUsuarios(el) {
         await api(`/admin/invitaciones/${b.dataset.anular}`, { method: 'DELETE' });
         toast('Invitación anulada');
         render({ mantenerScroll: true });
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+  }
+}
+
+// Ventana con el diseño de la app; se borra al cerrarse
+function abrirDialogo(html, cls = '') {
+  const dlg = document.createElement('dialog');
+  dlg.className = `dialogo ${cls}`;
+  dlg.setAttribute('aria-labelledby', 'dlgTitulo');
+  dlg.innerHTML = html;
+  document.body.append(dlg);
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.showModal();
+  return dlg;
+}
+
+// Resultado de crear una invitación: el enlace, para copiarlo (solo se ve ahora)
+const htmlEnlaceInvitacion = (r) => `
+  <div class="nota ok invitacion-lista">
+    ${ico('circle-check', 'sm')}
+    <div>
+      <strong>Invitación creada para ${esc(r.email)}</strong>
+      <span>${r.enviado ? 'Se le ha enviado por email. También puedes copiar el enlace:' : 'Copia este enlace y envíaselo (por email o WhatsApp). Solo se muestra ahora:'}</span>
+      <div class="enlace-copiar"><input type="text" readonly value="${esc(r.enlace)}" aria-label="Enlace de invitación"><button type="button" class="btn small" data-copiar>${ico('check', 'sm')}Copiar</button></div>
+    </div>
+  </div>`;
+function enlazarCopiar(el) {
+  for (const b of $$('[data-copiar]', el)) {
+    b.onclick = async () => {
+      const campo = $('input', b.closest('.enlace-copiar'));
+      try { await navigator.clipboard.writeText(campo.value); } catch { campo.select(); document.execCommand('copy'); }
+      toast('Enlace copiado');
+    };
+  }
+}
+
+// Pide un texto en una ventana de la app (null si se cancela)
+function pedirTexto(titulo, etiqueta, valor = '') {
+  return new Promise((resolve) => {
+    const dlg = abrirDialogo(`
+      <form method="dialog" novalidate>
+        <h2 id="dlgTitulo" class="dlg-neutro">${ico('pencil')}${esc(titulo)}</h2>
+        <div class="campo"><label for="ptTexto">${esc(etiqueta)}</label><input type="text" id="ptTexto" value="${esc(valor)}" required autocomplete="off"></div>
+        <div class="dialogo-acciones"><button class="btn" value="cancelar" formnovalidate>Cancelar</button><button class="btn primary" value="ok">Guardar</button></div>
+      </form>`, 'confirmar');
+    const inp = $('#ptTexto', dlg);
+    inp.select();
+    dlg.addEventListener('close', () => resolve(dlg.returnValue === 'ok' ? inp.value.trim() || null : null));
+  });
+}
+
+// «Dar acceso» a quien ha pedido una demo: cuenta vacía o con datos de ejemplo, y su despacho
+function dialogoDarAcceso(d) {
+  if (!d) return;
+  const dlg = abrirDialogo(`
+    <form method="dialog" id="fAcceso" novalidate>
+      <h2 id="dlgTitulo" class="dlg-neutro">${ico('user-plus')}Dar acceso a ${esc(d.nombre)}</h2>
+      <p class="muted">Se crea una invitación para <strong>${esc(d.email)}</strong>${d.estado === 'invitada' ? ' (la anterior deja de valer)' : ''}. Al usarla, la solicitud pasa a «Ya tiene cuenta».</p>
+      <fieldset class="opciones-datos">
+        <legend>¿Cómo empieza su cuenta?</legend>
+        <label class="opcion-datos"><input type="radio" name="datos" value="ejemplo" checked><span>${ico('database')}<strong>Con datos de ejemplo</strong><small>Clientes, asuntos, agenda, horas y facturas ficticios para probarlo todo. Se pueden quitar después.</small></span></label>
+        <label class="opcion-datos"><input type="radio" name="datos" value="vacio"><span>${ico('file')}<strong>Vacía</strong><small>Para empezar directamente con sus clientes reales.</small></span></label>
+      </fieldset>
+      <label class="check"><input type="checkbox" id="accDespacho" ${d.abogados && !/^1$/.test(String(d.abogados).trim()) ? 'checked' : ''}><span>Crear su despacho (será el jefe y podrá invitar a su equipo)</span></label>
+      <div class="campo" id="accNombreCampo"><label for="accNombre">Nombre del despacho</label><input type="text" id="accNombre" value="${esc(d.despacho || d.nombre)}" autocomplete="off"></div>
+      <div id="accResultado"></div>
+      <div class="dialogo-acciones"><button class="btn" value="cerrar" formnovalidate>Cerrar</button><button class="btn primary" type="submit" id="accCrear">${ico('send', 'sm')}Crear acceso</button></div>
+    </form>`, 'dlg-acceso');
+  const chk = $('#accDespacho', dlg);
+  const campo = $('#accNombreCampo', dlg);
+  const sync = () => { campo.hidden = !chk.checked; };
+  sync();
+  chk.onchange = sync;
+  $('#fAcceso', dlg).onsubmit = async (ev) => {
+    if (ev.submitter?.value === 'cerrar') return;
+    ev.preventDefault();
+    const btn = $('#accCrear', dlg);
+    btn.disabled = true;
+    try {
+      const r = await api(`/admin/demos/${d.id}/acceso`, { method: 'POST', body: {
+        datos: $('input[name=datos]:checked', dlg).value, crear_despacho: chk.checked, nombre_despacho: $('#accNombre', dlg).value.trim(),
+      } });
+      $('#accResultado', dlg).innerHTML = htmlEnlaceInvitacion(r);
+      enlazarCopiar(dlg);
+      btn.hidden = true;
+      for (const x of $$('fieldset, .check, #accNombreCampo', dlg)) x.hidden = true;
+      dlg.addEventListener('close', () => render({ mantenerScroll: true }));
+    } catch (err) {
+      toast(err.message, 'error');
+      btn.disabled = false;
+    }
+  };
+}
+
+// Apartados que puede usar un abogado (lo que se quita aquí, él no lo puede volver a activar)
+async function dialogoApartadosUsuario(id, nombreU) {
+  let datos;
+  try { datos = await api(`/admin/usuarios/${id}/apartados`); } catch (err) { return toast(err.message, 'error'); }
+  let bl = new Set(datos.bloqueados);
+  const dlg = abrirDialogo(`
+    <form method="dialog" novalidate>
+      <h2 id="dlgTitulo" class="dlg-neutro">${ico('layout-dashboard')}Apartados de ${esc(nombreU)}</h2>
+      <p class="muted">Lo que quites aquí desaparece de su cuenta y no lo puede volver a activar. El resto lo sigue eligiendo en su Configuración. No se borra ningún dato.</p>
+      <div class="ap-global">
+        <button type="button" class="btn small" data-todo="permitir">${ico('check', 'sm')}Permitir todo</button>
+        <button type="button" class="btn small" data-todo="quitar">${ico('eye-off', 'sm')}Quitar todo</button>
+      </div>
+      <div id="apAdmin"></div>
+      <div class="dialogo-acciones"><button class="btn" value="cerrar" autofocus>Listo</button></div>
+    </form>`, 'dlg-apartados');
+  const caja = $('#apAdmin', dlg);
+  const guardar = async (lista, msg) => {
+    try {
+      const r = await api(`/admin/usuarios/${id}/apartados`, { method: 'PUT', body: { bloqueados: lista } });
+      bl = new Set(r.bloqueados);
+      if (id === S.user.id) S.user = await api('/auth/me');
+      toast(msg);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    pintar();
+  };
+  const pintar = () => {
+    caja.innerHTML = htmlGruposApartados('admin', { bl });
+    enlazarGruposApartados(caja, 'admin', { bl }, guardar);
+    $('[data-todo="permitir"]', dlg).disabled = !bl.size;
+    $('[data-todo="quitar"]', dlg).disabled = bl.size === S.schema.apartados.flatMap((g) => g.items).length;
+  };
+  $('[data-todo="permitir"]', dlg).onclick = () => guardar([], 'Todo permitido');
+  $('[data-todo="quitar"]', dlg).onclick = () => guardar(S.schema.apartados.flatMap((g) => g.items.map((i) => i.clave)), 'Todo quitado');
+  pintar();
+  dlg.addEventListener('close', () => render({ mantenerScroll: true }));
+}
+
+// Datos de ejemplo de una cuenta: cargarlos o quitarlos
+async function dialogoDatosEjemplo(id, nombreU) {
+  let n;
+  try { n = (await api(`/admin/usuarios/${id}/ejemplo`)).registros; } catch (err) { return toast(err.message, 'error'); }
+  const dlg = abrirDialogo(`
+    <form method="dialog" novalidate>
+      <h2 id="dlgTitulo" class="dlg-neutro">${ico('database')}Datos de ejemplo de ${esc(nombreU)}</h2>
+      ${n ? `<p>Su cuenta tiene ${n} registros de ejemplo (clientes, asuntos, agenda, horas, gastos, facturas y pagos ficticios).</p>
+        <p class="muted">Al quitarlos se borran los clientes y asuntos de ejemplo con todo lo que cuelgue de ellos, aunque lo haya añadido él al probar. Lo demás que haya creado se queda.</p>`
+      : `<p>Su cuenta no tiene datos de ejemplo.</p>
+        <p class="muted">Se añaden 8 clientes, 10 asuntos, citas, juicios, plazos, horas, gastos, facturas y pagos ficticios, con fechas alrededor de hoy. No se toca nada de lo que ya tenga.</p>`}
+      <div class="dialogo-acciones"><button class="btn" value="cerrar">Cerrar</button>
+        ${n ? `<button type="button" class="btn peligro" data-accion="quitar">${ico('eraser', 'sm')}Quitar datos de ejemplo</button>`
+          : `<button type="button" class="btn primary" data-accion="cargar">${ico('database', 'sm')}Cargar datos de ejemplo</button>`}</div>
+    </form>`, 'confirmar');
+  const b = $('[data-accion]', dlg);
+  b.onclick = async () => {
+    b.disabled = true;
+    try {
+      if (b.dataset.accion === 'cargar') {
+        const r = await api(`/admin/usuarios/${id}/ejemplo`, { method: 'POST' });
+        toast(`${r.registros} registros de ejemplo creados`);
+      } else {
+        const r = await api(`/admin/usuarios/${id}/ejemplo`, { method: 'DELETE' });
+        toast(`${r.borrados} registros de ejemplo quitados`);
+      }
+      // Si es la cuenta propia, los listados en memoria ya no valen
+      if (id === S.user.id) for (const k of Object.keys(S.cache)) delete S.cache[k];
+      dlg.close();
+    } catch (err) {
+      toast(err.message, 'error');
+      b.disabled = false;
+    }
+  };
+}
+
+// ===================== Mi despacho (solo el jefe) =====================
+// Resumen de todos los abogados del despacho, consultas y el detalle de cada uno, en solo lectura.
+const PERIODOS_DESPACHO = [
+  ['mes', 'Este mes'], ['mes-pasado', 'Mes pasado'], ['trimestre', 'Últimos 3 meses'], ['ano', 'Este año'],
+];
+function rangoPeriodo(clave) {
+  const h = hoy();
+  const inicioMes = `${h.slice(0, 8)}01`;
+  if (clave === 'mes-pasado') {
+    const fin = sumarDias(inicioMes, -1);
+    return [`${fin.slice(0, 8)}01`, fin];
+  }
+  if (clave === 'trimestre') return [sumarDias(h, -91), h];
+  if (clave === 'ano') return [`${h.slice(0, 4)}-01-01`, h];
+  return [inicioMes, h];
+}
+const TEMAS_CONSULTA = [
+  ['horas', 'Horas trabajadas'], ['facturas', 'Facturas'], ['pagos', 'Cobros'], ['plazos', 'Plazos'],
+  ['juicios', 'Juicios y vistas'], ['citas', 'Citas'], ['asuntos', 'Asuntos abiertos'], ['clientes', 'Clientes nuevos'], ['gastos', 'Gastos'],
+];
+const SITUACION = { Vencido: 'danger', Pendiente: 'warn', Completado: 'ok' };
+const fHoras = (n) => `${new Intl.NumberFormat(S.user?.preferencias?.idioma === 'en' ? 'en-GB' : 'es-ES', { maximumFractionDigits: 2 }).format(Number(n) || 0)} h`;
+const avatarIniciales = (nombreA, cls = '') => `<span class="avatar ${cls}" aria-hidden="true">${esc(iniciales(nombreA))}</span>`;
+
+// Valor de una celda de consulta según su tipo
+function celdaConsulta(col, v) {
+  if (v == null || v === '') return '';
+  switch (col.tipo) {
+    case 'date': return esc(fFecha(String(v)));
+    case 'datetime': return esc(fFechaHora(String(v)));
+    case 'money': return esc(fDinero(v));
+    case 'number': return esc(fHoras(v).replace(' h', ''));
+    case 'bool': return v ? '<span class="badge ok">Sí</span>' : '<span class="muted">No</span>';
+    case 'estado': return SITUACION[v] ? `<span class="badge ${SITUACION[v]}">${esc(v)}</span>` : badgeEstado(v);
+    default: return esc(v);
+  }
+}
+
+async function vistaDespacho(el, q) {
+  if (S.user?.equipo?.rol !== 'jefe') throw new Error('Solo el jefe del despacho puede ver esta página');
+  const periodo = PERIODOS_DESPACHO.some(([k]) => k === q.periodo) ? q.periodo : 'mes';
+  const [desde, hasta] = rangoPeriodo(periodo);
+  const r = await api(`/despacho?desde=${desde}&hasta=${hasta}`);
+  const M = r.miembros;
+  const suma = (k) => M.reduce((s, m) => s + (Number(m[k]) || 0), 0);
+  const nombrePeriodo = PERIODOS_DESPACHO.find(([k]) => k === periodo)[1].toLowerCase();
+  const tarjeta = (m) => `
+    <a class="miembro" href="#/despacho/m/${m.id}">
+      <div class="miembro-cab">
+        ${avatarIniciales(m.nombre)}
+        <div class="miembro-nombre"><strong>${esc(m.nombre)}${m.yo ? ' <span class="badge info">Tú</span>' : ''}</strong>
+          <small>${m.rol === 'jefe' ? 'Jefe del despacho' : 'Trabajador'} · ${m.ultimo_acceso ? `entró ${esc(hace(m.ultimo_acceso))}` : 'todavía no ha entrado'}</small></div>
+        ${ico('chevron-right', 'sm miembro-ir')}
+      </div>
+      <dl class="miembro-cifras">
+        <div><dt>Horas</dt><dd>${esc(fHoras(m.horas))}</dd></div>
+        <div><dt>Facturado</dt><dd>${esc(fDinero(m.facturado))}</dd></div>
+        <div><dt>Cobrado</dt><dd>${esc(fDinero(m.cobrado))}</dd></div>
+        <div><dt>Pendiente</dt><dd>${esc(fDinero(m.pendiente))}</dd></div>
+        <div><dt>Asuntos activos</dt><dd>${m.asuntos}</dd></div>
+        <div><dt>Clientes</dt><dd>${m.clientes}</dd></div>
+      </dl>
+      <div class="miembro-alertas">
+        ${m.plazos_vencidos ? `<span class="badge danger">${m.plazos_vencidos} plazo${m.plazos_vencidos === 1 ? '' : 's'} vencido${m.plazos_vencidos === 1 ? '' : 's'}</span>` : ''}
+        ${m.plazos_proximos ? `<span class="badge warn">${m.plazos_proximos} plazo${m.plazos_proximos === 1 ? '' : 's'} en 7 días</span>` : ''}
+        ${m.juicios_proximos ? `<span class="badge info">${m.juicios_proximos} juicio${m.juicios_proximos === 1 ? '' : 's'} en 30 días</span>` : ''}
+        ${!m.plazos_vencidos && !m.plazos_proximos && !m.juicios_proximos ? '<span class="badge ok">Sin urgencias</span>' : ''}
+      </div>
+    </a>`;
+  el.innerHTML = `
+    <div class="page-head"><div><h1>${ico('building-2')}${esc(r.despacho.nombre)}</h1>
+      <div class="sub">Resumen de tu despacho. Ves los datos de cada abogado en solo lectura: nadie puede cambiar los de otro.</div></div>
+      <div class="segmentado" role="group" aria-label="Periodo">${PERIODOS_DESPACHO.map(([k, txt]) => `<a class="seg-opcion" href="#/despacho?periodo=${k}" aria-pressed="${k === periodo}">${txt}</a>`).join('')}</div>
+    </div>
+    <div class="stats stats-despacho">
+      ${stat(esc(fHoras(suma('horas'))), `Horas · ${nombrePeriodo}`)}
+      ${stat(esc(fDinero(suma('facturado'))), `Facturado · ${nombrePeriodo}`)}
+      ${stat(esc(fDinero(suma('cobrado'))), `Cobrado · ${nombrePeriodo}`)}
+      ${stat(esc(fDinero(suma('pendiente'))), 'Pendiente de cobro')}
+      <div class="stat"><div class="valor ${suma('plazos_vencidos') ? 'danger' : ''}">${suma('plazos_vencidos')}</div><div class="etiqueta">Plazos vencidos</div></div>
+    </div>
+    ${seccion(`Tu equipo <span class="badge">${M.length}</span>`, `<div class="miembros">${M.map(tarjeta).join('')}</div>`, { icon: 'users' })}
+    ${seccion('Consultas', `
+      <form class="consulta" id="fConsulta" novalidate>
+        <div class="campo"><label for="coTema">Qué quieres ver</label><select id="coTema">${TEMAS_CONSULTA.map(([k, txt]) => `<option value="${k}" ${k === (q.tema || 'horas') ? 'selected' : ''}>${txt}</option>`).join('')}</select></div>
+        <div class="campo"><label for="coMiembro">De quién</label><select id="coMiembro"><option value="">Todo el despacho</option>${M.map((m) => `<option value="${m.id}">${esc(m.nombre)}</option>`).join('')}</select></div>
+        <div class="campo"><label for="coDesde">Desde</label><input type="date" id="coDesde" value="${desde}" required></div>
+        <div class="campo"><label for="coHasta">Hasta</label><input type="date" id="coHasta" value="${hasta}" required></div>
+      </form>
+      <div id="coResultado" aria-live="polite"></div>`, { icon: 'list-filter' })}
+    ${seccion('Invitar a tu equipo', `
+      <form class="invitar" id="fInvitarEquipo" novalidate>
+        <input type="email" id="ieEmail" placeholder="email@despacho.es" aria-label="Email del abogado" autocomplete="off" required>
+        <button class="btn primary" type="submit">${ico('user-plus', 'sm')}Invitar</button>
+      </form>
+      <div id="ieResultado"></div>
+      <p class="muted" style="margin:.6rem 0 0">Entrará en «${esc(r.despacho.nombre)}» como trabajador, con su cuenta vacía. Verás sus datos aquí en cuanto se dé de alta.</p>
+      ${r.invitaciones.length ? `<div class="pendientes-equipo"><strong>Pendientes de aceptar</strong>${r.invitaciones.map((i) => `
+        <div class="pendiente-equipo"><span>${ico('mail', 'sm')}${esc(i.email)}</span><button type="button" class="btn small danger" data-anular-equipo="${i.id}">${ico('x', 'sm')}Anular</button></div>`).join('')}</div>` : ''}`, { icon: 'send' })}`;
+
+  // ----- Consultas -----
+  const caja = $('#coResultado', el);
+  let ultima = null;
+  const consultar = async () => {
+    const f = { tema: $('#coTema', el).value, miembro: $('#coMiembro', el).value, desde: $('#coDesde', el).value, hasta: $('#coHasta', el).value };
+    if (!f.desde || !f.hasta) return;
+    caja.classList.add('cargando-suave');
+    try {
+      const res = await api(`/despacho/consulta?${new URLSearchParams(f)}`);
+      ultima = res;
+      pintarConsulta(caja, res, M.length > 1 && !f.miembro);
+    } catch (err) {
+      caja.innerHTML = `<p class="error">${esc(err.message)}</p>`;
+    }
+    caja.classList.remove('cargando-suave');
+  };
+  for (const c of $$('#fConsulta select, #fConsulta input', el)) c.addEventListener('change', consultar);
+  $('#fConsulta', el).onsubmit = (ev) => { ev.preventDefault(); consultar(); };
+  caja.addEventListener('click', (ev) => {
+    const barra = ev.target.closest('[data-filtrar-miembro]');
+    if (barra) { $('#coMiembro', el).value = barra.dataset.filtrarMiembro; consultar(); return; }
+    if (ev.target.closest('[data-csv]') && ultima) descargarCsvConsulta(ultima);
+  });
+  consultar();
+
+  // ----- Invitar al equipo -----
+  $('#fInvitarEquipo', el).onsubmit = async (ev) => {
+    ev.preventDefault();
+    const email = $('#ieEmail', el).value.trim();
+    if (!email) return toast('Escribe el email del abogado', 'error');
+    const btn = $('#fInvitarEquipo button', el);
+    btn.disabled = true;
+    try {
+      const res = await api('/despacho/invitaciones', { method: 'POST', body: { email } });
+      const html = htmlEnlaceInvitacion(res);
+      await render({ mantenerScroll: true });
+      const nuevo = $('#ieResultado');
+      if (nuevo) { nuevo.innerHTML = html; enlazarCopiar(nuevo); }
+    } catch (err) {
+      toast(err.message, 'error');
+      btn.disabled = false;
+    }
+  };
+  for (const b of $$('[data-anular-equipo]', el)) {
+    b.onclick = async () => {
+      try {
+        await api(`/despacho/invitaciones/${b.dataset.anularEquipo}`, { method: 'DELETE' });
+        toast('Invitación anulada');
+        render({ mantenerScroll: true });
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    };
+  }
+}
+
+function pintarConsulta(caja, res, conGrafica) {
+  const fmtTotal = (k, v) => (k === 'horas' ? fHoras(v) : fDinero(v));
+  const etiquetas = { horas: 'horas', importe: 'importe', total: 'facturado', pendiente: 'pendiente de cobro', honorarios: 'honorarios' };
+  const max = Math.max(1, ...res.porAbogado.map((p) => p.valor));
+  const valorBarra = (p) => (res.clave === 'horas' ? fHoras(p.valor) : res.clave ? fDinero(p.valor) : `${p.valor}`);
+  caja.innerHTML = `
+    <div class="consulta-resumen">
+      <span><strong>${res.total}</strong> resultado${res.total === 1 ? '' : 's'} del ${esc(fFecha(res.desde))} al ${esc(fFecha(res.hasta))}</span>
+      ${Object.entries(res.totales).map(([k, v]) => `<span class="consulta-total"><strong>${esc(fmtTotal(k, v))}</strong> ${etiquetas[k] || k}</span>`).join('')}
+      ${res.filas.length ? `<button type="button" class="btn small" data-csv>${ico('download', 'sm')}Descargar (Excel)</button>` : ''}
+    </div>
+    ${conGrafica && res.total ? `<div class="barras" role="list" aria-label="Reparto por abogado">${res.porAbogado.map((p) => `
+      <button type="button" class="barra" role="listitem" data-filtrar-miembro="${p.id}" title="Ver solo los de ${esc(p.nombre)}">
+        <span class="barra-nombre">${esc(p.nombre)}</span>
+        <span class="barra-pista"><span class="barra-relleno" style="width:${Math.max(p.valor ? 2 : 0, Math.round((p.valor / max) * 100))}%"></span></span>
+        <span class="barra-valor">${esc(valorBarra(p))}</span>
+      </button>`).join('')}</div>` : ''}
+    ${res.filas.length ? `<div class="tabla-wrap"><table class="tabla tabla-consulta">
+      <thead><tr>${res.columnas.map((c) => `<th class="${['money', 'number'].includes(c.tipo) ? 'num' : ''}">${esc(c.label)}</th>`).join('')}</tr></thead>
+      <tbody>${res.filas.map((f) => `<tr style="cursor:default">${res.columnas.map((c) => `<td data-label="${esc(c.label)}" class="${['money', 'number'].includes(c.tipo) ? 'num' : ''}">${celdaConsulta(c, f[c.name])}</td>`).join('')}</tr>`).join('')}</tbody>
+    </table></div>${res.total > res.filas.length ? `<p class="muted">Se muestran los ${res.filas.length} primeros. Acota el periodo para ver el resto.</p>` : ''}`
+    : '<div class="vacio">No hay nada en este periodo.</div>'}`;
+}
+
+// La consulta en CSV para Excel (separado por «;» y con BOM para que abra bien las tildes)
+function descargarCsvConsulta(res) {
+  const celda = (c, v) => {
+    if (v == null) return '';
+    if (c.tipo === 'money' || c.tipo === 'number') return String(v).replace('.', ',');
+    if (c.tipo === 'bool') return v ? 'Sí' : 'No';
+    if (c.tipo === 'date') return fFecha(String(v));
+    if (c.tipo === 'datetime') return fFechaHora(String(v));
+    return String(v);
+  };
+  const csv = (x) => (/[;"\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
+  const lineas = [res.columnas.map((c) => csv(c.label)).join(';'), ...res.filas.map((f) => res.columnas.map((c) => csv(celda(c, f[c.name]))).join(';'))];
+  const tema = TEMAS_CONSULTA.find(([k]) => k === res.tema)?.[1] || res.tema;
+  descargarBlob(new Blob([`${lineas.join('\r\n')}`], { type: 'text/csv;charset=utf-8' }), `${tema} ${res.desde} a ${res.hasta}.csv`);
+}
+
+// Ficha de un abogado del despacho: todos sus datos, en solo lectura
+const PESTANAS_MIEMBRO = ['clientes', 'expedientes', 'plazos', 'juicios', 'citas', 'horas', 'facturas', 'pagos', 'provisiones', 'gastos', 'documentos', 'contactos'];
+async function vistaMiembroDespacho(el, id, q) {
+  if (S.user?.equipo?.rol !== 'jefe') throw new Error('Solo el jefe del despacho puede ver esta página');
+  const { usuario: u, datos: D } = await api(`/despacho/miembros/${id}`);
+  const E = S.schema.entities;
+  const pestanas = PESTANAS_MIEMBRO.filter((e) => E[e] && (D[e]?.length || ['clientes', 'expedientes'].includes(e)));
+  const actual = pestanas.includes(q.ver) ? q.ver : 'clientes';
+  const d = E[actual];
+  const campos = d.list.map((n) => [...d.fields, ...(S.schema.metaFields || [])].find((f) => f.name === n)).filter(Boolean);
+  const filas = D[actual] || [];
+  el.innerHTML = `
+    <a class="volver" href="#/despacho">${ico('arrow-left', 'sm')}Mi despacho</a>
+    <div class="page-head"><div class="miembro-titulo">${avatarIniciales(u.nombre, 'grande')}<div><h1>${esc(u.nombre)}</h1>
+      <div class="sub">${esc(u.email)} · ${u.rol === 'jefe' ? 'Jefe del despacho' : 'Trabajador'} · <span class="badge">${ico('eye', 'sm')}Solo lectura</span></div></div></div>
+      ${u.rol !== 'jefe' ? `<button type="button" class="btn danger" id="bSacar">${ico('user-minus', 'sm')}Quitar del despacho</button>` : ''}
+    </div>
+    <nav class="pestanas" aria-label="Datos de ${esc(u.nombre)}">${pestanas.map((e) => `<a href="#/despacho/m/${id}?ver=${e}" aria-selected="${e === actual}">${ico(E[e].icon, 'sm')}${esc(E[e].label)}<span class="cuenta">${D[e]?.length || 0}</span></a>`).join('')}</nav>
+    <section class="seccion">
+      ${filas.length > 8 ? `<div class="buscar-local">${ico('search', 'sm')}<input type="search" id="mBuscar" placeholder="Buscar en ${esc(d.label.toLowerCase())}…" aria-label="Buscar"></div>` : ''}
+      ${filas.length ? `<div class="tabla-wrap"><table class="tabla">
+        <thead><tr>${campos.map((f) => `<th class="${f.type === 'money' ? 'num' : ''}">${esc(f.label)}</th>`).join('')}${actual === 'documentos' ? '<th></th>' : ''}</tr></thead>
+        <tbody>${filas.map((r) => `<tr data-ver="${r.id}" tabindex="0" data-texto="${esc(norm(campos.map((f) => String(r[f.name] ?? '')).join(' ') + ' ' + nombre(actual, r, false)))}">
+          ${campos.map((f) => `<td data-label="${esc(f.label)}" class="${f.type === 'money' ? 'num' : ''}">${fmtValor(f, r[f.name], D, true)}</td>`).join('')}
+          ${actual === 'documentos' ? `<td>${r.archivo || r.url ? `<a class="btn small" href="/api/despacho/miembros/${id}/documentos/${r.id}/archivo" target="_blank" rel="noopener" data-no-fila>${ico('external-link', 'sm')}Abrir</a>` : ''}</td>` : ''}
+        </tr>`).join('')}</tbody>
+      </table></div>` : `<div class="vacio">${esc(u.nombre)} no tiene ${esc(d.label.toLowerCase())}.</div>`}
+    </section>`;
+
+  const buscar = $('#mBuscar', el);
+  if (buscar) {
+    buscar.oninput = () => {
+      const t2 = norm(buscar.value.trim());
+      for (const tr of $$('tr[data-ver]', el)) tr.hidden = !!t2 && !tr.dataset.texto.includes(t2);
+    };
+  }
+  const abrir = (tr) => {
+    const r = filas.find((x) => x.id === Number(tr.dataset.ver));
+    if (!r) return;
+    const todos = d.fields.filter((f) => f.label && f.type !== 'lines' && r[f.name] != null && r[f.name] !== '');
+    const lineas = d.fields.find((f) => f.type === 'lines' && Array.isArray(r[f.name]) && r[f.name].length);
+    abrirDialogo(`
+      <form method="dialog">
+        <h2 id="dlgTitulo" class="dlg-neutro">${ico(d.icon)}${esc(nombre(actual, r))}</h2>
+        <p class="muted">${esc(d.singular)} de ${esc(u.nombre)} · solo lectura</p>
+        <dl class="ficha-lectura">${todos.map((f) => `<div><dt>${esc(f.label)}</dt><dd>${fmtValor(f, r[f.name], D, true)}</dd></div>`).join('')}</dl>
+        ${lineas ? `<div class="tabla-wrap"><table class="tabla"><thead><tr><th>Concepto</th><th class="num">Cantidad</th><th class="num">Precio</th></tr></thead>
+          <tbody>${r[lineas.name].map((l) => `<tr style="cursor:default"><td>${esc(l.concepto || '')}${l.suplido ? ' <span class="badge">Suplido</span>' : ''}</td><td class="num">${esc(l.cantidad)}</td><td class="num">${esc(fDinero(l.precio))}</td></tr>`).join('')}</tbody></table></div>` : ''}
+        <div class="dialogo-acciones">
+          ${actual === 'documentos' && (r.archivo || r.url) ? `<a class="btn" href="/api/despacho/miembros/${id}/documentos/${r.id}/archivo" target="_blank" rel="noopener">${ico('external-link', 'sm')}Abrir documento</a>` : ''}
+          <button class="btn primary" value="cerrar" autofocus>Cerrar</button>
+        </div>
+      </form>`, 'dlg-lectura');
+  };
+  for (const tr of $$('tr[data-ver]', el)) {
+    tr.onclick = (ev) => { if (!ev.target.closest('[data-no-fila]')) abrir(tr); };
+    tr.onkeydown = (ev) => { if (ev.key === 'Enter') abrir(tr); };
+  }
+  const sacar = $('#bSacar', el);
+  if (sacar) {
+    sacar.onclick = async () => {
+      if (!(await confirmar(`¿Quitar a ${u.nombre} del despacho? Su cuenta y sus datos siguen igual; solo dejarás de verlos aquí.`, { boton: 'Quitar del despacho', peligro: true }))) return;
+      try {
+        await api(`/despacho/miembros/${id}`, { method: 'DELETE' });
+        toast(`${u.nombre} ya no está en el despacho`);
+        go('#/despacho');
       } catch (err) {
         toast(err.message, 'error');
       }
@@ -5836,6 +6663,9 @@ async function vistaPerfil(el, q = {}) {
         ${profileFields.map((f) => campoHTML(f, u[f.name], {})).join('')}
         <div class="form-acciones"><button class="btn primary" type="submit">Guardar datos</button></div>
       </form>`)}
+    ${u.equipo ? plegable('equipo', 'Tu despacho', 'users', `${u.equipo.nombre} · ${u.equipo.rol === 'jefe' ? 'eres el jefe' : 'trabajador'}`, u.equipo.rol === 'jefe'
+      ? `<p style="margin-top:0">Eres el jefe de <strong>${esc(u.equipo.nombre)}</strong>. En «Mi despacho» ves el resumen de todos sus abogados, haces consultas y puedes invitar a tu equipo. Los datos de cada uno se ven en solo lectura.</p><a class="btn" href="#/despacho">${ico('building-2', 'sm')}Ir a Mi despacho</a>`
+      : `<p style="margin-top:0">Formas parte de <strong>${esc(u.equipo.nombre)}</strong>. ${u.equipo.jefes.length ? `${esc(u.equipo.jefes.join(', '))} (${u.equipo.jefes.length === 1 ? 'jefe' : 'jefes'} del despacho) puede${u.equipo.jefes.length === 1 ? '' : 'n'}` : 'El jefe del despacho puede'} ver tus datos (clientes, asuntos, agenda, horas, facturas y documentos) en solo lectura: no puede cambiar nada.</p><p class="muted" style="margin:0">Si crees que no deberías estar en este despacho, habla con el administrador de Venia.</p>`) : ''}
     ${plegable('apartados', 'Apartados visibles', 'layout-dashboard', nOcultos ? `${nOcultos} oculto${nOcultos === 1 ? '' : 's'}` : 'Todo visible', htmlApartados())}
     ${plegable('avisos', 'Avisos por email', 'mail', u.avisos_activos ? `Activados · cada día a las ${u.avisos_hora || '08:00'}` : 'Desactivados', `
       ${estado.smtp ? '' : `<p class="aviso">${ico('triangle-alert', 'sm')}<span>El servidor de correo todavía no está configurado (datos SMTP en el archivo <code>.env</code>). Puedes dejar aquí tus preferencias y se aplicarán cuando esté listo.</span></p>`}
@@ -6710,7 +7540,7 @@ function iniciarVigilanteInactividad() {
 }
 
 // ===================== Avisos (campana) =====================
-const ICONO_AVISO = { documento: 'upload', firma: 'signature', recordatorio: 'mail', error: 'triangle-alert', info: 'bell' };
+const ICONO_AVISO = { demo: 'sparkles', documento: 'upload', firma: 'signature', recordatorio: 'mail', error: 'triangle-alert', info: 'bell' };
 function haceTiempo(iso) {
   const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
   if (min < 1) return t('ahora');

@@ -5,11 +5,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Venia · La gestión del despacho, en una sola app</title>
-<meta name="description" content="Venia es la aplicación de gestión para abogados y despachos: clientes, asuntos, agenda y plazos, documentación, plantillas, facturas y cobros. En el ordenador y en el móvil.">
+<meta name="description" content="Venia es la aplicación de gestión para abogados y despachos: clientes, asuntos, agenda y plazos, documentos y firma electrónica, horas, facturas y cobros, y un resumen de todo el equipo para el despacho. En el ordenador y en el móvil.">
 <meta name="theme-color" content="#0f172a">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <meta property="og:title" content="Venia · La gestión del despacho, en una sola app">
-<meta property="og:description" content="Clientes, asuntos, agenda, plazos, documentación, plantillas y facturas. Hecho para abogados.">
+<meta property="og:description" content="Clientes, asuntos, agenda, plazos, documentos, firma electrónica, horas y facturas. Para abogados y despachos con equipo.">
 <meta property="og:image" content="https://venia.prism4.io/img/panel.jpg">
 <meta property="og:type" content="website">
 <link rel="stylesheet" href="estilos.css">
@@ -34,6 +34,10 @@
     <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
     <symbol id="i-headset" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm0 0a9 9 0 1 1 18 0m0 0v5a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3Z"/><path d="M21 16v2a4 4 0 0 1-4 4h-5"/></symbol>
     <symbol id="i-wallet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
+    <symbol id="i-signature" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 17-2.156-1.868A.5.5 0 0 0 18 15.5v.5a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1c0-2.545-3.991-3.97-8.5-4a1 1 0 0 0 0 5c4.153 0 4.745-11.295 5.708-13.5a2.5 2.5 0 1 1 3.31 3.284"/><path d="M3 21h18"/></symbol>
+    <symbol id="i-timer" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/></symbol>
+    <symbol id="i-building" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 12h4"/><path d="M10 8h4"/><path d="M14 21v-3a2 2 0 0 0-4 0v3"/><path d="M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2"/><path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/></symbol>
+    <symbol id="i-toolbox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 12v4"/><path d="M16 6V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M17 6a2 2 0 0 1 1.414.586l3 3A2 2 0 0 1 22 11v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 .586-1.414l3-3A2 2 0 0 1 7 6z"/><path d="M2 14h20"/><path d="M8 12v4"/></symbol>
   </defs>
 </svg>
 
@@ -46,6 +50,7 @@
     <nav class="menu" aria-label="Secciones">
       <a href="#funciones">Funciones</a>
       <a href="#en-detalle">En detalle</a>
+      <a href="#despachos">Despachos</a>
       <a href="#seguridad">Seguridad</a>
       <a href="#contacto">Contacto</a>
     </nav>
@@ -61,7 +66,7 @@
     <div class="envoltura">
       <span class="etiqueta">Hecho para abogados y despachos</span>
       <h1>Todo tu despacho en <em>una sola app</em>.</h1>
-      <p class="entradilla">Clientes, asuntos, agenda y plazos, documentación, plantillas, facturas y cobros. Ordenado, a mano y al día, en el ordenador y en el móvil.</p>
+      <p class="entradilla">Clientes, asuntos, agenda y plazos, documentos y firma electrónica, horas, facturas y cobros. Para el abogado que trabaja solo y para el despacho con equipo, en el ordenador y en el móvil.</p>
       <div class="botones">
         <a class="boton principal" href="demo.html">Solicitar una demo <svg aria-hidden="true"><use href="#i-arrow"/></svg></a>
         <a class="boton secundario" href="#funciones">Ver funciones</a>
@@ -78,7 +83,8 @@
     <ul class="envoltura">
       <li><svg aria-hidden="true"><use href="#i-check"/></svg>Agenda con Outlook o Google</li>
       <li><svg aria-hidden="true"><use href="#i-check"/></svg>Facturas con IVA, IRPF y suplidos</li>
-      <li><svg aria-hidden="true"><use href="#i-check"/></svg>Plantillas en Word y PDF</li>
+      <li><svg aria-hidden="true"><use href="#i-check"/></svg>Firma electrónica desde el móvil</li>
+      <li><svg aria-hidden="true"><use href="#i-check"/></svg>Resumen de todo el despacho</li>
       <li><svg aria-hidden="true"><use href="#i-check"/></svg>Datos en servidores de la UE</li>
     </ul>
   </div>
@@ -93,13 +99,16 @@
       <div class="funciones">
         <article class="funcion aparece"><div class="icono"><svg aria-hidden="true"><use href="#i-users"/></svg></div><h3>Clientes y asuntos</h3><p>La ficha de cada cliente con sus asuntos, documentos, contactos y facturas, y un resumen con lo próximo de su agenda y lo que tiene pendiente de pagar.</p></article>
         <article class="funcion aparece"><div class="icono"><svg aria-hidden="true"><use href="#i-calendar"/></svg></div><h3>Agenda</h3><p>Citas, juicios y vistas en un calendario claro, con los festivos nacionales, autonómicos y locales. Tus citas de Outlook o Google aparecen solas.</p></article>
-        <article class="funcion aparece"><div class="icono"><svg aria-hidden="true"><use href="#i-hourglass"/></svg></div><h3>Plazos que no se escapan</h3><p>Los plazos procesales de cada asunto, con los vencidos y los de esta semana siempre a la vista. Los marcas como hechos con un toque.</p></article>
-        <article class="funcion aparece"><div class="icono"><svg aria-hidden="true"><use href="#i-clip"/></svg></div><h3>Documentación</h3><p>Sube archivos o haz una foto con el móvil, o enlaza documentos de OneDrive, Google Drive o Dropbox. Venia te avisa antes de que caduque un DNI o un poder.</p></article>
+        <article class="funcion aparece"><div class="icono"><svg aria-hidden="true"><use href="#i-hourglass"/></svg></div><h3>Plazos que no se escapan</h3><p>Calcula cuándo vence un plazo descontando fines de semana, festivos y agosto. Los vencidos y los de esta semana, siempre a la vista y en tu email.</p></article>
+        <article class="funcion aparece"><div class="icono"><svg aria-hidden="true"><use href="#i-clip"/></svg></div><h3>Documentación</h3><p>Sube archivos o fotos del móvil y enlaza OneDrive, Google Drive o Dropbox. Pide documentos a un cliente con un enlace: los sube él, sin cuenta.</p></article>
+        <article class="funcion aparece"><div class="icono"><svg aria-hidden="true"><use href="#i-signature"/></svg></div><h3>Firma electrónica</h3><p>Envía un documento para firmar: tu cliente lo firma con el dedo desde el móvil y te llega firmado, con el registro de cuándo y desde dónde.</p></article>
         <article class="funcion aparece"><div class="icono"><svg aria-hidden="true"><use href="#i-file"/></svg></div><h3>Plantillas</h3><p>Hoja de encargo, consentimiento RGPD, designación… y tus propios modelos de Word. Se rellenan con los datos del cliente y del asunto, en Word o en PDF.</p></article>
-        <article class="funcion aparece"><div class="icono"><svg aria-hidden="true"><use href="#i-eye-off"/></svg></div><h3>Datos sensibles tapados</h3><p>Selecciona nombres, DNI o direcciones en un Word o un PDF y táchalos. El documento que compartes no los lleva dentro y el original se conserva.</p></article>
-        <article class="funcion aparece"><div class="icono"><svg aria-hidden="true"><use href="#i-receipt"/></svg></div><h3>Facturas</h3><p>Numeración automática, IVA, retención de IRPF, suplidos y provisión de fondos aplicada. Lista para imprimir o guardar en PDF.</p></article>
-        <article class="funcion aparece"><div class="icono"><svg aria-hidden="true"><use href="#i-wallet"/></svg></div><h3>Cobros, provisiones y gastos</h3><p>Registra pagos en efectivo, por transferencia o Bizum: la factura se marca como pagada sola. Y lleva al día las provisiones y los gastos por facturar.</p></article>
-        <article class="funcion aparece"><div class="icono"><svg aria-hidden="true"><use href="#i-bell"/></svg></div><h3>Avisos por email</h3><p>Cada mañana, si quieres, un resumen con los plazos que vencen, los juicios de la semana, las citas y las facturas vencidas.</p></article>
+        <article class="funcion aparece"><div class="icono"><svg aria-hidden="true"><use href="#i-toolbox"/></svg></div><h3>Herramientas de documentos</h3><p>Tapa nombres y DNI en un Word o un PDF, junta fotos en un PDF o pasa de PDF a Word y al revés, sin salir de Venia.</p></article>
+        <article class="funcion aparece"><div class="icono"><svg aria-hidden="true"><use href="#i-receipt"/></svg></div><h3>Facturas</h3><p>Numeración automática, IVA, retención de IRPF, suplidos y provisión de fondos aplicada. Se envían por email con el PDF adjunto, desde tu propio correo.</p></article>
+        <article class="funcion aparece"><div class="icono"><svg aria-hidden="true"><use href="#i-wallet"/></svg></div><h3>Cobros y recordatorios</h3><p>La factura se marca como pagada al registrar el cobro. Si vence sin pagarse, Venia manda los recordatorios por ti. Provisiones y gastos, al día.</p></article>
+        <article class="funcion aparece"><div class="icono"><svg aria-hidden="true"><use href="#i-timer"/></svg></div><h3>Horas</h3><p>Apunta el tiempo de cada asunto a mano o con el cronómetro, y pásalo a la factura con un clic. Sabrás cuánto vale cada asunto.</p></article>
+        <article class="funcion aparece"><div class="icono"><svg aria-hidden="true"><use href="#i-building"/></svg></div><h3>Para despachos con equipo</h3><p>El jefe del despacho ve en un resumen las horas, lo facturado, lo cobrado y los plazos de cada abogado, y consulta sus datos sin poder cambiarlos.</p></article>
+        <article class="funcion aparece"><div class="icono"><svg aria-hidden="true"><use href="#i-bell"/></svg></div><h3>Avisos</h3><p>En la campana, cuando un cliente sube documentos o firma. Y cada mañana, si quieres, un email con los plazos, juicios, citas y facturas vencidas.</p></article>
       </div>
     </div>
   </section>
@@ -166,6 +175,20 @@
         </div>
         <div class="captura"><img src="img/factura.jpg" width="2880" height="1800" alt="Factura en Venia con sus conceptos, IVA y total" loading="lazy"></div>
       </div>
+
+      <div class="bloque aparece" id="despachos">
+        <div class="texto">
+          <span class="antetitulo">Despachos</span>
+          <h3>Todo tu equipo, de un vistazo</h3>
+          <p>Cada abogado trabaja con su cuenta y sus clientes. Tú, como responsable del despacho, ves el resumen de todos y entras al detalle de cada uno cuando lo necesitas.</p>
+          <ul class="lista">
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg>Horas, facturado, cobrado y pendiente de cada abogado, por meses o por año.</li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg>Consultas al momento: plazos, juicios, facturas o cobros de todos o de uno, y a Excel.</li>
+            <li><svg aria-hidden="true"><use href="#i-check"/></svg>En solo lectura: nadie cambia los datos de otro. Invitas a tu equipo en un minuto.</li>
+          </ul>
+        </div>
+        <div class="captura"><img src="img/despacho.jpg" width="2880" height="1800" alt="Resumen del despacho en Venia con las horas, lo facturado y lo cobrado de cada abogado" loading="lazy"></div>
+      </div>
     </div>
   </section>
 
@@ -178,9 +201,9 @@
       </div>
       <div class="confianza">
         <div class="aparece"><svg aria-hidden="true"><use href="#i-globe"/></svg><h3>En la Unión Europea</h3><p>Los datos y los documentos se guardan en servidores de la UE.</p></div>
-        <div class="aparece"><svg aria-hidden="true"><use href="#i-lock"/></svg><h3>Solo tú los ves</h3><p>Cada abogado tiene su cuenta y sus datos separados. La conexión va siempre cifrada.</p></div>
+        <div class="aparece"><svg aria-hidden="true"><use href="#i-lock"/></svg><h3>Cada uno, lo suyo</h3><p>Cada abogado tiene su cuenta y sus datos separados. En un despacho, solo el responsable puede consultarlos, y sin cambiarlos.</p></div>
         <div class="aparece"><svg aria-hidden="true"><use href="#i-headset"/></svg><h3>Soporte con tu permiso</h3><p>Nadie entra en tu cuenta sin que lo apruebes. Tú eliges cuánto tiempo y ves todo lo que se hizo.</p></div>
-        <div class="aparece"><svg aria-hidden="true"><use href="#i-phone"/></svg><h3>Ordenador y móvil</h3><p>Funciona en el navegador y se instala en el móvil como una app, sin descargas.</p></div>
+        <div class="aparece"><svg aria-hidden="true"><use href="#i-shield"/></svg><h3>Verificación en dos pasos</h3><p>Activa un código del móvil para entrar. La sesión se cierra sola si te olvidas el ordenador abierto, y te llevas tus datos cuando quieras.</p></div>
       </div>
     </div>
   </section>
@@ -193,7 +216,8 @@
       </div>
       <div class="pasos">
         <div class="paso aparece"><h3>Escríbenos</h3><p>Cuéntanos cómo es tu despacho y te enseñamos Venia en una videollamada.</p></div>
-        <div class="paso aparece"><h3>Te damos acceso</h3><p>Recibes una invitación por email y creas tu cuenta en un minuto.</p></div>
+        <div class="paso aparece"><h3>Pruébala a fondo</h3><p>Te damos acceso con una cuenta llena de datos de ejemplo para que lo toques todo sin miedo. Cuando quieras, los quitamos.</p></div>
+        <div class="paso aparece"><h3>Suma a tu equipo</h3><p>Si sois varios, creamos tu despacho: invitas a tus compañeros y ves el resumen de todos.</p></div>
         <div class="paso aparece"><h3>Traemos tus datos</h3><p>Si ya tienes un listado de clientes, lo pasamos a Venia por ti.</p></div>
       </div>
     </div>
