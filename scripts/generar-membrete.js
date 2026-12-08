@@ -69,19 +69,27 @@ const datosCliente = [
 const cuenta = [marca('{#hay_iban}'), p('Puede hacer el ingreso en la cuenta {cuenta}.', { antes: 240, despues: 240, color: '6B7280', sz: 22 }), marca('{/hay_iban}')];
 const firma = p('{ciudad_fecha}', { jc: 'center', antes: 240 });
 
+// Minuta con el mismo aire que la carta de provisión de fondos: Times 12 justificado, encabezado en
+// mayúsculas, datos del cliente y del asunto, importes con puntos de relleno hasta el margen derecho,
+// la cuenta para el ingreso y la ciudad y fecha centradas.
+const MARGEN_DCHO = [[7937, 'right', 'dot']];
 const minuta = docx([
-  p('**MINUTA DE HONORARIOS PROFESIONALES DEL ABOGADO {abogado_nombre_mayus}{colegiado_texto}. DNI: {abogado_nif}. Nº {minuta_numero}**', { sz: 26, despues: 360 }),
-  ...datosCliente,
-  p('**ASUNTO:** {asunto_texto}', { despues: 200 }),
-  p('**CONCEPTO:** {concepto}', { despues: 300 }),
-  p('**Concepto**\t**Importe**', { tabs: [[7200, 'right']], despues: 120 }),
-  marca('{#lineas}'), p('{concepto}\t{importe}', { tabs: IMPORTE, despues: 80 }), marca('{/lineas}'),
-  p('IVA ({iva_pct} %)\t{cuota_iva}', { tabs: IMPORTE, despues: 80 }),
-  marca('{#hay_irpf}'), p('Retención IRPF ({irpf_pct} %)\t-{cuota_irpf}', { tabs: IMPORTE, despues: 80 }), marca('{/hay_irpf}'),
-  marca('{#suplidos_lineas}'), p('{concepto} (suplido)\t{importe}', { tabs: IMPORTE, despues: 80 }), marca('{/suplidos_lineas}'),
-  p('**TOTAL**\t**{total}**', { tabs: IMPORTE, antes: 120, despues: 80 }),
-  marca('{#hay_provision}'), p('Provisión de fondos recibida\t-{provision}', { tabs: IMPORTE, despues: 80 }), p('**A PAGAR**\t**{a_pagar}**', { tabs: IMPORTE, despues: 80 }), marca('{/hay_provision}'),
-  ...cuenta,
+  p('MINUTA DE HONORARIOS PROFESIONALES DEL ABOGADO {abogado_nombre_mayus}{colegiado_texto}. DNI: {abogado_nif}. Nº {minuta_numero}', { antes: 240, despues: 360 }),
+  p('Cliente: {cliente_nombre_mayus}', { despues: 0 }),
+  p('DNI: {cliente_nif}', { despues: 0 }),
+  p('Dirección: {cliente_direccion}', { despues: 240 }),
+  p('ASUNTO: {asunto_texto}', { despues: 240 }),
+  p('CONCEPTO: {concepto}', { despues: 360 }),
+  marca('{#lineas}'), p('{concepto}	{importe}', { tabs: MARGEN_DCHO, jc: 'left', despues: 120 }), marca('{/lineas}'),
+  p('IVA {iva_pct} %	{cuota_iva}', { tabs: MARGEN_DCHO, jc: 'left', despues: 120 }),
+  marca('{#hay_irpf}'), p('Retención IRPF {irpf_pct} %	-{cuota_irpf}', { tabs: MARGEN_DCHO, jc: 'left', despues: 120 }), marca('{/hay_irpf}'),
+  marca('{#suplidos_lineas}'), p('{concepto} (suplido)	{importe}', { tabs: MARGEN_DCHO, jc: 'left', despues: 120 }), marca('{/suplidos_lineas}'),
+  p('**TOTAL MINUTA**	**{total}**', { tabs: MARGEN_DCHO, jc: 'left', antes: 120, despues: 120 }),
+  marca('{#hay_provision}'),
+  p('Provisión de fondos recibida	-{provision}', { tabs: MARGEN_DCHO, jc: 'left', despues: 120 }),
+  p('**A PAGAR**	**{a_pagar}**', { tabs: MARGEN_DCHO, jc: 'left', despues: 120 }),
+  marca('{/hay_provision}'),
+  marca('{#hay_iban}'), p('Puede hacer efectivo el ingreso en la cuenta siguiente: {cuenta}.', { antes: 360, despues: 240 }), marca('{/hay_iban}'),
   firma,
 ].join(''));
 

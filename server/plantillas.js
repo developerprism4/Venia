@@ -236,7 +236,7 @@ async function datosMembrete(p, v, extras, ctx) {
     const t = importes({ base, iva, irpf });
     const concepto = texto('concepto') || 'Honorarios profesionales';
     Object.assign(v, {
-      minuta_numero: texto('numero') || HUECO, concepto: ctx.exp?.titulo || concepto,
+      minuta_numero: texto('numero') || HUECO, concepto: mayus(concepto),
       lineas: [{ concepto, importe: dinero(base) }], suplidos_lineas: [],
       iva_pct: iva, cuota_iva: dinero(t.cuotaIva), hay_irpf: irpf > 0, irpf_pct: irpf, cuota_irpf: dinero(t.cuotaIrpf),
       total: dinero(t.total), hay_provision: false,
@@ -345,7 +345,7 @@ export async function minutaDocx(userId, facturaId) {
     fecha: fechaLarga(fecha), fecha_corta: fechaCorta(fecha),
     ciudad_fecha: perfil.ciudad ? `${perfil.ciudad}, ${fechaLarga(fecha)}` : fechaLarga(fecha),
     minuta_numero: f.numero || 'BORRADOR',
-    concepto: exp?.titulo || lineas[0]?.concepto || HUECO,
+    concepto: mayus(lineas[0]?.concepto || exp?.titulo || '') || HUECO,
     lineas: lineas.filter((l) => !l.suplido).map(linea),
     suplidos_lineas: lineas.filter((l) => l.suplido).map(linea),
     iva_pct: Number(f.iva) || 0, cuota_iva: dinero(f.cuota_iva),
