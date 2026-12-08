@@ -16,6 +16,7 @@ const NOMBRES = [
   'map-pin', 'user', 'building-2', 'filter', 'refresh-cw', 'maximize-2', 'party-popper', 'chevron-down', 'key-round', 'sun-moon', 'languages', 'monitor-smartphone', 'arrow-up-down', 'arrow-up', 'arrow-down', 'filter-x', 'chevron-up',
   'headset', 'history', 'log-in', 'shield-check', 'eye', 'ellipsis-vertical', 'columns-3', 'rotate-ccw', 'undo-2', 'eye-off', 'toolbox', 'images', 'image-plus', 'rotate-cw', 'grip-vertical', 'arrow-right', 'graduation-cap', 'arrow-left-right', 'bell', 'timer', 'square', 'play', 'signature', 'archive',
   'chart-column', 'sparkles', 'lock', 'user-plus', 'user-minus', 'database', 'eraser', 'briefcase', 'list-filter', 'calendar',
+  'bold', 'italic', 'underline', 'text-align-start', 'text-align-center', 'text-align-end', 'text-align-justify', 'redo-2', 'save', 'braces',
 ];
 
 const iconos = {};

@@ -941,7 +941,7 @@ async function render({ mantenerScroll = false } = {}) {
     else if (modulo && !moduloVisible(modulo)) vistaOculto(el, modulo);
     else if (!p.length) await vistaPanel(el);
     else if (p[0] === 'agenda') await vistaAgenda(el, q);
-    else if (p[0] === 'plantillas') await vistaPlantillas(el);
+    else if (p[0] === 'plantillas') await (p[1] ? vistaPlantillaDoc(el, decodeURIComponent(p[1]), p[2] === 'editar') : vistaPlantillas(el));
     else if (p[0] === 'perfil') await vistaPerfil(el, q);
     else if (p[0] === 'usuarios') await vistaUsuarios(el, q);
     else if (p[0] === 'despacho') await (p[1] === 'm' && p[2] ? vistaMiembroDespacho(el, Number(p[2]), q) : vistaDespacho(el, q));
@@ -5791,12 +5791,14 @@ async function vistaPlantillas(el) {
           <span class="item-texto">${esc(p.nombre)}<span class="item-sub">${esc(p.descripcion || '')}${p.categoria ? ` · se guarda como «${esc(p.categoria)}»` : ''}</span></span>
           <span class="acciones">
             <label class="interruptor-mini" title="${p.activa ? 'Activa: sale al generar documentos' : 'Desactivada: no sale al generar'}"><input type="checkbox" role="switch" data-activa="${esc(p.id)}" ${p.activa ? 'checked' : ''} aria-label="Activa: ${esc(p.nombre)}"></label>
+            <a class="btn small" href="#/plantillas/${encodeURIComponent(p.id)}" title="Ver cómo es la plantilla">${ico('eye', 'sm')}Ver</a>
+            <a class="btn small" href="#/plantillas/${encodeURIComponent(p.id)}/editar" title="${p.base ? 'Cambiarla: se guarda como plantilla propia' : 'Cambiar el texto o las imágenes'}">${ico('pencil', 'sm')}Editar</a>
             <a class="btn small" href="/api/plantillas/${encodeURIComponent(p.id)}/archivo">Descargar</a>
             ${p.base ? '' : `<button class="btn small danger" data-borrar="${esc(p.id)}">Borrar</button>`}
           </span>
         </div>`), 'No hay plantillas.')}
       ${plantillas.some((p) => p.membrete) ? `<p class="nota" style="margin:1rem 0 0">${ico('image', 'sm')}<span>Las plantillas con membrete llevan tu logo y tu pie de página. Se cambian en <a href="#/perfil?seccion=despacho">Configuración → Datos del despacho</a>.</span></p>` : ''}
-      <p class="nota" style="margin:1rem 0 0">${ico('triangle-alert', 'sm')}<span>Las plantillas de serie son modelos orientativos: revísalas y adáptalas. Para personalizar una, descárgala, edítala en Word y súbela como plantilla propia.</span></p>`)}
+      <p class="nota" style="margin:1rem 0 0">${ico('triangle-alert', 'sm')}<span>Las plantillas de serie son modelos orientativos: revísalas y adáptalas. Para personalizar una, pulsa «Editar»: se guarda como plantilla propia y la de serie se desactiva. También puedes descargarla, cambiarla en Word y subirla.</span></p>`)}
     ${plegable('pl-subir', 'Subir plantilla propia', 'upload', 'Un archivo Word (.docx) con marcadores', `
       <form class="formulario" id="fPlantilla" novalidate>
         <div class="campo full"><span class="etiqueta-campo">Archivo Word (.docx) *</span>${campoSubida({ id: 'pArchivo', accept: '.docx', titulo: 'Elige un archivo Word', pista: 'o arrástralo aquí · .docx' })}</div>
@@ -5865,6 +5867,161 @@ async function vistaPlantillas(el) {
       btn.disabled = false;
     }
   };
+}
+
+// ===================== Ver y editar una plantilla =====================
+// El visor pinta el Word como una hoja; el editor deja cambiar el texto, el formato básico y las imágenes
+// (editor-docx.js). Una plantilla de serie no se cambia: se guarda una copia propia y la de serie se desactiva.
+function soltarGuardian() {
+  const g = S.guardian;
+  S.guardian = null;
+  g?.destruir?.();
+}
+addEventListener('beforeunload', (ev) => {
+  if (S.guardian?.sucio()) { ev.preventDefault(); ev.returnValue = ''; }
+});
+
+async function vistaPlantillaDoc(el, id, editar) {
+  const plantillas = await api('/plantillas');
+  const p = plantillas.find((x) => x.id === id);
+  if (!p) throw new Error('Plantilla no encontrada');
+  const [bytes, marcadores, cabecera, { abrirDocx }] = await Promise.all([
+    api(`/plantillas/${encodeURIComponent(id)}/archivo`, { archivo: true }).then((b) => b.arrayBuffer()),
+    editar ? api('/plantillas/marcadores') : [],
+    p.membrete ? api('/plantillas/membrete').catch(() => null) : null,
+    import('./editor-docx.js'),
+  ]);
+  const ruta = `#/plantillas/${encodeURIComponent(id)}`;
+  const tipo = p.membrete ? '<span class="badge warn">Con membrete</span>' : p.base ? '<span class="badge info">De serie</span>' : '<span class="badge ok">Propia</span>';
+  const boton = (orden, icono, texto, atajo = '') => `<button type="button" class="dx-b" data-orden="${orden}" title="${esc(texto)}${atajo ? ` (${atajo})` : ''}" aria-label="${esc(texto)}">${ico(icono)}</button>`;
+  el.innerHTML = `
+    <a class="volver" href="${editar ? ruta : '#/plantillas'}">${ico('arrow-left', 'sm')}${editar ? 'Volver sin guardar' : 'Plantillas'}</a>
+    <div class="page-head"><div><h1>${ico('file-pen-line')}${esc(p.nombre)}</h1>
+      <div class="sub">${tipo}${editar
+    ? (p.base ? '<span>Es una plantilla de serie: al guardar se crea una copia tuya y la de serie se desactiva.</span>' : '<span>Cambia el texto, el formato y las imágenes. Los marcadores entre llaves se rellenan al generar el documento.</span>')
+    : (p.descripcion ? `<span>${esc(p.descripcion)}</span>` : '')}</div></div>
+      <div class="acciones">${editar
+    ? `<a class="btn" href="${ruta}">Cancelar</a><button type="button" class="btn primary" id="dxGuardar">${ico('save', 'sm')}${p.base ? 'Guardar como propia' : 'Guardar'}</button>`
+    : `<a class="btn" href="/api/plantillas/${encodeURIComponent(id)}/archivo">${ico('download', 'sm')}Descargar</a><a class="btn primary" href="${ruta}/editar">${ico('pencil', 'sm')}Editar</a>`}</div>
+    </div>
+    ${editar ? `<div class="dx-barra" role="toolbar" aria-label="Formato del texto">
+      <div class="dx-grupo">${boton('deshacer', 'undo-2', 'Deshacer', 'Ctrl+Z')}${boton('rehacer', 'redo-2', 'Rehacer', 'Ctrl+Y')}</div>
+      <div class="dx-grupo">${boton('negrita', 'bold', 'Negrita', 'Ctrl+B')}${boton('cursiva', 'italic', 'Cursiva', 'Ctrl+I')}${boton('subrayado', 'underline', 'Subrayado', 'Ctrl+U')}</div>
+      <div class="dx-grupo">${boton('izquierda', 'text-align-start', 'Alinear a la izquierda')}${boton('centro', 'text-align-center', 'Centrar')}${boton('derecha', 'text-align-end', 'Alinear a la derecha')}${boton('justificar', 'text-align-justify', 'Justificar')}</div>
+      <div class="dx-grupo">
+        <button type="button" class="dx-b dx-con-texto" id="dxImagen" title="Añadir una imagen (PNG o JPG) donde está el cursor">${ico('image-plus')}<span>Imagen</span></button>
+        <input type="file" id="dxArchivo" accept="image/png,image/jpeg" hidden>
+        <label class="dx-marcador">${ico('braces', 'sm')}<select id="dxMarcador" aria-label="Insertar un marcador"><option value="">Marcador…</option>${marcadores.map((m) => `<option value="${esc(m.tag)}">${esc(m.descripcion)} · {${esc(m.tag)}}</option>`).join('')}</select></label>
+      </div>
+      <div class="dx-grupo dx-img-ctrl" id="dxImgCtrl" hidden>
+        <label class="dx-ancho">Ancho <input type="range" id="dxAncho" min="16" max="600" step="1"><output id="dxAnchoTxt"></output></label>
+        <button type="button" class="dx-b dx-con-texto" id="dxQuitar" title="Quitar la imagen">${ico('trash-2')}<span>Quitar</span></button>
+      </div>
+    </div>` : ''}
+    <div class="dx-marco" id="dxMarco"></div>
+    <p class="nota" style="margin-top:1rem">${ico('triangle-alert', 'sm')}<span>${editar
+    ? 'Vista aproximada: los saltos de página, las columnas y algunos detalles se ven distintos que en Word. Los párrafos con campos o enlaces de Word se ven en gris y se cambian en Word.'
+    : 'Vista aproximada: el documento final puede cortar las páginas en otro sitio. Los marcadores entre llaves se rellenan con los datos del cliente y del asunto al generarlo.'}</span></p>`;
+
+  const marco = $('#dxMarco', el);
+  const cm = (px) => `${((Number(px) / 96) * 2.54).toFixed(1).replace('.', ',')} cm`;
+  const ed = await abrirDocx(bytes, {
+    contenedor: marco,
+    editable: editar,
+    membrete: cabecera && { ...cabecera, logo: cabecera.hay_logo ? `/api/auth/logo?v=${Date.now()}` : null },
+    alCambiar: () => pintarEstado(),
+    alError: (e) => toast(e.message, 'error'),
+    alImagen: (info) => {
+      const ctrl = $('#dxImgCtrl', el);
+      if (!ctrl) return;
+      ctrl.hidden = !info;
+      if (!info) return;
+      const r = $('#dxAncho', el);
+      r.max = String(info.max);
+      r.value = String(Math.min(info.ancho, info.max));
+      $('#dxAnchoTxt', el).textContent = cm(r.value);
+    },
+  });
+  if (!editar) { S.guardian = { sucio: () => false, destruir: () => ed.destruir() }; return; }
+  if (!ed.editable) {
+    toast('Este documento no se puede editar aquí: descárgalo y cámbialo en Word', 'error');
+    go(ruta);
+    return;
+  }
+  let guardado = false;
+  const alSeleccion = () => pintarEstado();
+  document.addEventListener('selectionchange', alSeleccion);
+  S.guardian = {
+    sucio: () => !guardado && ed.sucio(),
+    destruir: () => { document.removeEventListener('selectionchange', alSeleccion); ed.destruir(); },
+  };
+  function pintarEstado() {
+    const e = ed.estado();
+    for (const [orden, activo] of Object.entries({ negrita: e?.negrita, cursiva: e?.cursiva, subrayado: e?.subrayado, izquierda: e?.alineacion === 'left', centro: e?.alineacion === 'center', derecha: e?.alineacion === 'right', justificar: e?.alineacion === 'both' })) {
+      const b = $(`[data-orden="${orden}"]`, el);
+      if (b) b.setAttribute('aria-pressed', String(!!activo));
+    }
+  }
+  // Los botones no se llevan el foco: así no se pierde la selección del texto
+  for (const b of $$('.dx-barra button', el)) b.addEventListener('mousedown', (ev) => ev.preventDefault());
+  for (const b of $$('[data-orden]', el)) b.onclick = () => { ed.orden(b.dataset.orden); pintarEstado(); };
+  const archivo = $('#dxArchivo', el);
+  $('#dxImagen', el).onclick = () => archivo.click();
+  archivo.onchange = async () => {
+    const f = archivo.files[0];
+    archivo.value = '';
+    if (!f) return;
+    try { await ed.insertarImagen(f); } catch (err) { toast(err.message, 'error'); }
+  };
+  const sel = $('#dxMarcador', el);
+  sel.onchange = () => {
+    if (sel.value) ed.insertarTexto(`{${sel.value}}`);
+    sel.value = '';
+  };
+  const ancho = $('#dxAncho', el);
+  ancho.oninput = () => { ed.anchoImagen(ancho.value); $('#dxAnchoTxt', el).textContent = cm(ancho.value); };
+  $('#dxQuitar', el).onclick = () => ed.quitarImagen();
+
+  const bGuardar = $('#dxGuardar', el);
+  async function guardar() {
+    if (bGuardar.disabled) return;
+    bGuardar.disabled = true;
+    try {
+      const blob = await ed.guardar();
+      const nombre = `${p.nombre}.docx`;
+      const fd = new FormData();
+      fd.append('nombre_original', nombre);
+      if (p.base) {
+        fd.append('nombre', `${p.nombre} (personalizada)`);
+        fd.append('descripcion', p.descripcion || '');
+        fd.append('categoria', p.categoria || 'Otro');
+        fd.append('origen', p.id);
+        fd.append('archivo', blob, nombre);
+        const nueva = await api('/plantillas', { method: 'POST', form: fd });
+        // La de serie se desactiva para que al generar no salgan las dos
+        const off = new Set(S.user.preferencias?.plantillas_off || []);
+        off.add(p.id);
+        S.user = await api('/auth/preferencias', { method: 'PUT', body: { plantillas_off: [...off] } }).catch(() => S.user);
+        guardado = true;
+        go(`#/plantillas/${encodeURIComponent(nueva.id)}`);
+        toast('Guardada como plantilla propia. La de serie queda desactivada.');
+      } else {
+        fd.append('archivo', blob, nombre);
+        await api(`/plantillas/${encodeURIComponent(p.id)}/archivo`, { method: 'PUT', form: fd });
+        guardado = true;
+        go(ruta);
+        toast('Plantilla guardada');
+      }
+    } catch (err) {
+      toast(err.message, 'error');
+      bGuardar.disabled = false;
+    }
+  }
+  bGuardar.onclick = guardar;
+  el.addEventListener('keydown', (ev) => {
+    if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === 's') { ev.preventDefault(); guardar(); }
+  });
+  pintarEstado();
 }
 
 // ===================== Perfil y avisos =====================
@@ -7839,6 +7996,8 @@ async function actualizarAvisos() {
 let recargando = false;
 async function recargarDatos(boton) {
   if (recargando) return;
+  if (S.guardian?.sucio() && !(await confirmar(t('Tienes cambios sin guardar en la plantilla. ¿Recargar y perderlos?')))) return;
+  soltarGuardian();
   recargando = true;
   for (const b of $$('[data-recargar]')) { b.classList.add('girando'); b.disabled = true; }
   try {
@@ -8276,7 +8435,15 @@ async function iniciar() {
   } catch {
     S.user = null; // sin conexión: se verá al intentar entrar
   }
-  window.addEventListener('hashchange', (ev) => {
+  window.addEventListener('hashchange', async (ev) => {
+    // Editor de plantillas con cambios sin guardar: se pregunta antes de salir
+    if (S.guardian?.sucio()) {
+      const destino = location.href;
+      history.replaceState(null, '', ev.oldURL);
+      if (!(await confirmar(t('Tienes cambios sin guardar en la plantilla. ¿Salir sin guardarlos?')))) return;
+      history.replaceState(null, '', destino);
+    }
+    soltarGuardian();
     // Pantalla de la que se viene (para volver a ella al guardar un plazo, una cita o un juicio)
     try { S.anterior = new URL(ev.oldURL).hash || null; } catch { S.anterior = null; }
     render();

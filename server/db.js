@@ -233,6 +233,8 @@ export async function iniciarBD() {
   ]);
   // Última vez que se usó cada sesión (para cerrarla por inactividad)
   await ensureColumns('sesiones', [{ name: 'ultima_actividad', type: 'number' }]);
+  // Plantilla propia hecha a partir de una de serie (p. ej. una copia editada de la minuta con membrete)
+  await ensureColumns('plantillas', [{ name: 'origen', type: 'text' }]);
   // Enlaces para que un cliente suba documentos sin cuenta (se guarda la huella del enlace, no el enlace)
   await db.exec(`
     CREATE TABLE IF NOT EXISTS enlaces_subida (

@@ -2142,3 +2142,73 @@ input.fecha-abierta { border-color: var(--primary); box-shadow: 0 0 0 3px var(--
 .plantilla-item.inactiva .item-texto { color: var(--muted); }
 .plantilla-item .acciones { display: flex; align-items: center; gap: .5rem; }
 .pl-exclusivas { margin: .5rem 0 1rem; border-bottom: 1px solid var(--border); }
+
+/* ===================== Visor y editor de plantillas (editor-docx.js) ===================== */
+.dx-barra {
+  position: sticky; top: calc(var(--barra-alto) + .25rem); z-index: 20;
+  display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem;
+  padding: .35rem; margin-bottom: .75rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+.dx-grupo { display: flex; align-items: center; gap: 2px; }
+.dx-grupo[hidden] { display: none; }
+.dx-grupo + .dx-grupo { padding-left: .5rem; border-left: 1px solid var(--border); }
+.dx-b {
+  display: inline-flex; align-items: center; justify-content: center; gap: .35rem;
+  min-width: 36px; height: 36px; padding: 0 .5rem; border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-2); font: inherit; font-size: .9rem; cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.dx-b .ico { width: 18px; height: 18px; }
+.dx-b:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.dx-b[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary-text); }
+.dx-b:active { transform: scale(.96); }
+@media (hover: hover) { .dx-b:hover { background: var(--surface-3); color: var(--text); } .dx-b[aria-pressed="true"]:hover { background: var(--primary-soft); } }
+.dx-marcador { display: inline-flex; align-items: center; gap: .3rem; color: var(--muted); padding-left: .25rem; }
+.dx-marcador select { height: 36px; max-width: 13rem; font-size: .9rem; }
+.dx-ancho { display: inline-flex; align-items: center; gap: .5rem; font-size: .9rem; color: var(--text-2); }
+.dx-ancho input { width: 9rem; }
+.dx-ancho output { min-width: 3.6rem; font-variant-numeric: tabular-nums; color: var(--muted); }
+@media (max-width: 640px) {
+  .dx-con-texto span { display: none; }
+  .dx-grupo + .dx-grupo { padding-left: .25rem; }
+  .dx-marcador select { max-width: 8.5rem; }
+}
+
+.dx-marco {
+  display: flex; justify-content: center; overflow-x: auto;
+  padding: 1.25rem 0 2rem; background: var(--surface-3); border: 1px solid var(--border); border-radius: var(--radius);
+}
+/* La hoja es siempre papel blanco, también con el tema oscuro */
+.dx-hoja {
+  flex: none; box-sizing: border-box; display: flex; flex-direction: column;
+  background: #fff; color: #000; color-scheme: light;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .12), 0 8px 24px rgba(15, 23, 42, .08);
+  font-kerning: normal; line-height: 1.15;
+}
+.dx-cabecera, .dx-pie { flex: none; opacity: .75; user-select: none; }
+.dx-pie { display: flex; flex-direction: column; justify-content: flex-end; }
+.dx-cuerpo { flex: 1; outline: none; caret-color: #000; }
+.dx-hoja p.dx-p { margin: 0; max-width: none; white-space: pre-wrap; overflow-wrap: break-word; }
+.dx-hoja b { font-weight: 700; }
+.dx-tab { display: inline-block; overflow: hidden; height: 1em; white-space: pre; color: transparent; vertical-align: baseline; text-indent: 0; }
+.dx-relleno-dot { background-image: radial-gradient(circle, #1f2937 .7px, transparent 1px); background-size: 4px 4px; background-repeat: repeat-x; background-position: 0 100%; }
+.dx-relleno-hyphen { background-image: linear-gradient(90deg, #1f2937 50%, transparent 50%); background-size: 6px 1px; background-repeat: repeat-x; background-position: 0 75%; }
+.dx-relleno-underscore, .dx-relleno-heavy { box-shadow: inset 0 -1px 0 #1f2937; }
+.dx-relleno-middleDot { background-image: radial-gradient(circle, #1f2937 .7px, transparent 1px); background-size: 4px 4px; background-repeat: repeat-x; background-position: 0 60%; }
+.dx-salto { display: block; height: 0; margin: .5rem 0; border-top: 1px dashed #94a3b8; }
+.dx-salto-antes { box-shadow: inset 0 1px 0 #cbd5e1; }
+.dx-num { display: inline-block; text-indent: 0; user-select: none; }
+.dx-img { display: inline-block; max-width: 100%; height: auto; vertical-align: baseline; }
+.dx-img-rota { background: repeating-linear-gradient(45deg, #f1f5f9 0 6px, #e2e8f0 6px 12px); }
+.dx-cuerpo[contenteditable="true"] .dx-img { cursor: pointer; }
+.dx-img.dx-sel { outline: 2px solid var(--primary); outline-offset: 2px; }
+.dx-obj { display: inline-block; padding: 0 .15em; color: #64748b; }
+.dx-tabla { border-collapse: collapse; table-layout: fixed; margin: 0; }
+.dx-tabla td { padding: 0 7px; vertical-align: top; border: 1px solid transparent; }
+.dx-tabla.dx-bordes td { border-color: #000; }
+.dx-tabla td.dx-vcont { border-top-color: transparent; }
+.dx-celda { outline: none; min-height: 1em; }
+.dx-celda[contenteditable="true"]:focus { box-shadow: 0 0 0 2px #bfdbfe; }
+.dx-bloqueado { color: #475569; background-color: #f1f5f9; cursor: not-allowed; }
+::highlight(venia-marcador) { background-color: #dbeafe; color: #1d4ed8; }

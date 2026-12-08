@@ -316,8 +316,31 @@ export const EN = {
   'De serie': 'Built-in', 'Se sustituye por': 'Replaced with', 'Propia': 'Own', 'Marcador': 'Placeholder',
   'Elige un archivo Word': 'Choose a Word file', 'o arrástralo aquí': 'or drag it here', 'Cambiar': 'Change',
   'Archivo Word (.docx)': 'Word file (.docx)', 'Al generarla, se guarda como': 'When generated, it is saved as', 'Subir plantilla': 'Upload template',
-  'Las plantillas de serie son modelos orientativos: revísalas y adáptalas. Para personalizar una, descárgala, edítala en Word y súbela como plantilla propia.':
-    'Built-in templates are guidance models: review and adapt them. To customise one, download it, edit it in Word and upload it as your own template.',
+  'Las plantillas de serie son modelos orientativos: revísalas y adáptalas. Para personalizar una, pulsa «Editar»: se guarda como plantilla propia y la de serie se desactiva. También puedes descargarla, cambiarla en Word y subirla.':
+    'The standard templates are guidance models: review and adapt them. To customise one, press «Edit»: it is saved as your own template and the standard one is turned off. You can also download it, change it in Word and upload it.',
+  // ----- Visor y editor de plantillas -----
+  'Ver cómo es la plantilla': 'See what the template looks like', 'Cambiarla: se guarda como plantilla propia': 'Change it: it is saved as your own template',
+  'Cambiar el texto o las imágenes': 'Change the text or the images', 'Volver sin guardar': 'Back without saving', 'Guardar como propia': 'Save as my own',
+  'Formato del texto': 'Text formatting', 'Deshacer': 'Undo', 'Rehacer': 'Redo', 'Negrita': 'Bold', 'Cursiva': 'Italic', 'Subrayado': 'Underline',
+  'Deshacer (Ctrl+Z)': 'Undo (Ctrl+Z)', 'Rehacer (Ctrl+Y)': 'Redo (Ctrl+Y)', 'Negrita (Ctrl+B)': 'Bold (Ctrl+B)', 'Cursiva (Ctrl+I)': 'Italic (Ctrl+I)', 'Subrayado (Ctrl+U)': 'Underline (Ctrl+U)',
+  'Alinear a la izquierda': 'Align left', 'Centrar': 'Centre', 'Alinear a la derecha': 'Align right', 'Justificar': 'Justify',
+  'Imagen': 'Image', 'Añadir una imagen (PNG o JPG) donde está el cursor': 'Add an image (PNG or JPG) at the cursor', 'Marcador…': 'Placeholder…', 'Insertar un marcador': 'Insert a placeholder',
+  'Ancho': 'Width', 'Quitar la imagen': 'Remove the image', 'Plantilla guardada': 'Template saved',
+  'Tienes cambios sin guardar en la plantilla. ¿Salir sin guardarlos?': 'You have unsaved changes in the template. Leave without saving them?',
+  'Tienes cambios sin guardar en la plantilla. ¿Recargar y perderlos?': 'You have unsaved changes in the template. Reload and lose them?',
+  'Es una plantilla de serie: al guardar se crea una copia tuya y la de serie se desactiva.': 'This is a standard template: saving creates your own copy and turns the standard one off.',
+  'Cambia el texto, el formato y las imágenes. Los marcadores entre llaves se rellenan al generar el documento.': 'Change the text, the formatting and the images. The placeholders in braces are filled in when the document is generated.',
+  'Vista aproximada: los saltos de página, las columnas y algunos detalles se ven distintos que en Word. Los párrafos con campos o enlaces de Word se ven en gris y se cambian en Word.':
+    'Approximate view: page breaks, columns and some details look different from Word. Paragraphs with Word fields or links are shown in grey and are changed in Word.',
+  'Vista aproximada: el documento final puede cortar las páginas en otro sitio. Los marcadores entre llaves se rellenan con los datos del cliente y del asunto al generarlo.':
+    'Approximate view: the final document may break pages elsewhere. The placeholders in braces are filled in with the client and matter details when it is generated.',
+  'Este documento no se puede editar aquí: descárgalo y cámbialo en Word': 'This document cannot be edited here: download it and change it in Word',
+  'Guardada como plantilla propia. La de serie queda desactivada.': 'Saved as your own template. The standard one is now turned off.',
+  'La imagen tiene que ser PNG o JPG': 'The image must be PNG or JPG', 'La imagen es demasiado grande (máximo 15 MB)': 'The image is too large (15 MB maximum)',
+  'Pon el cursor donde quieras la imagen': 'Place the cursor where you want the image', 'No se pudo cargar el visor. Comprueba la conexión.': 'The viewer could not be loaded. Check your connection.',
+  'El archivo no es un documento Word (.docx) válido': 'The file is not a valid Word document (.docx)', 'El documento Word está dañado y no se puede abrir': 'The Word document is damaged and cannot be opened',
+  'El documento Word está vacío o dañado': 'The Word document is empty or damaged', 'Este documento no se puede editar aquí': 'This document cannot be edited here',
+  'Las plantillas de serie no se cambian: guárdala como plantilla propia': 'Standard templates are not changed: save it as your own template',
   'Escribe estos marcadores en tu documento Word, con las llaves, donde quieras que aparezca cada dato. Si un dato está vacío, se deja una línea para rellenarlo a mano.':
     'Type these placeholders in your Word document, with the braces, wherever you want each value to appear. If a value is empty, a line is left to fill in by hand.',
   'El resumen incluye plazos próximos o vencidos, juicios de la semana, citas de hoy y mañana, documentos que caducan en 30 días y minutas vencidas. Solo se envía si hay algo pendiente.':
@@ -875,6 +898,8 @@ const SINGULAR_EN = {
 const ent = (s) => SINGULAR_EN[s.toLowerCase()] ?? tr(s).toLowerCase();
 
 export const PATRONES = [
+  [/^(.+) · \{([\w.]+)\}$/, (_, d, m) => `${traducir(d)} · {${m}}`],
+  [/^(.+) \(personalizada\)$/, (_, n) => `${traducir(n)} (customised)`],
   [/^Sin (gastos|provisiones de fondos|minutas|contactos|contactos registrados|juicios y vistas|pagos|plazos|citas|documentos|asuntos)(\.?)$/, (_, x, p) => `No ${({ gastos: 'expenses', 'provisiones de fondos': 'retainers', minutas: 'invoices', contactos: 'contacts', 'contactos registrados': 'contacts logged', 'juicios y vistas': 'trials or hearings', pagos: 'payments', plazos: 'deadlines', citas: 'appointments', documentos: 'documents', asuntos: 'matters' })[x]}${p}`],
   [/^(\d+) documentos?$/, (_, n) => pl(n, 'document', 'documents')],
   [/^Tienen (\d+) plazos sin hacer\.$/, (_, n) => `They have ${n} pending deadlines.`],

@@ -123,7 +123,13 @@ async function resolver(id, userId) {
   }
   const row = await db.get('SELECT * FROM plantillas WHERE id = ? AND user_id = ?', Number(id) || 0, userId);
   if (!row) throw new HttpError(404, 'Plantilla no encontrada');
-  return { ...row, base: false, ruta: rutaUsuario(userId, row.archivo) };
+  return { ...row, ...deOrigen(row.origen), id: String(row.id), base: false, ruta: rutaUsuario(userId, row.archivo) };
+}
+
+// Una copia propia de una plantilla con membrete sigue teniendo su membrete, sus datos y sus cálculos
+function deOrigen(origen) {
+  const b = origen && PLANTILLAS_BASE.find((x) => x.id === origen);
+  return b?.membrete ? { membrete: true, extras: b.extras || [], tipo: b.id } : { membrete: false, extras: [] };
 }
 
 // Contenido .docx de una plantilla
@@ -228,8 +234,9 @@ async function aCuenta(userId, expId) {
 // Datos propios de cada plantilla con membrete (extras: lo que el abogado ha escrito al generarla)
 async function datosMembrete(p, v, extras, ctx) {
   const ex = extras && typeof extras === 'object' ? extras : {};
+  const tipo = p.tipo || p.id;
   const texto = (k) => String(ex[k] ?? '').trim().slice(0, 4000);
-  if (p.id === 'base:minuta') {
+  if (tipo === 'base:minuta') {
     const base = redondear(num(ex.importe, ctx.exp?.honorarios ?? 0));
     const iva = num(ex.iva, 21);
     const irpf = num(ex.irpf, 0);
@@ -241,12 +248,12 @@ async function datosMembrete(p, v, extras, ctx) {
       iva_pct: iva, cuota_iva: dinero(t.cuotaIva), hay_irpf: irpf > 0, irpf_pct: irpf, cuota_irpf: dinero(t.cuotaIrpf),
       total: dinero(t.total), hay_provision: false,
     });
-  } else if (p.id === 'base:provision-fondos') {
+  } else if (tipo === 'base:provision-fondos') {
     const importe = redondear(num(ex.importe, 0));
     if (!(importe > 0)) throw new HttpError(400, 'Escribe el importe de la provisión de fondos');
     const motivo = texto('motivo') || motivoPorDefecto(ctx.exp);
     Object.assign(v, { motivo_mayus: mayus(motivo), importe: dinero(importe), importe_letras: enLetras(importe) });
-  } else if (p.id === 'base:nota-honorarios') {
+  } else if (tipo === 'base:nota-honorarios') {
     const base = redondear(num(ex.importe, ctx.exp?.honorarios ?? 0));
     const iva = num(ex.iva, 21);
     const irpf = num(ex.irpf, 0);
@@ -425,8 +432,15 @@ plantillasRouter.get('/plantillas', async (req, res) => {
   const mias = new Set(prefs.plantillas_extra);
   const base = PLANTILLAS_BASE.filter((p) => existsSync(join(BASE_DIR, p.archivo)) && (!p.exclusiva || mias.has(p.id)))
     .map(({ id, nombre, descripcion, categoria, membrete, extras }) => ({ id, nombre, descripcion, categoria, base: true, membrete: !!membrete, extras: extras || [] }));
-  const propias = (await db.all('SELECT id, nombre, descripcion, categoria FROM plantillas WHERE user_id = ? ORDER BY nombre COLLATE NOCASE', req.user.id)).map((p) => ({ ...p, id: String(p.id), base: false, membrete: false, extras: [] }));
+  const propias = (await db.all('SELECT id, nombre, descripcion, categoria, origen FROM plantillas WHERE user_id = ? ORDER BY nombre COLLATE NOCASE', req.user.id))
+    .map(({ origen, ...p }) => { const o = deOrigen(origen); return { ...p, id: String(p.id), base: false, membrete: o.membrete, extras: o.extras, origen: origen || null }; });
   res.json([...base, ...propias].map((p) => ({ ...p, activa: !off.has(p.id) })));
+});
+
+// Lo que pone el membrete (para verlo en el editor de plantillas sin generar el documento)
+plantillasRouter.get('/plantillas/membrete', async (req, res) => {
+  const [perfil, logo] = await Promise.all([getPerfil(req.user.id), logoDe(req.user.id)]);
+  res.json(datosCabecera(perfil, logo));
 });
 
 plantillasRouter.get('/facturas/:id/docx', async (req, res) => {
@@ -448,8 +462,11 @@ plantillasRouter.post('/plantillas', subida(['.docx']), async (req, res) => {
     const nombre = String(req.body.nombre || '').trim() || String(req.body.nombre_original || req.file.originalname).replace(/\.docx$/i, '');
     const descripcion = String(req.body.descripcion || '').trim() || null;
     const categoria = cleanValue(CATEGORIAS, req.body.categoria || 'Otro');
-    const r = await db.run('INSERT INTO plantillas (user_id, nombre, descripcion, categoria, archivo) VALUES (?, ?, ?, ?, ?)',
-      req.user.id, nombre.slice(0, 200), descripcion, categoria, archivo);
+    // Copia editada de una plantilla de serie: se recuerda de cuál viene (solo si la cuenta la tiene)
+    let origen = null;
+    if (String(req.body.origen || '').startsWith('base:')) origen = (await resolver(req.body.origen, req.user.id)).id;
+    const r = await db.run('INSERT INTO plantillas (user_id, nombre, descripcion, categoria, archivo, origen) VALUES (?, ?, ?, ?, ?, ?)',
+      req.user.id, nombre.slice(0, 200), descripcion, categoria, archivo, origen);
     res.status(201).json({ id: String(r.lastInsertRowid), nombre, descripcion, categoria, base: false });
   } catch (e) {
     await borrarArchivos([ruta]);
@@ -457,10 +474,29 @@ plantillasRouter.post('/plantillas', subida(['.docx']), async (req, res) => {
   }
 });
 
+// Guardar los cambios hechos en el editor de plantillas (solo las propias; las de serie se guardan como copia)
+plantillasRouter.put('/plantillas/:id/archivo', subida(['.docx']), async (req, res) => {
+  if (req.params.id.startsWith('base:')) throw new HttpError(400, 'Las plantillas de serie no se cambian: guárdala como plantilla propia');
+  if (!req.file) throw new HttpError(400, 'Falta el archivo .docx');
+  const p = await resolver(req.params.id, req.user.id);
+  validarDocx(req.file.buffer);
+  const archivo = nombreAleatorio('.docx');
+  const ruta = rutaUsuario(req.user.id, archivo);
+  await guardarArchivo(ruta, req.file.buffer, TIPOS['.docx']);
+  try {
+    await db.run('UPDATE plantillas SET archivo = ? WHERE id = ? AND user_id = ?', archivo, Number(p.id), req.user.id);
+  } catch (e) {
+    await borrarArchivos([ruta]);
+    throw e;
+  }
+  await borrarArchivos([p.ruta]);
+  res.json({ ok: true, id: String(p.id) });
+});
+
 plantillasRouter.delete('/plantillas/:id', async (req, res) => {
   if (req.params.id.startsWith('base:')) throw new HttpError(400, 'Las plantillas de serie no se pueden borrar');
   const p = await resolver(req.params.id, req.user.id);
-  await db.run('DELETE FROM plantillas WHERE id = ? AND user_id = ?', p.id, req.user.id);
+  await db.run('DELETE FROM plantillas WHERE id = ? AND user_id = ?', Number(p.id), req.user.id);
   await borrarArchivos([p.ruta]);
   res.json({ ok: true });
 });
@@ -498,6 +534,6 @@ plantillasRouter.post('/plantillas/:id/generar', async (req, res) => {
   const nombre = (propio || (sombrear ? `${p.nombre}${exp ? ` - ${exp.numero}` : ''} (datos tapados)` : `${p.nombre} - ${cliente.nombre}${exp ? ` - ${exp.numero}` : ''}`)).slice(0, 150);
   const documento = await guardarDocumentoGenerado(req.user.id, cliente.id, buffer, nombre, pdf ? '.pdf' : '.docx', p.categoria || 'Otro', exp?.id ?? null);
   // La nota informativa de un asunto marca ese paso de su barra de estado
-  if (exp && p.id === 'base:nota-honorarios') await db.run('UPDATE expedientes SET nota_entregada = 1 WHERE id = ? AND user_id = ?', exp.id, req.user.id);
+  if (exp && (p.tipo || p.id) === 'base:nota-honorarios') await db.run('UPDATE expedientes SET nota_entregada = 1 WHERE id = ? AND user_id = ?', exp.id, req.user.id);
   res.status(201).json(documento);
 });
