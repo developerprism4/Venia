@@ -1139,7 +1139,7 @@ body.redimensionando, body.redimensionando * { cursor: col-resize !important; us
 .campo-hecho .btn-completar { min-height: 40px; }
 .hecho-fila { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; min-height: 40px; }
 
-/* Clientes: «Mostrar solo activos» junto al título, en verde para que se distinga */
+/* Atajo junto al título («Mostrar solo activos», «Ocultar cerrados»…), en verde para que se distinga */
 .titulo-lista { display: flex; align-items: center; gap: .5rem 1rem; flex-wrap: wrap; }
 .solo-activos {
   display: inline-flex; align-items: center; gap: .5rem; padding: .4rem .8rem .4rem .6rem; border-radius: 999px;

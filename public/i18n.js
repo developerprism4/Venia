@@ -776,6 +776,12 @@ export const EN = {
   "Abogado": "Lawyer",
   "Solicitud de demo": "Demo request",
 
+  // Atajos de los listados
+  'Ocultar cerrados': 'Hide closed', 'Oculta los asuntos cerrados y archivados': 'Hides closed and archived matters',
+  'Ocultar pasadas': 'Hide past', 'Solo las citas de hoy en adelante': 'Only appointments from today on',
+  'Ocultar pasados': 'Hide past', 'Solo los juicios y vistas de hoy en adelante': 'Only trials and hearings from today on',
+  'Ocultar hechos': 'Hide done', 'Oculta los plazos ya hechos': 'Hides deadlines already done',
+
   // Botón de recargar
   'Recargar': 'Reload', 'Datos actualizados': 'Data updated', 'No se pudo recargar': 'Could not reload',
   'Recargar los datos (por si un cliente ha subido documentos o firmado)': 'Reload the data (in case a client has uploaded documents or signed)',

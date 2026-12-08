@@ -2584,6 +2584,21 @@ const columnasDe = (e) => {
   return elegidas.length ? elegidas : def(e).list;
 };
 
+// Atajo junto al título de algunos listados: un filtro de columna con un clic (activado de entrada).
+// Marcado = el filtro está puesto; se quita desmarcándolo o con «Quitar filtros», y al revés.
+const CERRADOS = ['Cerrado', 'Archivado'];
+const ATAJOS_LISTA = {
+  clientes: { texto: 'Mostrar solo activos', campo: 'activo', filtro: () => ({ sel: new Set(['1']) }), puesto: (c) => c?.sel?.size === 1 && c.sel.has('1') },
+  expedientes: {
+    texto: 'Ocultar cerrados', titulo: 'Oculta los asuntos cerrados y archivados', campo: 'estado',
+    filtro: () => ({ sel: new Set(campo('expedientes', 'estado').options.filter((o) => !CERRADOS.includes(o)).concat(VACIO)) }),
+    puesto: (c) => !!c?.sel && CERRADOS.every((o) => !c.sel.has(o)) && campo('expedientes', 'estado').options.every((o) => CERRADOS.includes(o) || c.sel.has(o)),
+  },
+  citas: { texto: 'Ocultar pasadas', titulo: 'Solo las citas de hoy en adelante', campo: 'fecha', filtro: () => ({ desde: hoy() }), puesto: (c) => c?.desde === hoy() && !c.hasta },
+  juicios: { texto: 'Ocultar pasados', titulo: 'Solo los juicios y vistas de hoy en adelante', campo: 'fecha', filtro: () => ({ desde: hoy() }), puesto: (c) => c?.desde === hoy() && !c.hasta },
+  plazos: { texto: 'Ocultar hechos', titulo: 'Oculta los plazos ya hechos', campo: 'completado', filtro: () => ({ sel: new Set(['0']) }), puesto: (c) => c?.sel?.size === 1 && c.sel.has('0') },
+};
+
 async function vistaLista(el, e, q = {}) {
   const d = def(e);
   const D = await datos();
@@ -2592,8 +2607,9 @@ async function vistaLista(el, e, q = {}) {
   const personalizadas = !!S.user?.preferencias?.columnas?.[e];
   const estado = (S.busqueda[e] ||= { txt: '', col: {}, orden: null });
   estado.col ||= {};
-  // Clientes: de entrada solo los activos (los inactivos se ven filtrando la columna «Activo»)
-  if (e === 'clientes' && !estado.iniciado) estado.col.activo = { sel: new Set(['1']) };
+  // De entrada: clientes activos, asuntos sin cerrar, citas y juicios desde hoy, plazos sin hacer
+  const atajo = ATAJOS_LISTA[e];
+  if (atajo && !estado.iniciado) estado.col[atajo.campo] = atajo.filtro();
   estado.iniciado = true;
   const claveAnchos = `venia-anchos-${e}`;
   if (estado.anchos === undefined) {
@@ -2612,7 +2628,7 @@ async function vistaLista(el, e, q = {}) {
   el.innerHTML = `
     <div class="page-head">
       <div class="titulo-lista"><h1>${ico(d.icon)}${esc(d.label)} <span class="cuenta">${rows.length}</span></h1>
-        ${e === 'clientes' ? `<label class="solo-activos"><input type="checkbox" id="soloActivos"> Mostrar solo activos</label>` : ''}</div>
+        ${atajo ? `<label class="solo-activos" ${atajo.titulo ? `title="${esc(atajo.titulo)}"` : ''}><input type="checkbox" id="soloActivos"> ${esc(atajo.texto)}</label>` : ''}</div>
       ${e === 'plazos' ? `<div class="acciones">
         ${funcion('calculadora', 'plazos') ? `<button type="button" class="btn" data-calcular-plazo>${ico('hourglass')}Calcular plazo</button>` : ''}
         <a class="btn primary ocultar-movil" href="#/e/plazos/nuevo">${ico('plus')}${esc(nuevoTxt(d))}</a>
@@ -2702,9 +2718,9 @@ async function vistaLista(el, e, q = {}) {
             : `<tr class="sin-filas"><td colspan="${cols.length + 1}" data-label="">Ningún resultado. Prueba con otra búsqueda o quita el filtro.</td></tr>`}</tbody>
         </table></div>`;
     if (rows.length) pintarBarra();
-    // «Mostrar solo activos» refleja el filtro de la columna Activo (y al revés)
+    // El atajo refleja el filtro de su columna (y al revés)
     const soloAct = $('#soloActivos', el);
-    if (soloAct) { const s = estado.col.activo?.sel; soloAct.checked = !!s && s.size === 1 && s.has('1'); }
+    if (soloAct) soloAct.checked = atajo.puesto(estado.col[atajo.campo]);
   };
 
   const cerrarFiltro = ({ foco = false } = {}) => {
@@ -2890,8 +2906,8 @@ async function vistaLista(el, e, q = {}) {
   const soloActivos = $('#soloActivos', el);
   if (soloActivos) {
     soloActivos.onchange = () => {
-      if (soloActivos.checked) estado.col.activo = { sel: new Set(['1']) };
-      else delete estado.col.activo;
+      if (soloActivos.checked) estado.col[atajo.campo] = atajo.filtro();
+      else delete estado.col[atajo.campo];
       pintar();
     };
   }
