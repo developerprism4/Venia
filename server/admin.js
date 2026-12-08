@@ -19,7 +19,7 @@ adminRouter.get('/admin/usuarios', async (req, res) => {
       u.despacho_id, u.despacho_rol, d.nombre AS despacho, u.preferencias
     FROM usuarios u LEFT JOIN despachos d ON d.id = u.despacho_id ORDER BY lower(u.nombre)`);
   res.json(filas.map(({ preferencias, ...u }) => ({ ...u, activo: !!u.activo, es_admin: !!u.es_admin, yo: u.id === req.user.id,
-    bloqueados: leerPreferencias(preferencias).bloqueados.length })));
+    bloqueados: leerPreferencias(preferencias).bloqueados.length, plantillas_extra: leerPreferencias(preferencias).plantillas_extra.length })));
 });
 
 adminRouter.put('/admin/usuarios/:id', async (req, res) => {

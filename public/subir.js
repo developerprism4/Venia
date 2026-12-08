@@ -53,32 +53,75 @@
     });
   }
 
+  // Lo elegido queda en la lista «Por enviar»: el cliente lo revisa (y quita lo que sobre) y pulsa «Enviar»
+  var pendientes = []; // { file, url }
+  var enviando = false;
+
+  function nombreFoto(i, total) {
+    return 'Foto ' + new Date().toLocaleString('es-ES').replace(/[/:]/g, '-') + (total > 1 ? ' (' + (i + 1) + ')' : '') + '.jpg';
+  }
+
   function elegidos(lista, esFoto) {
     var files = Array.prototype.slice.call(lista);
     if (!files.length) return;
-    if (files.length > quedan) {
-      alert('Con este enlace puedes enviar ' + quedan + ' archivo' + (quedan === 1 ? '' : 's') + ' más.');
-      files = files.slice(0, quedan);
+    var hueco = quedan - pendientes.length;
+    if (files.length > hueco) {
+      alert(hueco > 0 ? 'Con este enlace puedes enviar ' + hueco + ' archivo' + (hueco === 1 ? '' : 's') + ' más.' : 'Ya tienes en la lista todos los archivos que permite este enlace.');
+      files = files.slice(0, Math.max(0, hueco));
     }
+    files.forEach(function (file, i) {
+      var yaNombrada = /^Foto \d/.test(file.name);
+      var f = esFoto && !yaNombrada ? new File([file], nombreFoto(i, files.length), { type: file.type || 'image/jpeg' }) : file;
+      pendientes.push({ file: f, url: /^image\//.test(f.type) && !/hei[cf]/.test(f.type) ? URL.createObjectURL(f) : '' });
+    });
+    pintarPendientes();
+  }
+
+  function pintarPendientes() {
+    var ul = document.getElementById('pendientes');
+    var caja = document.getElementById('porEnviar');
+    caja.hidden = !pendientes.length;
+    ul.innerHTML = pendientes.map(function (p, i) {
+      return '<li>' + (p.url ? '<img alt="" src="' + p.url + '">' : '<span class="ico-doc">' + ICO_ARCHIVO + '</span>') +
+        '<span class="nom">' + esc(p.file.name) + '</span>' +
+        '<button type="button" class="quitar" data-quitar="' + i + '" aria-label="Quitar ' + esc(p.file.name) + '">✕</button></li>';
+    }).join('');
+    var b = document.getElementById('enviar');
+    b.textContent = pendientes.length === 1 ? 'Enviar 1 archivo' : 'Enviar ' + pendientes.length + ' archivos';
+    b.disabled = enviando || !pendientes.length;
+  }
+
+  function enviar() {
+    if (enviando || !pendientes.length) return;
+    enviando = true;
+    var lote = pendientes.slice();
+    pendientes = [];
+    pintarPendientes();
     var ul = document.getElementById('lista');
     var cadena = Promise.resolve();
-    files.forEach(function (file, i) {
-      var nombre = esFoto ? 'Foto ' + new Date().toLocaleString('es-ES').replace(/[/:]/g, '-') + (files.length > 1 ? ' (' + (i + 1) + ')' : '') + '.jpg' : file.name;
-      var f = esFoto ? new File([file], nombre, { type: file.type || 'image/jpeg' }) : file;
+    lote.forEach(function (p) {
       var li = document.createElement('li');
-      var img = /^image\//.test(f.type) && !/hei[cf]/.test(f.type) ? '<img alt="" src="' + URL.createObjectURL(f) + '">' : '';
-      li.innerHTML = img + '<span class="nom">' + esc(nombre) + '</span><span class="est">Enviando…</span>';
+      li.innerHTML = (p.url ? '<img alt="" src="' + p.url + '">' : '') + '<span class="nom">' + esc(p.file.name) + '</span><span class="est">Enviando…</span>';
       ul.prepend(li);
-      cadena = cadena.then(function () { return subir(f, li); });
+      cadena = cadena.then(function () { return subir(p.file, li); });
     });
     cadena.then(function () {
-      // La nota era para estos archivos: el siguiente empieza sin ella
+      enviando = false;
+      // La nota era para estos archivos: el siguiente envío empieza sin ella
       document.getElementById('nota').value = '';
+      document.getElementById('enviados').hidden = false;
       document.getElementById('quedan').textContent = quedan
         ? 'Puedes enviar más si lo necesitas.'
         : 'Ya has enviado todos los archivos que permite este enlace.';
       if (!quedan) Array.prototype.forEach.call(document.querySelectorAll('[data-abrir]'), function (b) { b.disabled = true; });
+      pintarPendientes();
     });
+  }
+
+  function abrir(tipo) {
+    var inp = document.querySelector('[data-archivo="' + tipo + '"]');
+    if (tipo !== 'foto' || !window.veniaCamara || !window.veniaCamara.disponible()) return inp.click();
+    window.veniaCamara.abrir().then(function (f) { if (f) elegidos([f], true); }).catch(function () { inp.click(); });
   }
 
   function pintar() {
@@ -88,9 +131,8 @@
     var aceptar = info.tipos.join(',');
     app.innerHTML =
       '<h1>' + (info.cliente ? 'Hola, ' + esc(info.cliente) + '.' : 'Hola.') + ' Envía aquí tus documentos</h1>' +
-      '<p>Lo que subas llega directamente a ' + esc(info.despacho) + '. No hace falta crear ninguna cuenta.</p>' +
+      '<p>Haz las fotos o elige los archivos, revísalos y pulsa «Enviar». Llegan directamente a ' + esc(info.despacho) + '. No hace falta crear ninguna cuenta.</p>' +
       (info.mensaje ? '<div class="mensaje"><small>Lo que te piden:</small>' + esc(info.mensaje) + '</div>' : '') +
-      '<label class="nota" for="nota">¿Qué documento es? <span class="pista">(opcional, por ejemplo «DNI por las dos caras»)</span><input id="nota" maxlength="200" autocomplete="off"></label>' +
       '<div class="botones">' +
         '<button type="button" class="btn primary" data-abrir="foto">' + ICO_CAMARA + 'Hacer foto</button>' +
         '<button type="button" class="btn" data-abrir="archivo">' + ICO_ARCHIVO + 'Elegir archivos</button>' +
@@ -98,15 +140,29 @@
       '<input type="file" accept="image/*" capture="environment" hidden data-archivo="foto">' +
       '<input type="file" accept="' + esc(aceptar) + '" multiple hidden data-archivo="archivo">' +
       '<p class="pista">Fotos, PDF, Word… hasta ' + info.maxMb + ' MB cada uno. Este enlace vale hasta el ' + esc(info.caduca) + '.</p>' +
-      '<ul class="lista" id="lista" aria-live="polite"></ul>' +
+      '<section class="por-enviar" id="porEnviar" hidden aria-live="polite">' +
+        '<h2>Por enviar</h2>' +
+        '<ul class="lista" id="pendientes"></ul>' +
+        '<label class="nota" for="nota">¿Qué documento es? <span class="pista">(opcional, por ejemplo «DNI por las dos caras»)</span><input id="nota" maxlength="200" autocomplete="off"></label>' +
+        '<button type="button" class="btn primary enviar" id="enviar">Enviar</button>' +
+      '</section>' +
+      '<section id="enviados" hidden><h2>Enviados</h2><ul class="lista" id="lista" aria-live="polite"></ul></section>' +
       '<p class="pista" id="quedan"></p>' +
       '<p class="privacidad">Tus archivos se guardan de forma privada en la documentación del despacho. Solo tu abogado puede verlos.</p>';
     Array.prototype.forEach.call(document.querySelectorAll('[data-abrir]'), function (b) {
-      b.onclick = function () { document.querySelector('[data-archivo="' + b.getAttribute('data-abrir') + '"]').click(); };
+      b.onclick = function () { abrir(b.getAttribute('data-abrir')); };
     });
     Array.prototype.forEach.call(document.querySelectorAll('[data-archivo]'), function (inp) {
       inp.onchange = function () { elegidos(inp.files, inp.getAttribute('data-archivo') === 'foto'); inp.value = ''; };
     });
+    document.getElementById('pendientes').addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-quitar]');
+      if (!b) return;
+      var p = pendientes.splice(Number(b.getAttribute('data-quitar')), 1)[0];
+      if (p && p.url) URL.revokeObjectURL(p.url);
+      pintarPendientes();
+    });
+    document.getElementById('enviar').onclick = enviar;
   }
 
   if (!/^[A-Za-z0-9_-]{40,64}$/.test(token)) return fallo('Este enlace no está completo. Ábrelo otra vez desde el mensaje que te envió tu abogado.');

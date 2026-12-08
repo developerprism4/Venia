@@ -9,7 +9,7 @@ import { extname } from 'node:path';
 import { db } from './db.js';
 import { getOwned } from './crud.js';
 import { huella } from './auth.js';
-import { subida, crearDocumento, TIPOS, MAX_MB } from './documentos.js';
+import { subida, crearDocumento, enviarDocumento, TIPOS, MAX_MB } from './documentos.js';
 import { smtpConfigurado, transporte } from './avisos.js';
 import { HttpError, fechaCorta, ahoraISO } from './util.js';
 import { notificar } from './notificaciones.js';
@@ -107,6 +107,17 @@ enlacesRouter.delete('/enlaces-subida/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
+// ----- Enlace para que el cliente descargue un documento (para mandarlo por WhatsApp desde el ordenador) -----
+const DIAS_DESCARGA = 14;
+enlacesRouter.post('/documentos/:id/enlace-descarga', async (req, res) => {
+  const d = await getOwned('documentos', req.params.id, req.user.id);
+  if (d.url) throw new HttpError(400, 'Este documento es un enlace: compártelo directamente');
+  const token = randomBytes(32).toString('base64url');
+  const caduca = Date.now() + DIAS_DESCARGA * 86400_000;
+  await db.run('INSERT INTO enlaces_descarga (user_id, documento_id, token_hash, caduca) VALUES (?, ?, ?, ?)', req.user.id, d.id, huella(token), caduca);
+  res.status(201).json({ url: `${urlBase(req)}/api/publico/descarga/${token}`, caduca, dias: DIAS_DESCARGA });
+});
+
 // ===================== Rutas públicas (las usa el cliente, sin sesión) =====================
 export const subidaPublicaRouter = Router();
 
@@ -122,6 +133,17 @@ subidaPublicaRouter.get('/subida/:token', async (req, res) => {
     cliente: nombrePila(e.cliente.nombre), mensaje: e.mensaje || '', caduca: fechaCorta(new Date(Number(e.caduca)).toISOString().slice(0, 10)),
     maxMb: MAX_MB, quedan: Math.max(0, MAX_ARCHIVOS_ENLACE - e.subidos), tipos: Object.keys(TIPOS),
   });
+});
+
+subidaPublicaRouter.get('/descarga/:token', async (req, res) => {
+  const token = String(req.params.token || '');
+  const e = /^[A-Za-z0-9_-]{40,64}$/.test(token) ? await db.get('SELECT * FROM enlaces_descarga WHERE token_hash = ? AND caduca > ?', huella(token), Date.now()) : null;
+  const d = e ? await db.get('SELECT * FROM documentos WHERE id = ? AND user_id = ?', e.documento_id, e.user_id) : null;
+  if (!d) throw new HttpError(404, 'Este enlace ya no sirve: ha caducado o el documento ya no está. Pide uno nuevo a tu abogado.');
+  await db.run('UPDATE enlaces_descarga SET descargas = descargas + 1 WHERE id = ?', e.id);
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  await enviarDocumento(res, d, e.user_id, {});
 });
 
 subidaPublicaRouter.post('/subida/:token', (req, _res, next) => {

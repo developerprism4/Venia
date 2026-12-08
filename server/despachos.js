@@ -85,6 +85,25 @@ function periodo(q) {
 export const despachosAdminRouter = Router();
 despachosAdminRouter.use('/admin', requireAdmin);
 
+// ----- Plantillas exclusivas de una cuenta (p. ej. las de membrete de un despacho concreto) -----
+despachosAdminRouter.get('/admin/usuarios/:id/plantillas', async (req, res) => {
+  const u = await db.get('SELECT id, nombre, preferencias FROM usuarios WHERE id = ?', Number(req.params.id) || 0);
+  if (!u) throw new HttpError(404, 'Usuario no encontrado');
+  const { PLANTILLAS_EXCLUSIVAS } = await import('./plantillas.js');
+  res.json({ nombre: u.nombre, disponibles: PLANTILLAS_EXCLUSIVAS(), asignadas: leerPreferencias(u.preferencias).plantillas_extra });
+});
+despachosAdminRouter.put('/admin/usuarios/:id/plantillas', async (req, res) => {
+  const u = await db.get('SELECT id, preferencias FROM usuarios WHERE id = ?', Number(req.params.id) || 0);
+  if (!u) throw new HttpError(404, 'Usuario no encontrado');
+  if (!Array.isArray(req.body?.asignadas)) throw new HttpError(400, 'Formato no válido');
+  const { PLANTILLAS_EXCLUSIVAS } = await import('./plantillas.js');
+  const validas = new Set(PLANTILLAS_EXCLUSIVAS().map((p) => p.id));
+  const p = JSON.parse(u.preferencias || '{}') || {};
+  p.plantillas_extra = [...new Set(req.body.asignadas.map(String).filter((x) => validas.has(x)))];
+  await db.run('UPDATE usuarios SET preferencias = ? WHERE id = ?', JSON.stringify(p), u.id);
+  res.json({ asignadas: p.plantillas_extra });
+});
+
 despachosAdminRouter.get('/admin/despachos', async (_req, res) => {
   const despachos = await db.all('SELECT id, nombre, creado FROM despachos ORDER BY lower(nombre)');
   const miembros = await db.all(`SELECT id, nombre, email, despacho_id, despacho_rol FROM usuarios WHERE despacho_id IS NOT NULL ORDER BY despacho_rol = 'jefe' DESC, lower(nombre)`);
@@ -294,7 +313,7 @@ const TEMAS = {
     sql: `SELECT p.user_id, p.id, p.fecha, p.importe, p.forma_pago, c.nombre AS cliente, f.numero AS factura
       FROM pagos p LEFT JOIN clientes c ON c.id = p.cliente_id LEFT JOIN facturas f ON f.id = p.factura_id
       WHERE p.user_id = ANY(?::int[]) AND p.fecha >= ? AND p.fecha <= ? ORDER BY p.fecha DESC, p.id DESC`,
-    columnas: [['fecha', 'Fecha', 'date'], ['abogado', 'Abogado'], ['cliente', 'Cliente'], ['factura', 'Factura'], ['forma_pago', 'Forma de pago'], ['importe', 'Importe', 'money']],
+    columnas: [['fecha', 'Fecha', 'date'], ['abogado', 'Abogado'], ['cliente', 'Cliente'], ['factura', 'Minuta'], ['forma_pago', 'Forma de pago'], ['importe', 'Importe', 'money']],
     totales: ['importe'],
     entidad: 'pagos',
   },

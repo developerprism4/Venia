@@ -9,10 +9,10 @@ import { join } from 'node:path';
 import { db, ROOT } from './db.js';
 import { ENTITIES } from './schema.js';
 import { getOwned, cleanValue } from './crud.js';
-import { getPerfil } from './auth.js';
+import { getPerfil, logoDe, leerPreferencias } from './auth.js';
 import { subida, rutaUsuario, nombreAleatorio, guardarDocumentoGenerado, TIPOS } from './documentos.js';
 import { guardarArchivo, leerArchivo, borrarArchivos } from './almacen.js';
-import { HttpError, hoyISO, fechaLarga, fechaCorta, dinero } from './util.js';
+import { HttpError, hoyISO, fechaLarga, fechaCorta, dinero, redondear } from './util.js';
 import { docxAPdf } from './pdf.js';
 
 const BASE_DIR = join(ROOT, 'plantillas');
@@ -21,6 +21,38 @@ export const PLANTILLAS_BASE = [
   { id: 'base:hoja-encargo', archivo: 'hoja-encargo.docx', nombre: 'Hoja de encargo profesional', descripcion: 'Contrato de servicios con objeto, honorarios, provisión de fondos y protección de datos', categoria: 'Hoja de encargo' },
   { id: 'base:consentimiento-rgpd', archivo: 'consentimiento-rgpd.docx', nombre: 'Consentimiento de protección de datos (RGPD)', descripcion: 'Información y consentimiento para el tratamiento de datos personales del cliente', categoria: 'Consentimiento RGPD' },
   { id: 'base:designacion', archivo: 'designacion.docx', nombre: 'Designación de letrado y autorización', descripcion: 'Designación para un asunto y autorización para gestiones y obtención de copias', categoria: 'Otro' },
+  // Con membrete (logo y pie del abogado). Los «extras» se piden al generarlas; @honorarios y @motivo se proponen
+  // con los datos del asunto.
+  {
+    id: 'base:minuta', archivo: 'minuta.docx', membrete: true, exclusiva: true, nombre: 'Minuta de honorarios', categoria: 'Minuta',
+    descripcion: 'Minuta con tu membrete: honorarios, IVA, total y tu cuenta para el ingreso',
+    extras: [
+      { name: 'numero', label: 'Nº de minuta', type: 'text', placeholder: '41/2026' },
+      { name: 'concepto', label: 'Concepto', type: 'text', default: 'Honorarios profesionales' },
+      { name: 'importe', label: 'Honorarios (sin IVA)', type: 'money', default: '@honorarios' },
+      { name: 'iva', label: 'IVA %', type: 'number', default: 21 },
+      { name: 'irpf', label: 'Retención IRPF %', type: 'number', default: 0 },
+    ],
+  },
+  {
+    id: 'base:provision-fondos', archivo: 'provision-fondos.docx', membrete: true, exclusiva: true, nombre: 'Carta solicitando provisión de fondos', categoria: 'Provisión de fondos',
+    descripcion: 'Carta con tu membrete que pide una provisión de fondos para el asunto, con el importe en letra y tu cuenta',
+    extras: [
+      { name: 'motivo', label: 'Para qué es', type: 'textarea', default: '@motivo', help: 'Va en mayúsculas al principio de la carta' },
+      { name: 'importe', label: 'Importe que pides', type: 'money', required: true },
+    ],
+  },
+  {
+    id: 'base:nota-honorarios', archivo: 'nota-honorarios.docx', membrete: true, exclusiva: true, nombre: 'Nota informativa de honorarios', categoria: 'Nota informativa',
+    descripcion: 'Nota con tu membrete: trabajos realizados, honorarios, IVA, lo entregado a cuenta y lo que queda por pagar',
+    extras: [
+      { name: 'resoluciones', label: 'Resoluciones', type: 'textarea', placeholder: 'Sentencia de 30 de junio de 2026. Firme.' },
+      { name: 'trabajos', label: 'Trabajos realizados', type: 'textarea', placeholder: 'Estudio y dirección letrada del procedimiento…' },
+      { name: 'importe', label: 'Honorarios (sin IVA)', type: 'money', default: '@honorarios' },
+      { name: 'iva', label: 'IVA %', type: 'number', default: 21 },
+      { name: 'irpf', label: 'Retención IRPF %', type: 'number', default: 0 },
+    ],
+  },
 ];
 
 export const MARCADORES = [
@@ -47,6 +79,11 @@ export const MARCADORES = [
   ['honorarios', 'Honorarios pactados del asunto'],
   ['fecha', 'Fecha de hoy en letra (19 de noviembre de 2026)'],
   ['fecha_corta', 'Fecha de hoy (19/11/2026)'],
+  ['ciudad_fecha', 'Tu ciudad y la fecha (Valencia, 19 de noviembre de 2026)'],
+  ['cuenta', 'Tu IBAN con el banco (ES00 0000… del Banco Santander)'],
+  ['abogado_nombre_mayus', 'Tu nombre en mayúsculas'],
+  ['cliente_nombre_mayus', 'Nombre del cliente en mayúsculas'],
+  ['asunto_texto', 'Asunto, procedimiento y juzgado en una línea'],
 ].map(([tag, descripcion]) => ({ tag, descripcion }));
 
 const HUECO = '__________';
@@ -69,10 +106,18 @@ function validarDocx(buffer) {
   }
 }
 
+// Plantillas de serie exclusivas que tiene una cuenta (se las da el administrador)
+async function exclusivasDe(userId) {
+  const fila = await db.get('SELECT preferencias FROM usuarios WHERE id = ?', userId);
+  return new Set(leerPreferencias(fila?.preferencias).plantillas_extra);
+}
+export const PLANTILLAS_EXCLUSIVAS = () => PLANTILLAS_BASE.filter((p) => p.exclusiva).map(({ id, nombre, descripcion }) => ({ id, nombre, descripcion }));
+
 // Devuelve { nombre, categoria, base, ruta } de una plantilla de serie (archivo del programa) o del usuario (almacén).
 async function resolver(id, userId) {
   if (String(id).startsWith('base:')) {
     const p = PLANTILLAS_BASE.find((x) => x.id === id);
+    if (p?.exclusiva && !(await exclusivasDe(userId)).has(p.id)) throw new HttpError(404, 'Plantilla no encontrada');
     if (!p || !existsSync(join(BASE_DIR, p.archivo))) throw new HttpError(404, 'Plantilla no encontrada');
     return { ...p, base: true, ruta: join(BASE_DIR, p.archivo) };
   }
@@ -113,9 +158,203 @@ function datosPlantilla(perfil, cliente, exp) {
     honorarios: exp?.honorarios != null ? dinero(exp.honorarios) : null,
     fecha: fechaLarga(hoyISO()),
     fecha_corta: fechaCorta(hoyISO()),
+    ciudad: perfil.ciudad,
+    ciudad_fecha: perfil.ciudad ? `${perfil.ciudad}, ${fechaLarga(hoyISO())}` : fechaLarga(hoyISO()),
+    banco: perfil.banco,
+    cuenta: perfil.iban ? `${perfil.iban}${perfil.banco ? ` del ${perfil.banco}` : ''}` : null,
+    abogado_nombre_mayus: mayus(perfil.nombre),
+    cliente_nombre_mayus: mayus(cliente.nombre),
+    despacho_direccion_mayus: mayus(perfil.direccion),
+    asunto_titulo_mayus: mayus([exp?.titulo, exp?.num_procedimiento].filter(Boolean).join(' ')),
+    asunto_texto: [exp?.titulo, exp?.num_procedimiento && `Procedimiento ${exp.num_procedimiento}`, exp?.juzgado].filter(Boolean).join('. ') || null,
+    colegiado_texto: perfil.num_colegiado ? `, COLEGIADO Nº ${perfil.num_colegiado}${perfil.colegio ? ` DEL ${mayus(perfil.colegio)}` : ''}` : '',
   };
-  for (const k of Object.keys(v)) if (v[k] == null || v[k] === '') v[k] = HUECO;
+  for (const k of Object.keys(v)) if ((v[k] == null || v[k] === '') && k !== 'colegiado_texto') v[k] = HUECO;
+  // Secciones que solo salen si hay dato
+  v.hay_iban = !!perfil.iban;
+  v.hay_juzgado = !!exp?.juzgado;
   return v;
+}
+
+const mayus = (t) => (t ? String(t).toLocaleUpperCase('es-ES') : t);
+
+// ----- Importes en letra (para la carta de provisión de fondos): 1500 → «MIL QUINIENTOS EUROS» -----
+const UNIDADES = ['', 'UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE', 'DIECISÉIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE', 'VEINTIUNO', 'VEINTIDÓS', 'VEINTITRÉS', 'VEINTICUATRO', 'VEINTICINCO', 'VEINTISÉIS', 'VEINTISIETE', 'VEINTIOCHO', 'VEINTINUEVE'];
+const DECENAS = ['', '', '', 'TREINTA', 'CUARENTA', 'CINCUENTA', 'SESENTA', 'SETENTA', 'OCHENTA', 'NOVENTA'];
+const CENTENAS = ['', 'CIENTO', 'DOSCIENTOS', 'TRESCIENTOS', 'CUATROCIENTOS', 'QUINIENTOS', 'SEISCIENTOS', 'SETECIENTOS', 'OCHOCIENTOS', 'NOVECIENTOS'];
+function menosDeMil(n) {
+  if (n === 100) return 'CIEN';
+  const c = Math.floor(n / 100);
+  const r = n % 100;
+  const resto = r < 30 ? UNIDADES[r] : `${DECENAS[Math.floor(r / 10)]}${r % 10 ? ` Y ${UNIDADES[r % 10]}` : ''}`;
+  return [CENTENAS[c], resto].filter(Boolean).join(' ');
+}
+const apocopar = (t) => t.replace(/VEINTIUNO$/, 'VEINTIÚN').replace(/UNO$/, 'UN');
+function enteroEnLetras(n) {
+  if (n === 0) return 'CERO';
+  const millones = Math.floor(n / 1e6);
+  const miles = Math.floor((n % 1e6) / 1000);
+  const resto = n % 1000;
+  const partes = [];
+  if (millones) partes.push(millones === 1 ? 'UN MILLÓN' : `${apocopar(menosDeMil(millones))} MILLONES`);
+  if (miles) partes.push(miles === 1 ? 'MIL' : `${apocopar(menosDeMil(miles))} MIL`);
+  if (resto) partes.push(menosDeMil(resto));
+  return partes.join(' ');
+}
+export function enLetras(importe) {
+  const n = Math.round((Number(importe) || 0) * 100);
+  const euros = Math.floor(n / 100);
+  const cent = n % 100;
+  const centimos = cent ? `${apocopar(enteroEnLetras(cent))} CÉNTIMO${cent === 1 ? '' : 'S'}` : '';
+  if (!euros && cent) return centimos;
+  // «Un millón de euros», «dos millones de euros» (cuando no hay nada detrás de los millones)
+  const de = euros >= 1e6 && euros % 1e6 === 0 ? ' DE' : '';
+  return `${apocopar(enteroEnLetras(euros))}${de} EURO${euros === 1 ? '' : 'S'}${centimos ? ` CON ${centimos}` : ''}`;
+}
+
+// ----- Cálculos de las plantillas con membrete -----
+const num = (x, d = 0) => (x === '' || x == null || Number.isNaN(Number(x)) ? d : Number(x));
+function importes({ base, iva, irpf }) {
+  const cuotaIva = redondear(base * iva / 100);
+  const cuotaIrpf = redondear(base * irpf / 100);
+  return { cuotaIva, cuotaIrpf, total: redondear(base + cuotaIva - cuotaIrpf) };
+}
+// Lo que el cliente ha entregado a cuenta en el asunto (provisiones de fondos recibidas)
+async function aCuenta(userId, expId) {
+  if (!expId) return [];
+  return db.all('SELECT fecha, importe FROM provisiones WHERE user_id = ? AND expediente_id = ? ORDER BY fecha, id', userId, expId);
+}
+
+// Datos propios de cada plantilla con membrete (extras: lo que el abogado ha escrito al generarla)
+async function datosMembrete(p, v, extras, ctx) {
+  const ex = extras && typeof extras === 'object' ? extras : {};
+  const texto = (k) => String(ex[k] ?? '').trim().slice(0, 4000);
+  if (p.id === 'base:minuta') {
+    const base = redondear(num(ex.importe, ctx.exp?.honorarios ?? 0));
+    const iva = num(ex.iva, 21);
+    const irpf = num(ex.irpf, 0);
+    const t = importes({ base, iva, irpf });
+    const concepto = texto('concepto') || 'Honorarios profesionales';
+    Object.assign(v, {
+      minuta_numero: texto('numero') || HUECO, concepto: ctx.exp?.titulo || concepto,
+      lineas: [{ concepto, importe: dinero(base) }], suplidos_lineas: [],
+      iva_pct: iva, cuota_iva: dinero(t.cuotaIva), hay_irpf: irpf > 0, irpf_pct: irpf, cuota_irpf: dinero(t.cuotaIrpf),
+      total: dinero(t.total), hay_provision: false,
+    });
+  } else if (p.id === 'base:provision-fondos') {
+    const importe = redondear(num(ex.importe, 0));
+    if (!(importe > 0)) throw new HttpError(400, 'Escribe el importe de la provisión de fondos');
+    const motivo = texto('motivo') || motivoPorDefecto(ctx.exp);
+    Object.assign(v, { motivo_mayus: mayus(motivo), importe: dinero(importe), importe_letras: enLetras(importe) });
+  } else if (p.id === 'base:nota-honorarios') {
+    const base = redondear(num(ex.importe, ctx.exp?.honorarios ?? 0));
+    const iva = num(ex.iva, 21);
+    const irpf = num(ex.irpf, 0);
+    const t = importes({ base, iva, irpf });
+    const entregas = await aCuenta(ctx.userId, ctx.exp?.id);
+    const entregado = redondear(entregas.reduce((a, x) => a + (Number(x.importe) || 0), 0));
+    const parrafos = texto('trabajos').split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);
+    Object.assign(v, {
+      hay_resoluciones: !!texto('resoluciones'), resoluciones: texto('resoluciones'),
+      trabajos_parrafos: parrafos.length ? parrafos : [HUECO],
+      honorarios: dinero(base), iva_pct: iva, cuota_iva: dinero(t.cuotaIva), hay_irpf: irpf > 0, irpf_pct: irpf, cuota_irpf: dinero(t.cuotaIrpf),
+      total: dinero(t.total),
+      a_cuenta: entregas.map((x) => ({ fecha: fechaCorta(x.fecha), importe: dinero(x.importe) })),
+      hay_a_cuenta: entregas.length > 0, a_pagar: dinero(redondear(t.total - entregado)),
+    });
+  }
+  return v;
+}
+export const motivoPorDefecto = (exp) => (exp
+  ? `para el asunto ${[exp.titulo, exp.num_procedimiento && `(procedimiento ${exp.num_procedimiento})`, exp.juzgado && `ante ${exp.juzgado}`].filter(Boolean).join(' ')}`
+  : 'para el asunto que nos ocupa');
+
+// Membrete: logo del abogado (o su nombre si no tiene) y líneas del pie
+function datosCabecera(perfil, logo) {
+  const pie = String(perfil.pie || '').split('\n').map((x) => x.trim()).filter(Boolean);
+  return {
+    hay_logo: !!logo,
+    membrete_nombre: mayus(perfil.despacho || perfil.nombre || ''),
+    membrete_sub: perfil.despacho ? mayus(perfil.nombre || '') : 'ABOGADO',
+    pie_lineas: pie.length ? pie : [perfil.direccion, perfil.telefono && `Tel. ${perfil.telefono}`, perfil.email].filter(Boolean),
+  };
+}
+
+// Tamaño de una imagen PNG o JPG (para el logo en el Word, sin deformarlo)
+function tamanoImagen({ tipo, bytes }) {
+  if (tipo === 'image/png') return { w: bytes.readUInt32BE(16), h: bytes.readUInt32BE(20) };
+  for (let i = 2; i < bytes.length - 9;) {
+    if (bytes[i] !== 0xff) { i++; continue; }
+    const m = bytes[i + 1];
+    if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) return { w: bytes.readUInt16BE(i + 7), h: bytes.readUInt16BE(i + 5) };
+    i += 2 + bytes.readUInt16BE(i + 2);
+  }
+  return { w: 400, h: 100 };
+}
+// Pone el logo en la cabecera: cambia la imagen de relleno y ajusta su tamaño (máx. 8 × 2,4 cm)
+function ponerLogo(zip, logo) {
+  if (!logo) return;
+  const { w, h } = tamanoImagen(logo);
+  const MAX_W = 8 * 360000;
+  const MAX_H = 2.4 * 360000;
+  const escala = Math.min(MAX_W / w, MAX_H / h);
+  const cx = Math.round(w * escala);
+  const cy = Math.round(h * escala);
+  const ext = logo.tipo === 'image/png' ? 'png' : 'jpeg';
+  zip.remove('word/media/logo.png');
+  zip.file(`word/media/logo.${ext}`, logo.bytes);
+  const rels = zip.file('word/_rels/header1.xml.rels');
+  if (rels) zip.file('word/_rels/header1.xml.rels', rels.asText().replace('media/logo.png', `media/logo.${ext}`));
+  const cab = zip.file('word/header1.xml');
+  if (cab) zip.file('word/header1.xml', cab.asText().replace(/1111111/g, String(cx)).replace(/2222222/g, String(cy)));
+}
+
+// Rellena una plantilla (con o sin membrete) y devuelve el .docx
+async function rellenar(p, contenido, datos, logo) {
+  try {
+    const doc = new Docxtemplater(new PizZip(contenido), opcionesDocx());
+    doc.render(datos);
+    if (p.membrete) ponerLogo(doc.getZip(), logo);
+    return doc;
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    throw new HttpError(400, `No se pudo rellenar la plantilla: ${explicarError(e)}`);
+  }
+}
+
+// Minuta (factura) en Word con el membrete del abogado: GET /facturas/:id/docx
+export async function minutaDocx(userId, facturaId) {
+  const f = await getOwned('facturas', facturaId, userId);
+  const [perfil, cliente, exp, logo] = await Promise.all([
+    getPerfil(userId),
+    db.get('SELECT * FROM clientes WHERE id = ? AND user_id = ?', f.cliente_id, userId),
+    f.expediente_id ? db.get('SELECT * FROM expedientes WHERE id = ? AND user_id = ?', f.expediente_id, userId) : null,
+    logoDe(userId),
+  ]);
+  const p = PLANTILLAS_BASE.find((x) => x.id === 'base:minuta');
+  let lineas = [];
+  try { lineas = typeof f.lineas === 'string' ? JSON.parse(f.lineas || '[]') : f.lineas || []; } catch { /* sin conceptos */ }
+  const linea = (l) => {
+    const cant = Number(l.cantidad) || 0;
+    const precio = Number(l.precio) || 0;
+    return { concepto: `${l.concepto || ''}${cant !== 1 ? ` (${cant.toLocaleString('es-ES')} × ${dinero(precio)})` : ''}`, importe: dinero(redondear(cant * precio)) };
+  };
+  const v = { ...datosPlantilla(perfil, cliente || {}, exp), ...datosCabecera(perfil, logo) };
+  const fecha = f.fecha || hoyISO();
+  Object.assign(v, {
+    fecha: fechaLarga(fecha), fecha_corta: fechaCorta(fecha),
+    ciudad_fecha: perfil.ciudad ? `${perfil.ciudad}, ${fechaLarga(fecha)}` : fechaLarga(fecha),
+    minuta_numero: f.numero || 'BORRADOR',
+    concepto: exp?.titulo || lineas[0]?.concepto || HUECO,
+    lineas: lineas.filter((l) => !l.suplido).map(linea),
+    suplidos_lineas: lineas.filter((l) => l.suplido).map(linea),
+    iva_pct: Number(f.iva) || 0, cuota_iva: dinero(f.cuota_iva),
+    hay_irpf: Number(f.cuota_irpf) > 0, irpf_pct: Number(f.irpf) || 0, cuota_irpf: dinero(f.cuota_irpf),
+    total: dinero(f.total), hay_provision: Number(f.provision_aplicada) > 0, provision: dinero(f.provision_aplicada), a_pagar: dinero(f.a_pagar),
+  });
+  const doc = await rellenar(p, readFileSync(join(BASE_DIR, p.archivo)), v, logo);
+  const nombre = `Minuta ${String(f.numero || f.id).replace(/[\\/:*?"<>|]/g, '-')}.docx`;
+  return { buffer: doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' }), nombre };
 }
 
 // ----- Datos sensibles tapados -----
@@ -180,10 +419,21 @@ function sombrearDocx(zip) {
 export const plantillasRouter = Router();
 
 plantillasRouter.get('/plantillas', async (req, res) => {
-  const base = PLANTILLAS_BASE.filter((p) => existsSync(join(BASE_DIR, p.archivo)))
-    .map(({ id, nombre, descripcion, categoria }) => ({ id, nombre, descripcion, categoria, base: true }));
-  const propias = (await db.all('SELECT id, nombre, descripcion, categoria FROM plantillas WHERE user_id = ? ORDER BY nombre COLLATE NOCASE', req.user.id)).map((p) => ({ ...p, id: String(p.id), base: false }));
-  res.json([...base, ...propias]);
+  const fila = await db.get('SELECT preferencias FROM usuarios WHERE id = ?', req.user.id);
+  const prefs = leerPreferencias(fila?.preferencias);
+  const off = new Set(prefs.plantillas_off);
+  const mias = new Set(prefs.plantillas_extra);
+  const base = PLANTILLAS_BASE.filter((p) => existsSync(join(BASE_DIR, p.archivo)) && (!p.exclusiva || mias.has(p.id)))
+    .map(({ id, nombre, descripcion, categoria, membrete, extras }) => ({ id, nombre, descripcion, categoria, base: true, membrete: !!membrete, extras: extras || [] }));
+  const propias = (await db.all('SELECT id, nombre, descripcion, categoria FROM plantillas WHERE user_id = ? ORDER BY nombre COLLATE NOCASE', req.user.id)).map((p) => ({ ...p, id: String(p.id), base: false, membrete: false, extras: [] }));
+  res.json([...base, ...propias].map((p) => ({ ...p, activa: !off.has(p.id) })));
+});
+
+plantillasRouter.get('/facturas/:id/docx', async (req, res) => {
+  const { buffer, nombre } = await minutaDocx(req.user.id, req.params.id);
+  res.setHeader('Content-Type', TIPOS['.docx']);
+  res.setHeader('Content-Disposition', `attachment; filename="${nombre.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(nombre)}`);
+  res.send(buffer);
 });
 
 plantillasRouter.get('/plantillas/marcadores', (_req, res) => res.json(MARCADORES));
@@ -233,17 +483,13 @@ plantillasRouter.post('/plantillas/:id/generar', async (req, res) => {
   const sombrear = req.body?.sombrear === true;
   const plantilla = await contenidoPlantilla(p);
   const perfil = await getPerfil(req.user.id);
-  let buffer;
-  try {
-    const doc = new Docxtemplater(new PizZip(plantilla), opcionesDocx());
-    const datos = datosPlantilla(perfil, cliente, exp);
-    if (sombrear) for (const k of SENSIBLES) datos[k] = `${INI}${barra(datos[k])}${FIN}`;
-    doc.render(datos);
-    if (sombrear) sombrearDocx(doc.getZip());
-    buffer = doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' });
-  } catch (e) {
-    throw new HttpError(400, `No se pudo rellenar la plantilla: ${explicarError(e)}`);
-  }
+  const logo = p.membrete ? await logoDe(req.user.id) : null;
+  let datos = datosPlantilla(perfil, cliente, exp);
+  if (p.membrete) datos = await datosMembrete(p, { ...datos, ...datosCabecera(perfil, logo) }, req.body?.extras, { userId: req.user.id, exp });
+  if (sombrear) for (const k of [...SENSIBLES, 'cliente_nombre_mayus']) if (k in datos) datos[k] = `${INI}${barra(datos[k])}${FIN}`;
+  const doc = await rellenar(p, plantilla, datos, logo);
+  if (sombrear) sombrearDocx(doc.getZip());
+  let buffer = doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' });
   // Formato (Word o PDF) y nombre del archivo elegidos por el abogado
   const pdf = req.body?.formato === 'pdf';
   if (pdf) buffer = await docxAPdf(buffer);
@@ -251,5 +497,7 @@ plantillasRouter.post('/plantillas/:id/generar', async (req, res) => {
   // Con los datos tapados, el nombre por defecto tampoco lleva el del cliente
   const nombre = (propio || (sombrear ? `${p.nombre}${exp ? ` - ${exp.numero}` : ''} (datos tapados)` : `${p.nombre} - ${cliente.nombre}${exp ? ` - ${exp.numero}` : ''}`)).slice(0, 150);
   const documento = await guardarDocumentoGenerado(req.user.id, cliente.id, buffer, nombre, pdf ? '.pdf' : '.docx', p.categoria || 'Otro', exp?.id ?? null);
+  // La nota informativa de un asunto marca ese paso de su barra de estado
+  if (exp && p.id === 'base:nota-honorarios') await db.run('UPDATE expedientes SET nota_entregada = 1 WHERE id = ? AND user_id = ?', exp.id, req.user.id);
   res.status(201).json(documento);
 });

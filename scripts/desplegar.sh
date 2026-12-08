@@ -14,7 +14,7 @@ SSH=(ssh -i "$CLAVE" -o BatchMode=yes "$VPS")
 
 cd "$(dirname "$0")/.."
 echo "Empaquetando…"
-tar czf /tmp/venia.tgz Dockerfile .dockerignore package.json package-lock.json server public plantillas
+tar czf /tmp/venia.tgz --exclude='plantillas/*.doc' --exclude='plantillas/*.pdf' Dockerfile .dockerignore package.json package-lock.json server public plantillas
 
 echo "Subiendo…"
 scp -i "$CLAVE" -o BatchMode=yes /tmp/venia.tgz "$VPS:/tmp/venia.tgz"

@@ -7,3 +7,6 @@ data/
 # Temporales de la herramienta de diseño
 .impeccable/hook.cache.json
 .impeccable/mocks/
+# Modelos originales con datos reales de clientes: solo sirven de referencia en este ordenador
+plantillas/*.doc
+plantillas/*.pdf

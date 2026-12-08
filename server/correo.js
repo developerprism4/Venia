@@ -222,21 +222,21 @@ export async function borrador(userId, { tipo, clienteId, facturaId }) {
     const f = await getOwned('facturas', facturaId, userId);
     const c = await db.get('SELECT * FROM clientes WHERE id = ? AND user_id = ?', f.cliente_id, userId);
     const pendiente = await pendienteDe(userId, f);
-    const cuentaBanco = u.iban ? `Puede abonarla mediante transferencia a la cuenta ${u.iban}${f.numero ? `, indicando el número de factura` : ''}.` : '';
+    const cuentaBanco = u.iban ? `Puede abonarla mediante transferencia a la cuenta ${u.iban}${f.numero ? `, indicando el número de minuta` : ''}.` : '';
     if (tipo === 'factura') {
       return {
         para: c?.email || '', cliente_id: f.cliente_id, expediente_id: f.expediente_id,
-        asunto: `Factura ${f.numero}${despacho ? ` · ${despacho}` : ''}`,
+        asunto: `Minuta ${f.numero}${despacho ? ` · ${despacho}` : ''}`,
         mensaje: [saludo(c), '',
-          `Le adjunto la factura ${f.numero}, por un importe de ${dinero(f.a_pagar)}${f.vencimiento ? `, con vencimiento el ${fechaCorta(f.vencimiento)}` : ''}.`,
+          `Le adjunto la minuta ${f.numero}, por un importe de ${dinero(f.a_pagar)}${f.vencimiento ? `, con vencimiento el ${fechaCorta(f.vencimiento)}` : ''}.`,
           ...(cuentaBanco ? [cuentaBanco] : []), '', 'Quedo a su disposición para cualquier consulta.', '', 'Un saludo,'].join('\n'),
       };
     }
     return {
       para: c?.email || '', cliente_id: f.cliente_id, expediente_id: f.expediente_id,
-      asunto: `Recordatorio de pago: factura ${f.numero}`,
+      asunto: `Recordatorio de pago: minuta ${f.numero}`,
       mensaje: [saludo(c), '',
-        `Le recordamos que la factura ${f.numero}${f.vencimiento ? `, que venció el ${fechaCorta(f.vencimiento)},` : ''} figura todavía como pendiente de pago por un importe de ${dinero(pendiente)}. Le adjuntamos ${f.enviada || f.recordatorios ? 'de nuevo ' : ''}la factura.`,
+        `Le recordamos que la minuta ${f.numero}${f.vencimiento ? `, que venció el ${fechaCorta(f.vencimiento)},` : ''} figura todavía como pendiente de pago por un importe de ${dinero(pendiente)}. Le adjuntamos ${f.enviada || f.recordatorios ? 'de nuevo ' : ''}la minuta.`,
         ...(cuentaBanco ? [cuentaBanco] : []), '', 'Si ya la ha abonado, le rogamos que disculpe este mensaje.', '', 'Un saludo,'].join('\n'),
     };
   }
@@ -284,8 +284,8 @@ export async function enviarAlCliente(userId, b) {
   // Historial de contactos del cliente
   const clienteId = factura?.cliente_id ?? (Number(b.cliente_id) || null);
   if (clienteId) {
-    const adj = [...(factura ? [`factura ${factura.numero}`] : []), ...nombresDocs];
-    const que = tipo === 'recordatorio' ? 'Recordatorio de pago' : tipo === 'factura' ? 'Factura enviada' : 'Email enviado';
+    const adj = [...(factura ? [`minuta ${factura.numero}`] : []), ...nombresDocs];
+    const que = tipo === 'recordatorio' ? 'Recordatorio de pago' : tipo === 'factura' ? 'Minuta enviada' : 'Email enviado';
     await guardar('contactos', userId, {
       fecha: ahoraISO(), cliente_id: clienteId, expediente_id: factura?.expediente_id ?? (Number(b.expediente_id) || null),
       tipo: 'Email', sentido: 'Saliente',
@@ -321,7 +321,7 @@ async function recordatoriosDe(u) {
       await enviarAlCliente(u.id, { ...b, tipo: 'recordatorio', factura_id: f.id });
       await notificar(u.id, { tipo: 'recordatorio', texto: `Recordatorio de pago enviado a ${b.para} (factura ${f.numero})`, enlace: `#/e/facturas/${f.id}` });
     } catch (e) {
-      await notificar(u.id, { tipo: 'error', texto: `No se pudo enviar el recordatorio de la factura ${f.numero}: ${e.message}`, enlace: '#/perfil?seccion=correo' });
+      await notificar(u.id, { tipo: 'error', texto: `No se pudo enviar el recordatorio de la minuta ${f.numero}: ${e.message}`, enlace: '#/perfil?seccion=correo' });
       // Se apunta el fallo (sale en Configuración) y no se insiste hasta la próxima vuelta
       await db.run('UPDATE usuarios SET correo_error = ? WHERE id = ?', `No se pudo enviar un recordatorio de pago: ${e.message}`.slice(0, 500), u.id);
       await db.run('UPDATE facturas SET recordatorio_ultimo = ? WHERE id = ? AND user_id = ?', hoy, f.id, u.id);
@@ -408,7 +408,7 @@ correoRouter.post('/correo/prueba', sinSoporte, async (req, res) => {
   await enviarComoAbogado(req.user.id, {
     para: [u.correo_email], cc: [], adjuntos: [], copia: false,
     asunto: 'Prueba de envío desde Venia',
-    texto: 'Este es un email de prueba. Si lo estás leyendo, tu correo está bien conectado y Venia puede enviar facturas y documentos a tus clientes desde tu dirección.',
+    texto: 'Este es un email de prueba. Si lo estás leyendo, tu correo está bien conectado y Venia puede enviar minutas y documentos a tus clientes desde tu dirección.',
   });
   res.json({ ok: true, para: u.correo_email });
 });

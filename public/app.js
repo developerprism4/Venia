@@ -68,7 +68,9 @@ const MODULOS = new Set(['agenda', 'citas', 'juicios', 'plazos', 'documentos', '
 const ocultos = () => new Set(S.user?.preferencias?.ocultos || []);
 const visible = (clave) => !ocultos().has(clave);
 // Clientes y Asuntos siempre se ven; las plantillas dependen de los documentos
-const moduloVisible = (m) => !MODULOS.has(m) || (visible(m) && (m !== 'plantillas' || visible('documentos')));
+// Módulos que todavía no están disponibles: se ven en el menú como «Próximamente» y en ningún otro sitio
+const PROXIMAMENTE = new Set(['horas']);
+const moduloVisible = (m) => !PROXIMAMENTE.has(m) && (!MODULOS.has(m) || (visible(m) && (m !== 'plantillas' || visible('documentos'))));
 // Función de «Funciones» (Configuración → Apartados visibles); `modulo`: el módulo del que depende
 const funcion = (f, modulo = null) => visible(`funcion:${f}`) && (!modulo || moduloVisible(modulo));
 // Herramientas de documentos que se ven (para el menú y la página de herramientas)
@@ -85,7 +87,7 @@ const botonVolver = (destino) => `<a class="btn-volver" href="${destino}" aria-l
 
 // Registros sencillos sin ficha propia: al abrirlos se va directamente a editarlos
 const SIN_FICHA = new Set(['plazos', 'citas', 'juicios']);
-const FEMENINOS = new Set(['Cita', 'Provisión', 'Factura']);
+const FEMENINOS = new Set(['Cita', 'Provisión', 'Factura', 'Minuta']);
 const nuevoTxt = (d) => `${FEMENINOS.has(d.singular) ? 'Nueva' : 'Nuevo'} ${d.singular.toLowerCase()}`;
 const iniciales = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
 // Días que faltan hasta una fecha (0 = hoy, negativo = pasada)
@@ -388,7 +390,7 @@ function htmlTotales(t, iva, irpf, provision) {
     <div><span>IVA (${fNum(iva)} %)</span><span>${fDinero(t.cuota_iva)}</span></div>
     ${t.cuota_irpf ? `<div><span>Retención IRPF (${fNum(irpf)} %)</span><span>−${fDinero(t.cuota_irpf)}</span></div>` : ''}
     ${t.suplidos ? `<div><span>Suplidos</span><span>${fDinero(t.suplidos)}</span></div>` : ''}
-    <div class="fuerte"><span>Total factura</span><span>${fDinero(t.total)}</span></div>
+    <div class="fuerte"><span>Total minuta</span><span>${fDinero(t.total)}</span></div>
     ${provision ? `<div><span>Provisión de fondos aplicada</span><span>−${fDinero(provision)}</span></div>
       <div class="fuerte"><span>Total a pagar</span><span>${fDinero(t.a_pagar)}</span></div>` : ''}`;
 }
@@ -455,7 +457,7 @@ function htmlNav() {
     ${S.user?.equipo?.rol === 'jefe' ? link('#/despacho', 'building-2', 'Mi despacho') : ''}
     ${moduloVisible('agenda') ? link('#/agenda', 'calendar-days', 'Agenda') : ''}
     ${grupo('Despacho', ['clientes', 'expedientes', 'citas', 'juicios', 'plazos', 'documentos', 'contactos'].filter(moduloVisible).map(ent))}
-    ${grupo('Economía', ['facturas', 'pagos', 'provisiones', 'gastos', 'horas'].filter(moduloVisible).map(ent))}
+    ${grupo('Economía', [...['facturas', 'pagos', 'provisiones', 'gastos'].filter(moduloVisible).map(ent), `<a href="#/proximamente/horas" data-nav="#/proximamente/horas" class="nav-proximamente">${ico('timer')}<span>Horas</span><em>Próximamente</em></a>`])}
     ${grupo('Herramientas', [hayHerramientasDoc() && link('#/e/documentos/herramientas', 'toolbox', 'Herramientas de documentos'), moduloVisible('plantillas') && link('#/plantillas', 'file-pen-line', 'Plantillas'), link('#/perfil', 'settings', 'Configuración')])}`;
 }
 
@@ -857,6 +859,7 @@ function shell() {
       <a class="brand" href="#/" aria-label="Venia, inicio">${logoVenia('claro')}</a>
       ${logoPrism4('blanco')}
       <button type="button" class="icon-btn" data-buscar aria-label="Buscar">${ico('search')}</button>
+      <button type="button" class="icon-btn recargar" data-recargar aria-label="Recargar" title="Recargar los datos (por si un cliente ha subido documentos o firmado)">${ico('refresh-cw')}</button>
       <button type="button" class="icon-btn campana" data-campana aria-label="Avisos" aria-haspopup="true" aria-expanded="false">${ico('bell')}<span class="campana-num" hidden></span></button>
       <div class="zona-usuario"></div>
     </header>
@@ -866,7 +869,7 @@ function shell() {
       <div class="nav-pie" id="navPie"></div>
     </nav>
     <div id="backdrop"></div>
-    <div class="barra-superior"><button type="button" class="buscar-global" data-buscar>${ico('search', 'sm')}<span>Buscar…</span><kbd>Ctrl K</kbd></button><div class="bs-derecha">${logoPrism4('auto')}<button type="button" class="campana" data-campana aria-label="Avisos" aria-haspopup="true" aria-expanded="false">${ico('bell')}<span class="campana-num" hidden></span></button><div class="zona-usuario"></div></div></div>
+    <div class="barra-superior"><button type="button" class="buscar-global" data-buscar>${ico('search', 'sm')}<span>Buscar…</span><kbd>Ctrl K</kbd></button><div class="bs-derecha">${logoPrism4('auto')}<button type="button" class="recargar" data-recargar aria-label="Recargar" title="Recargar los datos (por si un cliente ha subido documentos o firmado)">${ico('refresh-cw')}</button><button type="button" class="campana" data-campana aria-label="Avisos" aria-haspopup="true" aria-expanded="false">${ico('bell')}<span class="campana-num" hidden></span></button><div class="zona-usuario"></div></div></div>
     <div class="avisos-panel" id="avisosPanel" role="dialog" aria-label="Avisos" hidden></div>
     <div class="usuario-menu" id="usuarioMenu" hidden></div>
     <main id="main"></main>
@@ -875,7 +878,6 @@ function shell() {
   pintarBandaSoporte();
   pintarPieNav();
   actualizarAvisos();
-  pintarCronometro();
   $('#menuBtn').onclick = () => {
     const abierto = document.body.classList.toggle('menu-abierto');
     $('#menuBtn').setAttribute('aria-expanded', String(abierto));
@@ -935,7 +937,8 @@ async function render({ mantenerScroll = false } = {}) {
   try {
     const p = path.split('/').filter(Boolean);
     const modulo = p[0] === 'e' ? p[1] : p[0];
-    if (modulo && !moduloVisible(modulo)) vistaOculto(el, modulo);
+    if (p[0] === 'proximamente' || PROXIMAMENTE.has(modulo)) vistaProximamente(el, p[0] === 'proximamente' ? p[1] : modulo);
+    else if (modulo && !moduloVisible(modulo)) vistaOculto(el, modulo);
     else if (!p.length) await vistaPanel(el);
     else if (p[0] === 'agenda') await vistaAgenda(el, q);
     else if (p[0] === 'plantillas') await vistaPlantillas(el);
@@ -1214,6 +1217,20 @@ async function vistaRegistro(q = {}) {
 }
 
 // ===================== Módulo oculto =====================
+// Funciones que llegarán pronto (de momento, Horas)
+function vistaProximamente(el, modulo) {
+  const info = {
+    horas: { icono: 'timer', titulo: 'Horas', texto: 'Muy pronto podrás apuntar el tiempo que dedicas a cada asunto y pasarlo a la minuta con un clic.' },
+  }[modulo] || { icono: 'sparkles', titulo: 'Próximamente', texto: 'Esta parte de Venia todavía no está disponible.' };
+  el.innerHTML = `
+    <div class="page-head"><h1>${ico(info.icono)}${esc(info.titulo)}</h1></div>
+    <section class="seccion proximamente-aviso">
+      <span class="prox-etiqueta">${ico('sparkles', 'sm')}Próximamente</span>
+      <p>${info.texto}</p>
+      <a class="btn" href="#/">${ico('arrow-left')}Volver al inicio</a>
+    </section>`;
+}
+
 function vistaOculto(el, modulo) {
   const item = S.schema.apartados.flatMap((g) => g.items).find((i) => i.clave === modulo);
   const nombreMod = item?.label || modulo;
@@ -1457,16 +1474,16 @@ async function vistaPanel(el) {
         <a class="btn primary" href="#/e/expedientes/nuevo">${ico('plus')}Asunto</a>
       </div>
     </div>
-    ${!S.user.nif ? `<p class="nota">${ico('triangle-alert', 'sm')}<span>Completa los datos de tu despacho en <a href="#/perfil">Configuración</a> para que aparezcan en las facturas y en las plantillas.</span></p>` : ''}
+    ${!S.user.nif ? `<p class="nota">${ico('triangle-alert', 'sm')}<span>Completa los datos de tu despacho en <a href="#/perfil">Configuración</a> para que aparezcan en las minutas y en las plantillas.</span></p>` : ''}
     ${(() => {
       // Cifras visibles según Configuración (y según los módulos que se usan)
       const cifras = [
         moduloVisible('plazos') && visible('cifra:vencidos') && tile(vencidos, vencidos === 1 ? 'Plazo vencido' : 'Plazos vencidos', paraHoy ? plural(paraHoy, 'vence hoy', 'vencen hoy') : 'Ninguno vence hoy',
           '#/e/plazos?buscar=', { extra: vencidos ? 'danger' : '', id: 'cuentaVencidos' }),
         visible('cifra:asuntos') && tile(expActivos.length, 'Asuntos activos', `de ${plural(D.clientes.length, 'cliente', 'clientes')}`, '#/e/expedientes?filtro=&buscar='),
-        moduloVisible('facturas') && visible('cifra:pendiente') && tile(esc(fDinero(pendiente)), 'Pendiente de cobro', vencidas.length ? plural(vencidas.length, 'factura vencida', 'facturas vencidas') : plural(emitidas.length, 'factura emitida', 'facturas emitidas'),
+        moduloVisible('facturas') && visible('cifra:pendiente') && tile(esc(fDinero(pendiente)), 'Pendiente de cobro', vencidas.length ? plural(vencidas.length, 'minuta vencida', 'minutas vencidas') : plural(emitidas.length, 'minuta emitida', 'minutas emitidas'),
           '#/e/facturas?filtro=Emitida&buscar='),
-        moduloVisible('facturas') && visible('cifra:facturado') && tile(esc(fDinero(facturadoAnio)), `Facturado en ${anio}`, plural(facturasAnio, 'factura', 'facturas'), `#/e/facturas?filtro=&buscar=${anio}`),
+        moduloVisible('facturas') && visible('cifra:facturado') && tile(esc(fDinero(facturadoAnio)), `Facturado en ${anio}`, plural(facturasAnio, 'minuta', 'minutas'), `#/e/facturas?filtro=&buscar=${anio}`),
       ].filter(Boolean);
       return cifras.length ? `<div class="stats">${cifras.join('')}</div>` : '';
     })()}
@@ -1517,7 +1534,7 @@ async function vistaPanel(el) {
           sub: esc([d.categoria, refTxt(D, 'clientes', d.cliente_id)].filter(Boolean).join(' · ')),
           clase: urgencia(d.caducidad),
         })), 'Ningún documento caduca en los próximos 30 días.'), { icon: 'paperclip' }));
-      if (vencidas.length && verBloque('facturas', 'panel:facturas')) derecha.push(seccion('Facturas vencidas', listaItems(vencidas.map((f) => item({
+      if (vencidas.length && verBloque('facturas', 'panel:facturas')) derecha.push(seccion('Minutas vencidas', listaItems(vencidas.map((f) => item({
           href: `#/e/facturas/${f.id}`,
           fecha: `${fCorta(f.vencimiento)} · vencida`,
           texto: `${esc(f.numero)} · ${esc(refTxt(D, 'clientes', f.cliente_id))}`,
@@ -1692,7 +1709,8 @@ document.addEventListener('mousedown', (ev) => {
 }, true);
 document.addEventListener('keydown', (ev) => {
   if (listaAbierta) {
-    if (ev.target === listaAbierta.select || listaAbierta.pop.contains(ev.target)) listaAbierta.teclas(ev);
+    // El buscador de la lista tiene sus propias teclas (allí el espacio se escribe, no elige)
+    if (ev.target === listaAbierta.select || (listaAbierta.pop.contains(ev.target) && ev.target.tagName !== 'INPUT')) listaAbierta.teclas(ev);
     return;
   }
   const select = ev.target.closest?.('select');
@@ -1921,6 +1939,31 @@ addEventListener('scroll', (ev) => { if (calAbierto && !calAbierto.pop.contains(
 addEventListener('hashchange', () => cerrarCalendario({ foco: false }));
 
 // Confirmación con el diseño de la app (en lugar de la ventana del navegador). Devuelve true o false.
+// Cerrar uno o varios asuntos: pasan a «Cerrado» (se pueden reabrir editándolos). Avisa de lo que queda pendiente.
+async function cerrarAsuntos(lista, alTerminar) {
+  const abiertos = lista.filter((r) => !['Cerrado', 'Archivado'].includes(r.estado));
+  if (!abiertos.length) return;
+  let D = null;
+  try { D = await datos(); } catch { /* sin avisos */ }
+  const ids = new Set(abiertos.map((r) => r.id));
+  const plazos = D ? D.plazos.filter((x) => ids.has(x.expediente_id) && !x.completado).length : 0;
+  const pendiente = D ? D.facturas.filter((f) => ids.has(f.expediente_id) && f.estado === 'Emitida').reduce((a, f) => a + pendienteFactura(D, f), 0) : 0;
+  const n = abiertos.length;
+  const avisos = [
+    plazos ? (plazos === 1 ? 'Tiene 1 plazo sin hacer.' : `Tienen ${plazos} plazos sin hacer.`) : '',
+    pendiente > 0 ? `Quedan ${fDinero(pendiente)} por cobrar.` : '',
+  ].filter(Boolean).map((x) => t(x)).join(' ');
+  const pregunta = n === 1 ? `${t('¿Cerrar el asunto')} «${nombre('expedientes', abiertos[0], false)}»?` : `${t('¿Cerrar')} ${n} ${t('asuntos')}?`;
+  if (!(await confirmar(`${pregunta} ${avisos} ${t(n === 1 ? 'Puedes reabrirlo cambiando su estado.' : 'Puedes reabrirlos cambiando su estado.')}`.replace(/\s+/g, ' '), { boton: n === 1 ? 'Cerrar asunto' : 'Cerrar asuntos' }))) return;
+  let bien = 0;
+  for (const r of abiertos) {
+    try { await api(`/expedientes/${r.id}`, { method: 'PUT', body: { estado: 'Cerrado' } }); bien++; } catch (err) { toast(err.message, 'error'); }
+  }
+  invalidar('expedientes');
+  if (bien) toast(bien === 1 ? 'Asunto cerrado' : `${bien} asuntos cerrados`);
+  alTerminar?.();
+}
+
 function confirmar(texto, { boton, peligro } = {}) {
   const borrar = /^(¿borrar|delete|¿desconectar|disconnect)/i.test(texto);
   peligro ??= borrar;
@@ -2600,6 +2643,7 @@ async function vistaLista(el, e, q = {}) {
         <button type="button" class="btn small" data-accion-sel="pendiente">${ico('refresh-cw', 'sm')}Marcar como pendiente</button>` : ''}
         ${e === 'clientes' ? `<button type="button" class="btn small" data-accion-sel="inactivo">${ico('x', 'sm')}Marcar como inactivo</button>
         <button type="button" class="btn small" data-accion-sel="activo">${ico('check', 'sm')}Marcar como activo</button>` : ''}
+        ${e === 'expedientes' ? `<button type="button" class="btn btn-completar" data-accion-sel="cerrar">${ico('circle-check')}Cerrar asuntos</button>` : ''}
         <button type="button" class="btn small" data-accion-sel="editar">${ico('pencil', 'sm')}Editar</button>
         <button type="button" class="btn small danger" data-accion-sel="borrar">${ico('trash-2', 'sm')}Borrar</button>
         <button type="button" class="btn small icono" data-accion-sel="limpiar" aria-label="Quitar selección" title="Quitar selección">${ico('x', 'sm')}</button>
@@ -2890,6 +2934,12 @@ async function vistaLista(el, e, q = {}) {
       $('[data-accion-sel="inactivo"]', barra).hidden = !marcados.some((r) => r.activo);
       $('[data-accion-sel="activo"]', barra).hidden = marcados.every((r) => r.activo);
     }
+    if (e === 'expedientes') {
+      const abiertos = rows.filter((r) => sel.has(r.id) && !['Cerrado', 'Archivado'].includes(r.estado)).length;
+      const b = $('[data-accion-sel="cerrar"]', barra);
+      b.hidden = !abiertos;
+      b.innerHTML = `${ico('circle-check')}${abiertos === 1 ? t('Cerrar asunto') : `${t('Cerrar')} ${abiertos} ${t('asuntos')}`}`;
+    }
     if (e === 'plazos') {
       const marcados = rows.filter((r) => sel.has(r.id));
       $('[data-accion-sel="hecho"]', barra).hidden = marcados.every((r) => r.completado);
@@ -2928,6 +2978,10 @@ async function vistaLista(el, e, q = {}) {
     const accion = b.dataset.accionSel;
     if (accion === 'limpiar') { sel.clear(); pintar(); pintarBarra(); return; }
     if (accion === 'editar') { if (ids.length === 1) go(`#/e/${e}/${ids[0]}/editar`); return; }
+    if (accion === 'cerrar') {
+      cerrarAsuntos(rows.filter((r) => ids.includes(r.id)), () => { sel.clear(); render({ mantenerScroll: true }); });
+      return;
+    }
     // Clientes: aviso de todo lo que se borra con ellos (asuntos, documentos, citas…)
     if (accion === 'borrar' && e === 'clientes') {
       dialogoBorrarClientes(rows.filter((r) => ids.includes(r.id)), () => render({ mantenerScroll: true }));
@@ -2970,6 +3024,40 @@ async function vistaLista(el, e, q = {}) {
 const pagadoFactura = (D, f) => sum((D.pagos || []).filter((x) => x.factura_id === f.id), 'importe');
 const pendienteFactura = (D, f) => Math.max(0, red((Number(f.a_pagar) || 0) - pagadoFactura(D, f)));
 
+// ----- Barra de estado de un asunto: provisión → nota informativa → minuta → todo cobrado -----
+// Cada paso se marca solo con lo que hay en Venia (cartas y notas generadas, provisiones recibidas, minutas
+// emitidas y sus cobros). La nota informativa también se puede marcar a mano.
+function pasosAsunto(D, x) {
+  const deAqui = (re) => (D[re] || []).filter((y) => y.expediente_id === x.id);
+  const docs = deAqui('documentos');
+  const recibido = deAqui('provisiones').reduce((a, y) => a + (Number(y.importe) || 0), 0);
+  const pedida = docs.some((d) => d.categoria === 'Provisión de fondos');
+  const notaDoc = docs.some((d) => d.categoria === 'Nota informativa');
+  const emitidas = deAqui('facturas').filter((f) => ['Emitida', 'Pagada'].includes(f.estado));
+  const pendiente = emitidas.reduce((a, f) => a + (f.estado === 'Emitida' ? pendienteFactura(D, f) : 0), 0);
+  return [
+    { clave: 'provision', titulo: 'Provisión', hecho: recibido > 0 || pedida, detalle: recibido > 0 ? `Recibida · ${fDinero(recibido)}` : pedida ? 'Pedida' : 'Sin pedir' },
+    { clave: 'nota', titulo: 'Nota informativa', hecho: !!x.nota_entregada || notaDoc, detalle: x.nota_entregada || notaDoc ? 'Entregada' : 'Pendiente', manual: !notaDoc },
+    { clave: 'minuta', titulo: 'Minuta', hecho: emitidas.length > 0, detalle: emitidas.length ? (emitidas.length === 1 ? '1 emitida' : `${emitidas.length} emitidas`) : 'Sin emitir' },
+    { clave: 'cobrado', titulo: 'Todo cobrado', hecho: emitidas.length > 0 && pendiente <= 0, detalle: !emitidas.length ? 'Pendiente' : pendiente > 0 ? `Faltan ${fDinero(pendiente)}` : 'Cobrado' },
+  ];
+}
+function barraEstadoAsunto(D, x, { compacta = false, editable = false } = {}) {
+  const pasos = pasosAsunto(D, x);
+  const hechos = pasos.filter((y) => y.hecho).length;
+  const resumen = pasos.map((y) => `${t(y.titulo)}: ${y.hecho ? '✓' : '—'}`).join(' · ');
+  if (compacta) {
+    return `<span class="pasos-mini" title="${esc(resumen)}" aria-label="${esc(resumen)}">${pasos.map((y) => `<i class="${y.hecho ? 'hecho' : ''}"></i>`).join('')}</span>`;
+  }
+  return `<ol class="pasos-asunto" aria-label="${esc(t('Estado del asunto'))}: ${hechos} ${t('de')} 4" style="--hechos:${hechos}">
+    ${pasos.map((y, i) => `<li class="${y.hecho ? 'hecho' : ''}${pasos[i + 1]?.hecho && y.hecho ? ' sigue' : ''}">
+      <span class="pa-punto" aria-hidden="true">${y.hecho ? ico('check', 'sm') : i + 1}</span>
+      <span class="pa-txt"><strong>${esc(y.titulo)}</strong><small>${esc(y.detalle)}</small>
+        ${editable && y.clave === 'nota' && y.manual ? `<button type="button" class="pa-marcar" data-nota-entregada="${y.hecho ? '0' : '1'}">${y.hecho ? 'Desmarcar' : 'Marcar como entregada'}</button>` : ''}</span>
+    </li>`).join('')}
+  </ol>`;
+}
+
 function itemRelacionado(D, re, x) {
   const d = def(re);
   const fF = d.fields.find((f) => f.type === 'date' || f.type === 'datetime');
@@ -2982,8 +3070,8 @@ function itemRelacionado(D, re, x) {
     extra = `${nJust ? `<span class="j-clip" title="${nJust} ${nJust === 1 ? 'justificante' : 'justificantes'}">${ico('paperclip', 'sm')}${nJust}</span>` : ''}${esc(fDinero(x.importe))}`; sub = esc([x.tipo, x.factura_id ? `Facturado en ${refTxt(D, 'facturas', x.factura_id)}` : x.repercutible ? 'Por facturar' : ''].filter(Boolean).join(' · ')); }
   else if (re === 'provisiones') extra = esc(fDinero(x.importe));
   else if (re === 'horas') { extra = esc(`${fNum(x.horas)} h${x.importe != null ? ` · ${fDinero(x.importe)}` : ''}`); sub = esc(x.factura_id ? `Facturado en ${refTxt(D, 'facturas', x.factura_id)}` : x.facturable ? 'Por facturar' : 'No se factura'); }
-  else if (re === 'pagos') { extra = esc(fDinero(x.importe)); sub = x.factura_id ? esc(`Factura ${refTxt(D, 'facturas', x.factura_id)}`) : 'A cuenta'; }
-  else if (re === 'expedientes') { extra = badgeEstado(x.estado); sub = esc(x.materia || ''); }
+  else if (re === 'pagos') { extra = esc(fDinero(x.importe)); sub = x.factura_id ? esc(`Minuta ${refTxt(D, 'facturas', x.factura_id)}`) : 'A cuenta'; }
+  else if (re === 'expedientes') { extra = `${barraEstadoAsunto(D, x, { compacta: true })}${badgeEstado(x.estado)}`; sub = esc(x.materia || ''); }
   else if (re === 'plazos') extra = x.completado ? '<span class="badge ok">Hecho</span>' : '';
   else if (re === 'juicios') sub = esc([x.juzgado, x.sala && `Sala ${x.sala}`].filter(Boolean).join(' · '));
   else if (re === 'citas') sub = esc(x.lugar || '');
@@ -3050,7 +3138,7 @@ function bloqueDocumentos(filas, D, { clienteId, expedienteId = null, mostrarAsu
       <div class="cuerpo">
         <div class="fila">
           <select data-g-plantilla aria-label="Plantilla"><option value="">Cargando plantillas…</option></select>
-          <select data-g-asunto aria-label="Asunto"><option value="">Sin asunto</option>${exps.map((x) => `<option value="${x.id}" data-numero="${esc(x.numero || '')}" ${x.id === expedienteId ? 'selected' : ''}>${esc(nombre('expedientes', x))}</option>`).join('')}</select>
+          <select data-g-asunto aria-label="Asunto"><option value="">Sin asunto</option>${exps.map((x) => `<option value="${x.id}" data-numero="${esc(x.numero || '')}" data-honorarios="${x.honorarios ?? ''}" ${x.id === expedienteId ? 'selected' : ''}>${esc(nombre('expedientes', x))}</option>`).join('')}</select>
         </div>
         <div class="fila g-salida">
           <label class="g-nombre"><span>Nombre del archivo</span><input type="text" data-g-nombre maxlength="150" autocomplete="off" spellcheck="false"></label>
@@ -3063,8 +3151,10 @@ function bloqueDocumentos(filas, D, { clienteId, expedienteId = null, mostrarAsu
           </div>
           <button class="btn primary" data-g-btn type="button">${ico('download')}Generar Word</button>
         </div>
+        <div class="g-extras" data-g-extras hidden></div>
         <label class="check g-sombrear"><input type="checkbox" data-g-sombrear> Tapar los datos sensibles <span class="muted">(se sustituyen por una barra negra y no quedan en el archivo: nombre, DNI/NIE/CIF, dirección, email y teléfono del cliente; juzgado, nº de procedimiento y parte contraria)</span></label>
-        <small class="muted">El documento se descarga y queda guardado en la documentación del cliente${expedienteId ? ' y de este asunto' : ''}. <a href="#/plantillas">Gestionar plantillas</a></small>
+        <small class="muted">El documento queda guardado en la documentación del cliente${expedienteId ? ' y de este asunto' : ''}; después eliges si descargarlo o enviárselo. <a href="#/plantillas">Gestionar plantillas</a></small>
+        <div class="g-hecho" data-g-hecho hidden></div>
       </div>
     </details>` : ''}`;
 }
@@ -3166,9 +3256,10 @@ function vistaPorAsuntos(D, c, abierto) {
       <details class="asunto" ${abrir ? 'open' : ''} id="asunto-${x.id}">
         <summary>
           <span class="asunto-titulo">${ico('folder-open')}<span><strong>${esc(x.numero || '')}</strong> ${esc(x.titulo)}</span></span>
-          <span class="asunto-meta">${badgeEstado(x.estado)}${verDocs ? `<span>${nDocs} doc${nDocs === 1 ? '' : 's'}</span>` : ''}${pendientes ? `<span class="badge warn">${pendientes} plazo${pendientes === 1 ? '' : 's'}</span>` : ''}${ico('chevron-right', 'sm')}</span>
+          <span class="asunto-meta">${barraEstadoAsunto(D, x, { compacta: true })}${badgeEstado(x.estado)}${verDocs ? `<span>${nDocs} doc${nDocs === 1 ? '' : 's'}</span>` : ''}${pendientes ? `<span class="badge warn">${pendientes} plazo${pendientes === 1 ? '' : 's'}</span>` : ''}${ico('chevron-right', 'sm')}</span>
         </summary>
         <div class="asunto-cuerpo">
+          ${barraEstadoAsunto(D, x)}
           <div class="asunto-cabecera">
             ${datos.length ? `<dl class="ficha">${datos.map((f) => `<div><dt>${esc(f.label)}</dt><dd>${fmtValor(f, x[f.name], D)}</dd></div>`).join('')}</dl>` : '<span class="muted">Sin datos del procedimiento todavía.</span>'}
             <div class="acciones"><a class="btn small" href="#/e/expedientes/${x.id}">${ico('external-link', 'sm')}Abrir asunto</a><a class="btn small" href="#/e/expedientes/${x.id}/editar?volver=${encodeURIComponent(volver(x.id))}">${ico('pencil', 'sm')}Editar</a></div>
@@ -3250,7 +3341,7 @@ async function dialogoBorrarClientes(clientes, alTerminar) {
     return;
   }
   const nombreTipo = (x) => (x.n === 1 ? x.singular : (PLURAL_CORTO[x.entidad] || x.label)).toLowerCase();
-  const nFact = (n) => (n === 1 ? '1 factura emitida' : `${n} facturas emitidas`);
+  const nFact = (n) => (n === 1 ? '1 minuta emitida' : `${n} minutas emitidas`);
   const dlg = document.createElement('dialog');
   dlg.className = 'dialogo';
   dlg.setAttribute('aria-labelledby', 'dlgTitulo');
@@ -3259,7 +3350,7 @@ async function dialogoBorrarClientes(clientes, alTerminar) {
       <h2 id="dlgTitulo">${ico('trash-2')}${uno ? `Borrar a ${esc(clientes[0].nombre)}` : `Borrar ${clientes.length} clientes`}</h2>
       ${bloqueados.length ? `<p class="aviso">${ico('triangle-alert', 'sm')}<span>${uno
         ? `No se puede borrar: tiene ${nFact(deps[0].facturasConservar)} (pagadas o anuladas incluidas) y la ley obliga a conservarlas. Puedes borrar sus otros datos uno a uno.`
-        : `${bloqueados.length === 1 ? 'No se borrará este cliente porque tiene' : 'No se borrarán estos clientes porque tienen'} facturas emitidas que la ley obliga a conservar: <strong>${bloqueados.map((c) => esc(c.nombre)).join(', ')}</strong>.`}</span></p>` : ''}
+        : `${bloqueados.length === 1 ? 'No se borrará este cliente porque tiene' : 'No se borrarán estos clientes porque tienen'} minutas emitidas que la ley obliga a conservar: <strong>${bloqueados.map((c) => esc(c.nombre)).join(', ')}</strong>.`}</span></p>` : ''}
       ${borrables.length ? `
         ${conteos.length ? `<p>${uno ? 'Este cliente tiene' : `${borrables.length === 1 ? 'El cliente que se borra tiene' : `Los ${borrables.length} clientes que se borran tienen`}`} datos asociados. Si continúas se borrará <strong>todo</strong>:</p>
         <ul class="lista-borrado">${conteos.map((x) => `<li><span>${esc(cap(nombreTipo(x)))}</span><strong>${x.n}</strong></li>`).join('')}</ul>
@@ -3316,7 +3407,7 @@ function resumenFicha(D, e, r) {
     const pend = red(emit.reduce((t, f) => t + (moduloVisible('pagos') ? pendienteFactura(D, f) : Number(f.a_pagar) || 0), 0));
     const venc = emit.filter((f) => f.vencimiento && f.vencimiento < h).length;
     tiles.push(tileF(esc(fDinero(pend)), 'Pendiente de cobro',
-      emit.length ? `${emit.length} ${emit.length === 1 ? 'factura emitida' : 'facturas emitidas'}${venc ? ` · ${venc} ${venc === 1 ? 'vencida' : 'vencidas'}` : ''}` : 'Nada pendiente', irA('facturas'), { extra: venc ? 'danger' : '' }));
+      emit.length ? `${emit.length} ${emit.length === 1 ? 'minuta emitida' : 'minutas emitidas'}${venc ? ` · ${venc} ${venc === 1 ? 'vencida' : 'vencidas'}` : ''}` : 'Nada pendiente', irA('facturas'), { extra: venc ? 'danger' : '' }));
   }
   if (moduloVisible('pagos')) {
     const pagos = D.pagos.filter(deAqui);
@@ -3591,7 +3682,7 @@ async function vistaImagenesPdf(el) {
     }
     pintar();
   };
-  for (const b of $$('[data-abrir]', el)) b.onclick = () => $(`[data-archivo="${b.dataset.abrir}"]`, el).click();
+  for (const b of $$('[data-abrir]', el)) b.onclick = () => abrirSelector($(`[data-archivo="${b.dataset.abrir}"]`, el));
   for (const inp of $$('[data-archivo]', el)) inp.onchange = () => { añadir([...inp.files]); inp.value = ''; };
   // Arrastrar archivos encima de la zona
   const zona = $('.ip', el);
@@ -4591,7 +4682,8 @@ async function vistaFicha(el, e, id, q = {}) {
   const acciones = [];
   if (e === 'facturas') {
     acciones.push(`<a class="btn" href="#/e/facturas/${id}/imprimir">${ico('printer')}Imprimir o PDF</a>`);
-    if (r.estado === 'Borrador') acciones.push(`<button class="btn primary" data-estado="Emitida">${ico('send')}Emitir factura</button>`);
+    acciones.push(`<a class="btn" href="/api/facturas/${id}/docx" download>${ico('file-text')}Descargar Word</a>`);
+    if (r.estado === 'Borrador') acciones.push(`<button class="btn primary" data-estado="Emitida">${ico('send')}Emitir minuta</button>`);
     if (r.estado === 'Emitida' && moduloVisible('pagos')) {
       const q2 = new URLSearchParams({ cliente_id: r.cliente_id, factura_id: r.id, importe: String(pendienteFactura(D, r)), volver: `#/e/facturas/${r.id}` });
       if (r.expediente_id) q2.set('expediente_id', r.expediente_id);
@@ -4611,9 +4703,10 @@ async function vistaFicha(el, e, id, q = {}) {
   if (e === 'documentos' && r.cliente_id && funcion('emails')) acciones.push(`<button class="btn" data-email-doc>${ico('send')}Enviar por email</button>`);
   const firmable = e === 'documentos' && !r.url && ['pdf', ...DE_WORD].includes(extDe(r)) && funcion('firma');
   if (firmable) acciones.push(`<button class="btn" data-pedir-firma>${ico('signature')}Pedir firma</button>`);
-  if (e === 'expedientes' && funcion('cronometro', 'horas')) {
-    const enMarcha = leerCrono()?.expediente_id === r.id;
-    acciones.push(`<button class="btn ${enMarcha ? 'primary' : ''}" data-cronometro>${ico(enMarcha ? 'square' : 'play')}${enMarcha ? 'Parar cronómetro' : 'Empezar cronómetro'}</button>`);
+  if (e === 'expedientes') {
+    const cliente = D.clientes.find((c) => c.id === r.cliente_id);
+    if (cliente && funcion('pedir-documentos', 'documentos')) acciones.push(`<button class="btn" data-pedir-docs>${ico('upload')}Pedir documentos</button>`);
+    if (!['Cerrado', 'Archivado'].includes(r.estado)) acciones.push(`<button class="btn" data-cerrar-asunto>${ico('circle-check')}Cerrar asunto</button>`);
   }
   if (e === 'documentos' && r.url) {
     acciones.push(`<a class="btn primary" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${ico('external-link')}Abrir en ${esc(servicioEnlace(r.url))}</a>`);
@@ -4635,6 +4728,7 @@ async function vistaFicha(el, e, id, q = {}) {
   const campos = d.fields.filter((f) => f.type !== 'lines' && !(e === 'facturas' && f.computed) && f.name !== d.display
     && !(e === 'clientes' && f.name === 'nif') // el DNI ya va en la cabecera
     && !f.soloEnlace // el enlace tiene su propio bloque
+    && f.name !== 'nota_entregada' // va en la barra de estado
     && r[f.name] != null && r[f.name] !== '' && !(f.type === 'checkbox' && !r[f.name]));
   // Resumen (agenda y cobros) dentro del bloque de datos de la ficha de cliente o asunto
   const ctxResumen = e === 'clientes' ? 'cliente' : e === 'expedientes' ? 'asunto' : null;
@@ -4648,7 +4742,7 @@ async function vistaFicha(el, e, id, q = {}) {
     <div class="${f.type === 'textarea' && !notasAparte ? 'full' : ''}"><dt>${esc(f.label)}</dt><dd>${fmtValor(f, r[f.name], D)}</dd></div>`;
   const datosHtml = `<dl class="ficha">${campos.filter((f) => !(notasAparte && f.name === 'notas')).map(celda).join('')}</dl>`;
   const fNotas = campos.find((f) => f.name === 'notas');
-  let cuerpo = `<section class="seccion">${notasAparte
+  let cuerpo = `<section class="seccion">${e === 'expedientes' ? barraEstadoAsunto(D, r, { editable: true }) : ''}${notasAparte
     ? `<div class="ficha-con-notas">${datosHtml}<dl class="ficha ficha-notas">${celda(fNotas)}</dl></div>`
     : datosHtml}${resumenArriba}${pieRegistro}</section>`;
   if (e === 'facturas') {
@@ -4682,7 +4776,7 @@ async function vistaFicha(el, e, id, q = {}) {
       avisoDni = `
         <form class="aviso aviso-dni" id="fDni" novalidate>
           ${ico('triangle-alert', 'sm')}
-          <label for="dniRapido">Falta el ${tipoDoc} de este cliente. Añádelo para que salga en facturas y plantillas:</label>
+          <label for="dniRapido">Falta el ${tipoDoc} de este cliente. Añádelo para que salga en minutas y plantillas:</label>
           <div class="fila"><input id="dniRapido" name="nif" placeholder="${r.tipo === 'Empresa' ? 'B12345678' : '12345678Z'}" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
           <button class="btn small primary" type="submit">Guardar</button></div>
         </form>`;
@@ -4753,13 +4847,22 @@ async function vistaFicha(el, e, id, q = {}) {
   if (bEmailCli) bEmailCli.onclick = () => dialogoEmail({ tipo: 'documentos', clienteId: r.id, alTerminar: tras });
   const bEmailDoc = $('[data-email-doc]', el);
   if (bEmailDoc) bEmailDoc.onclick = () => dialogoEmail({ tipo: 'documentos', clienteId: r.cliente_id, documentos: [r.id], alTerminar: tras });
-  const bCrono = $('[data-cronometro]', el);
-  if (bCrono) bCrono.onclick = () => { empezarCronometro(r); render({ mantenerScroll: true }); };
+  const bNota = $('[data-nota-entregada]', el);
+  if (bNota) bNota.onclick = async () => {
+    try {
+      await api(`/expedientes/${r.id}`, { method: 'PUT', body: { nota_entregada: bNota.dataset.notaEntregada === '1' } });
+      invalidar('expedientes');
+      toast(bNota.dataset.notaEntregada === '1' ? 'Nota informativa marcada como entregada' : 'Nota informativa desmarcada');
+      render({ mantenerScroll: true });
+    } catch (err) { toast(err.message, 'error'); }
+  };
+  const bCerrar = $('[data-cerrar-asunto]', el);
+  if (bCerrar) bCerrar.onclick = () => cerrarAsuntos([r], () => render({ mantenerScroll: true }));
   const bFirma = $('[data-pedir-firma]', el);
   if (bFirma) bFirma.onclick = () => dialogoPedirFirma(r, D.clientes.find((c) => c.id === r.cliente_id), () => render({ mantenerScroll: true }));
   if (firmable) pintarFirmasDoc($('#firmasDoc', el), r.id);
   const bPedir = $('[data-pedir-docs]', el);
-  if (bPedir) bPedir.onclick = () => dialogoPedirDocumentos(r);
+  if (bPedir) bPedir.onclick = () => (e === 'expedientes' ? dialogoPedirDocumentos(D.clientes.find((c) => c.id === r.cliente_id), r.id) : dialogoPedirDocumentos(r));
   // Desde el panel («Reclamar») o un enlace: la factura se abre con el email ya preparado
   if (e === 'facturas' && q.reclamar && funcion('emails') && ['Emitida', 'Pagada'].includes(r.estado)) {
     setTimeout(() => dialogoEmail({ tipo: 'recordatorio', facturaId: r.id, alTerminar: () => { invalidar('contactos', 'facturas'); go(`#/e/facturas/${r.id}`); } }), 0);
@@ -4791,7 +4894,7 @@ async function vistaFicha(el, e, id, q = {}) {
       try {
         await api(`/facturas/${id}`, { method: 'PUT', body: { estado: b.dataset.estado } });
         invalidar('facturas', 'gastos');
-        toast(b.dataset.estado === 'Emitida' ? 'Factura emitida' : 'Factura marcada como pagada');
+        toast(b.dataset.estado === 'Emitida' ? 'Minuta emitida' : 'Minuta marcada como pagada');
         render({ mantenerScroll: true });
       } catch (err) {
         toast(err.message, 'error');
@@ -4814,32 +4917,65 @@ async function vistaFicha(el, e, id, q = {}) {
 }
 
 // Activa cada bloque «Generar documento desde plantilla» de la pantalla (puede haber uno por asunto).
-function prepararGenerar(el, plantillas) {
+// Solo salen las plantillas activas. Las de membrete piden sus datos (importe, trabajos…). Al terminar se elige
+// qué hacer con el documento: descargarlo, mandarlo por email o por WhatsApp.
+function prepararGenerar(el, todas) {
+  const plantillas = todas.filter((p) => p.activa !== false);
   for (const bloque of $$('.generar[data-cliente]', el)) {
     const sel = $('[data-g-plantilla]', bloque);
     const btn = $('[data-g-btn]', bloque);
     sel.innerHTML = plantillas.length
-      ? plantillas.map((p) => `<option value="${esc(p.id)}">${esc(p.nombre)}${p.base ? '' : ' (propia)'}</option>`).join('')
-      : '<option value="">No hay plantillas</option>';
+      ? plantillas.map((p) => `<option value="${esc(p.id)}">${esc(p.nombre)}${p.base ? '' : ` (${t('propia')})`}</option>`).join('')
+      : `<option value="">${t('No hay plantillas activas')}</option>`;
     const asunto = $('[data-g-asunto]', bloque);
     const tapar = $('[data-g-sombrear]', bloque);
     const campoNombre = $('[data-g-nombre]', bloque);
+    const cajaExtras = $('[data-g-extras]', bloque);
+    const hecho = $('[data-g-hecho]', bloque);
     let formato = 'docx';
-    const textoBoton = () => `${ico('download')}Generar ${formato === 'pdf' ? 'PDF' : 'Word'}`;
+    const actual = () => plantillas.find((p) => p.id === sel.value);
+    const textoBoton = () => `${ico('file-pen-line')}${t('Generar')} ${formato === 'pdf' ? 'PDF' : 'Word'}`;
+    btn.innerHTML = textoBoton();
     // Nombre propuesto: plantilla - cliente - asunto (sin el cliente si los datos van tapados). Se puede cambiar.
     const propuesto = () => {
-      const plantilla = plantillas.find((p) => p.id === sel.value)?.nombre || '';
+      const plantilla = actual()?.nombre || '';
       const num = asunto.selectedOptions[0]?.dataset.numero;
       return tapar.checked
         ? `${plantilla}${num ? ` - ${num}` : ''} (datos tapados)`
         : `${plantilla} - ${bloque.dataset.clienteNombre}${num ? ` - ${num}` : ''}`;
     };
     const proponer = () => { if (!campoNombre.dataset.editado) campoNombre.value = propuesto(); };
+    // Datos propios de la plantilla (las de membrete): honorarios del asunto propuestos
+    const valorExtra = (x) => {
+      if (x.default === '@honorarios') return asunto.selectedOptions[0]?.dataset.honorarios || '';
+      if (x.default === '@motivo') return '';
+      return x.default ?? '';
+    };
+    const pintarExtras = () => {
+      const ex = actual()?.extras || [];
+      cajaExtras.hidden = !ex.length;
+      cajaExtras.innerHTML = ex.map((x) => {
+        const id = `gx_${bloque.dataset.cliente}_${x.name}`;
+        const ph = x.default === '@motivo' ? t('Si lo dejas vacío: «para el asunto …» con su título, procedimiento y juzgado') : x.placeholder || '';
+        const campo = x.type === 'textarea'
+          ? `<textarea id="${id}" data-extra="${x.name}" rows="3" placeholder="${esc(ph)}">${esc(valorExtra(x))}</textarea>`
+          : `<input id="${id}" data-extra="${x.name}" type="${x.type === 'text' ? 'text' : 'number'}" ${x.type === 'money' ? 'step="0.01" min="0"' : x.type === 'number' ? 'step="0.01" min="0" max="100"' : ''} value="${esc(valorExtra(x))}" placeholder="${esc(ph)}" ${x.required ? 'required' : ''}>`;
+        return `<div class="campo ${x.type === 'textarea' ? 'full' : ''}"><label for="${id}">${esc(x.label)}${x.required ? ' *' : ''}</label>${campo}${x.help ? `<small>${esc(x.help)}</small>` : ''}</div>`;
+      }).join('');
+      for (const i of $$('[data-extra]', cajaExtras)) i.addEventListener('input', () => { i.dataset.editado = '1'; });
+    };
     campoNombre.oninput = () => { campoNombre.dataset.editado = campoNombre.value.trim() ? '1' : ''; };
-    sel.addEventListener('change', proponer);
-    asunto.addEventListener('change', proponer);
+    sel.addEventListener('change', () => { proponer(); pintarExtras(); hecho.hidden = true; });
+    asunto.addEventListener('change', () => {
+      proponer();
+      for (const i of $$('[data-extra]', cajaExtras)) {
+        const x = actual()?.extras?.find((e) => e.name === i.dataset.extra);
+        if (x?.default === '@honorarios' && !i.dataset.editado) i.value = valorExtra(x);
+      }
+    });
     tapar.addEventListener('change', proponer);
     proponer();
+    pintarExtras();
     for (const b of $$('[data-g-formato]', bloque)) {
       b.onclick = () => {
         formato = b.dataset.gFormato;
@@ -4849,23 +4985,76 @@ function prepararGenerar(el, plantillas) {
     }
     btn.onclick = async () => {
       if (!sel.value) return;
+      const extras = Object.fromEntries($$('[data-extra]', cajaExtras).map((i) => [i.dataset.extra, i.value]));
+      const falta = $$('[data-extra][required]', cajaExtras).find((i) => !i.value.trim());
+      if (falta) { falta.focus(); return toast(`${t('Falta')}: ${$(`label[for="${falta.id}"]`, cajaExtras)?.textContent.replace(' *', '')}`, 'error'); }
       btn.disabled = true;
-      btn.innerHTML = `${ico('download')}${formato === 'pdf' ? 'Creando PDF…' : 'Generando…'}`;
+      btn.innerHTML = `${ico('file-pen-line')}${formato === 'pdf' ? t('Creando PDF…') : t('Generando…')}`;
       try {
         const doc = await api(`/plantillas/${encodeURIComponent(sel.value)}/generar`, {
           method: 'POST',
-          body: { cliente_id: Number(bloque.dataset.cliente), expediente_id: asunto.value || null, sombrear: tapar.checked, formato, nombre: campoNombre.value.trim() || propuesto() },
+          body: { cliente_id: Number(bloque.dataset.cliente), expediente_id: asunto.value || null, sombrear: tapar.checked, formato, nombre: campoNombre.value.trim() || propuesto(), extras },
         });
-        invalidar('documentos');
-        descargar(`/api/documentos/${doc.id}/archivo?descargar`);
-        toast('Documento generado y guardado en la documentación');
-        render({ mantenerScroll: true });
+        invalidar('documentos', 'expedientes');
+        mostrarGenerado(hecho, doc, Number(bloque.dataset.cliente));
       } catch (err) {
         toast(err.message, 'error');
+      } finally {
         btn.disabled = false;
         btn.innerHTML = textoBoton();
       }
     };
+  }
+}
+
+// Documento recién generado: descargar, email o WhatsApp
+async function mostrarGenerado(caja, doc, clienteId) {
+  const D = await datos();
+  const cliente = D.clientes.find((c) => c.id === clienteId) || {};
+  caja.hidden = false;
+  caja.innerHTML = `
+    <p class="nota ok">${ico('circle-check', 'sm')}<span>${t('Listo')}: <strong>${esc(doc.nombre)}</strong>. ${t('Está guardado en su documentación. ¿Qué quieres hacer con él?')}</span></p>
+    <div class="acciones g-acciones">
+      <a class="btn" href="/api/documentos/${doc.id}/archivo?descargar" download>${ico('download')}Descargar</a>
+      ${funcion('emails') ? `<button type="button" class="btn" data-g-email>${ico('send')}Enviar por email</button>` : ''}
+      <button type="button" class="btn" data-g-whatsapp>${ico('message-circle')}Enviar por WhatsApp</button>
+      <a class="btn ghost" href="#/e/documentos/${doc.id}">${ico('external-link')}Ver el documento</a>
+    </div>`;
+  const bEmail = $('[data-g-email]', caja);
+  if (bEmail) bEmail.onclick = () => dialogoEmail({ tipo: 'documentos', clienteId, documentos: [doc.id], alTerminar: () => toast('Documento enviado') });
+  $('[data-g-whatsapp]', caja).onclick = (ev) => enviarPorWhatsApp(doc, cliente, ev.currentTarget);
+  caja.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+
+// Teléfono para wa.me: los móviles españoles (9 cifras) llevan delante el 34
+function telWhatsApp(telefono) {
+  const tel = String(telefono || '').replace(/[^\d+]/g, '').replace(/^\+/, '').replace(/^00/, '');
+  const t2 = /^[6789]\d{8}$/.test(tel) ? `34${tel}` : tel;
+  return t2.length >= 9 ? t2 : '';
+}
+// En el móvil se comparte el archivo (se elige WhatsApp en la lista y va adjunto). En el ordenador se abre
+// WhatsApp con un mensaje y un enlace de descarga que caduca en 14 días.
+async function enviarPorWhatsApp(doc, cliente, boton) {
+  const pila = String(cliente.nombre || '').trim().split(/\s+/)[0];
+  boton.disabled = true;
+  try {
+    if (!conRaton.matches && navigator.canShare) {
+      const r = await fetch(`/api/documentos/${doc.id}/archivo?descargar`);
+      const blob = await r.blob();
+      const ext = (doc.nombre_original || '').match(/\.[^.]+$/)?.[0] || (blob.type.includes('pdf') ? '.pdf' : '.docx');
+      const archivo = new File([blob], `${doc.nombre}${ext}`.replace(/[\\/:*?"<>|]/g, '-'), { type: blob.type });
+      if (navigator.canShare({ files: [archivo] })) {
+        await navigator.share({ files: [archivo], text: `Hola${pila ? `, ${pila}` : ''}. Te envío «${doc.nombre}».` }).catch(() => {});
+        return;
+      }
+    }
+    const e = await api(`/documentos/${doc.id}/enlace-descarga`, { method: 'POST' });
+    const texto = [`Hola${pila ? `, ${pila}` : ''}:`, '', `Te envío «${doc.nombre}». Puedes descargarlo aquí:`, e.url, '', `El enlace vale ${e.dias} días.`, '', 'Un saludo,'].join('\n');
+    window.open(`https://wa.me/${telWhatsApp(cliente.telefono)}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener');
+  } catch (err) {
+    toast(err.message, 'error');
+  } finally {
+    boton.disabled = false;
   }
 }
 
@@ -5056,7 +5245,7 @@ async function vistaForm(el, e, id, q) {
   const r = id ? D[e].find((x) => x.id === id) : null;
   if (id && !r) throw new Error(`${d.singular} no encontrado`);
   const bloqueada = e === 'facturas' && r && r.estado !== 'Borrador';
-  if (e === 'facturas' && r?.estado === 'Anulada') throw new Error('Una factura anulada no se puede modificar');
+  if (e === 'facturas' && r?.estado === 'Anulada') throw new Error('Una minuta anulada no se puede modificar');
   // Sin ficha propia (plazos, citas, juicios): al terminar se vuelve a la pantalla de la que se vino
   const anterior = S.anterior && !S.anterior.startsWith(`#/e/${e}/${id}`) ? S.anterior : null;
   const volver = volverValido(q.volver) || (SIN_FICHA.has(e) && id ? volverValido(anterior) : null);
@@ -5149,7 +5338,7 @@ async function vistaForm(el, e, id, q) {
     <section class="seccion ${proveedorOrigen ? 'con-origen' : ''}">
       ${proveedorOrigen ? badgeImportado(proveedorOrigen, 'esquina') : ''}
       <form class="formulario" id="form" novalidate>
-        ${bloqueada ? '<p class="nota campo full">Esta factura ya está emitida: su contenido no se puede modificar. Puedes marcarla como pagada o anularla (si hay un error, anúlala y crea una nueva).</p>' : ''}
+        ${bloqueada ? '<p class="nota campo full">Esta minuta ya está emitida: su contenido no se puede modificar. Puedes marcarla como pagada o anularla (si hay un error, anúlala y crea una nueva).</p>' : ''}
         ${selectorTipo}
         ${campos.map(htmlCampo).join('')}
         ${conJustificantes ? bloqueJustificantes(D, r) : ''}
@@ -5343,6 +5532,24 @@ function prepararFactura(form, D, r) {
   actualizar();
 }
 
+// ===================== Hacer foto =====================
+// Los botones «Hacer foto» abren la cámara dentro de Venia (camara.js): con el atributo «capture» muchos
+// navegadores abren el explorador de archivos. La foto entra por el mismo <input> que un archivo elegido.
+// Si no hay cámara o no hay permiso, se abre el selector de archivos de siempre.
+function abrirSelector(inp) {
+  if (!inp) return;
+  if (!/capture/.test(inp.outerHTML) || !window.veniaCamara?.disponible()) return inp.click();
+  window.veniaCamara.abrir({ cancelar: t('Cancelar'), repetir: t('Repetir'), usar: t('Usar foto'), hacer: t('Hacer foto'), girar: t('Cambiar de cámara'), cargando: t('Abriendo la cámara…') })
+    .then((f) => {
+      if (!f) return;
+      const dt = new DataTransfer();
+      dt.items.add(f);
+      inp.files = dt.files;
+      inp.dispatchEvent(new Event('change'));
+    })
+    .catch(() => inp.click());
+}
+
 // ===================== Justificantes en el formulario del gasto =====================
 // Fotos y archivos elegidos mientras se rellena el gasto; se suben como documentos («Justificante») al guardarlo.
 function bloqueJustificantes(D, r) {
@@ -5377,7 +5584,7 @@ function prepararJustificantes(form) {
       </li>`;
     }).join('');
   };
-  for (const b of $$('[data-j-abrir]', form)) b.onclick = () => $(`[data-j-archivo="${b.dataset.jAbrir}"]`, form).click();
+  for (const b of $$('[data-j-abrir]', form)) b.onclick = () => abrirSelector($(`[data-j-archivo="${b.dataset.jAbrir}"]`, form));
   for (const inp of $$('[data-j-archivo]', form)) {
     inp.onchange = async () => {
       const elegidos = [...inp.files];
@@ -5498,7 +5705,7 @@ async function vistaSubida(el, q) {
   };
   for (const b of $$('[data-modo]', el)) b.onclick = () => ponerModo(b.dataset.modo);
   ponerModo(modo);
-  for (const b of $$('[data-abrir]', el)) b.onclick = () => $(`[data-archivo="${b.dataset.abrir}"]`, el).click();
+  for (const b of $$('[data-abrir]', el)) b.onclick = () => abrirSelector($(`[data-archivo="${b.dataset.abrir}"]`, el));
   for (const inp of $$('[data-archivo]', el)) {
     inp.onchange = async () => {
       const f = inp.files[0];
@@ -5559,18 +5766,20 @@ async function vistaPlantillas(el) {
   const [plantillas, marcadores] = await Promise.all([api('/plantillas'), api('/plantillas/marcadores')]);
   const categorias = campo('documentos', 'categoria').options;
   el.innerHTML = `
-    <div class="page-head"><div><h1>${ico('file-pen-line')}Plantillas</h1><div class="sub">Documentos Word que se rellenan con los datos del cliente. Se generan desde la ficha de cada cliente, en «Documentos».</div></div></div>
+    <div class="page-head"><div><h1>${ico('file-pen-line')}Plantillas</h1><div class="sub">Documentos que se rellenan con los datos del cliente y del asunto, en Word o en PDF. Se generan desde la ficha de cada cliente o asunto, en «Documentos». Las desactivadas no salen al generar.</div></div></div>
     <div class="config-lista">
-    ${plegable('pl-disponibles', 'Plantillas disponibles', 'file-text', `${plantillas.filter((p) => p.base).length} de serie · ${plantillas.filter((p) => !p.base).length} propias`, `
+    ${plegable('pl-disponibles', 'Plantillas disponibles', 'file-text', `${plantillas.filter((p) => p.activa).length} de ${plantillas.length} activas`, `
       ${listaItems(plantillas.map((p) => `
-        <div class="item">
-          <span class="item-fecha">${p.base ? '<span class="badge info">De serie</span>' : '<span class="badge ok">Propia</span>'}</span>
+        <div class="item plantilla-item ${p.activa ? '' : 'inactiva'}">
+          <span class="item-fecha">${p.membrete ? '<span class="badge warn">Con membrete</span>' : p.base ? '<span class="badge info">De serie</span>' : '<span class="badge ok">Propia</span>'}</span>
           <span class="item-texto">${esc(p.nombre)}<span class="item-sub">${esc(p.descripcion || '')}${p.categoria ? ` · se guarda como «${esc(p.categoria)}»` : ''}</span></span>
           <span class="acciones">
+            <label class="interruptor-mini" title="${p.activa ? 'Activa: sale al generar documentos' : 'Desactivada: no sale al generar'}"><input type="checkbox" role="switch" data-activa="${esc(p.id)}" ${p.activa ? 'checked' : ''} aria-label="Activa: ${esc(p.nombre)}"></label>
             <a class="btn small" href="/api/plantillas/${encodeURIComponent(p.id)}/archivo">Descargar</a>
             ${p.base ? '' : `<button class="btn small danger" data-borrar="${esc(p.id)}">Borrar</button>`}
           </span>
         </div>`), 'No hay plantillas.')}
+      ${plantillas.some((p) => p.membrete) ? `<p class="nota" style="margin:1rem 0 0">${ico('image', 'sm')}<span>Las plantillas con membrete llevan tu logo y tu pie de página. Se cambian en <a href="#/perfil?seccion=despacho">Configuración → Datos del despacho</a>.</span></p>` : ''}
       <p class="nota" style="margin:1rem 0 0">${ico('triangle-alert', 'sm')}<span>Las plantillas de serie son modelos orientativos: revísalas y adáptalas. Para personalizar una, descárgala, edítala en Word y súbela como plantilla propia.</span></p>`)}
     ${plegable('pl-subir', 'Subir plantilla propia', 'upload', 'Un archivo Word (.docx) con marcadores', `
       <form class="formulario" id="fPlantilla" novalidate>
@@ -5590,6 +5799,21 @@ async function vistaPlantillas(el) {
   // Recuerda qué apartados están abiertos (subir una plantilla repinta la vista)
   for (const d of $$('details.plegable', el)) d.addEventListener('toggle', () => (d.open ? CONFIG_ABIERTAS.add(d.id) : CONFIG_ABIERTAS.delete(d.id)));
 
+  // Activar o desactivar: se guarda en las preferencias del abogado
+  for (const c of $$('[data-activa]', el)) {
+    c.onchange = async () => {
+      const off = new Set(S.user.preferencias?.plantillas_off || []);
+      if (c.checked) off.delete(c.dataset.activa); else off.add(c.dataset.activa);
+      try {
+        S.user = await api('/auth/preferencias', { method: 'PUT', body: { plantillas_off: [...off] } });
+        c.closest('.item').classList.toggle('inactiva', !c.checked);
+        toast(c.checked ? 'Plantilla activada' : 'Plantilla desactivada: ya no sale al generar documentos');
+      } catch (err) {
+        c.checked = !c.checked;
+        toast(err.message, 'error');
+      }
+    };
+  }
   for (const b of $$('[data-borrar]', el)) {
     b.onclick = async () => {
       if (!(await confirmar(t('¿Borrar esta plantilla? Los documentos ya generados no se borran.')))) return;
@@ -5689,7 +5913,7 @@ async function vistaUsuarios(el, q = {}) {
         <button class="btn primary" type="submit">${ico('send', 'sm')}Crear invitación</button>
       </form>
       <div id="invResultado"></div>
-      <p class="muted" style="margin:.6rem 0 0">El enlace solo sirve para ese email, se puede usar una vez y caduca en 7 días. Con datos de ejemplo, la cuenta empieza con clientes, asuntos, agenda y facturas ficticios que luego se pueden quitar.</p>`, { icon: 'mail' })}
+      <p class="muted" style="margin:.6rem 0 0">El enlace solo sirve para ese email, se puede usar una vez y caduca en 7 días. Con datos de ejemplo, la cuenta empieza con clientes, asuntos, agenda y minutas ficticios que luego se pueden quitar.</p>`, { icon: 'mail' })}
     ${seccion('Despachos', `
       <p class="muted" style="margin-top:0">Agrupa a varios abogados. Cada uno sigue con sus propios datos; el jefe del despacho ve un resumen de todos y puede consultar los datos de cada uno, sin poder cambiarlos. El jefe también puede invitar a sus trabajadores.</p>
       <form class="invitar" id="fDespacho" novalidate>
@@ -5719,6 +5943,7 @@ async function vistaUsuarios(el, q = {}) {
             <td data-label="Cuenta activa">${interruptor(u, 'activo', 'Cuenta activa')}</td>
             <td data-label="Acciones">${!u.activo ? '' : `<div class="acciones-usuario">
               <button type="button" class="btn small" data-apartados="${u.id}" data-nombre="${esc(u.nombre || u.email)}" title="Elegir qué apartados puede usar">${ico('layout-dashboard', 'sm')}Apartados${u.bloqueados ? ` <span class="badge warn">${u.bloqueados}</span>` : ''}</button>
+              <button type="button" class="btn small" data-plantillas-u="${u.id}" data-nombre="${esc(u.nombre || u.email)}" title="Plantillas exclusivas (con membrete)">${ico('file-pen-line', 'sm')}Plantillas${u.plantillas_extra ? ` <span class="badge info">${u.plantillas_extra}</span>` : ''}</button>
               <button type="button" class="btn small" data-ejemplo="${u.id}" data-nombre="${esc(u.nombre || u.email)}" title="Cargar o quitar los datos de ejemplo">${ico('database', 'sm')}Datos de ejemplo</button>
               ${u.yo ? '' : `<button type="button" class="btn small" data-restablecer="${u.id}" title="Genera un enlace para que ponga una contraseña nueva">${ico('key-round', 'sm')}Enlace nueva</button>
               ${celdaAcceso(u, accesos)}`}</div>`}</td>
@@ -5832,6 +6057,7 @@ async function vistaUsuarios(el, q = {}) {
   for (const s of $$('[data-despacho-de]', el)) s.onchange = () => guardarDespacho(s.dataset.despachoDe);
   for (const s of $$('[data-rol-de]', el)) s.onchange = () => guardarDespacho(s.dataset.rolDe);
   for (const b of $$('[data-apartados]', el)) b.onclick = () => dialogoApartadosUsuario(Number(b.dataset.apartados), b.dataset.nombre);
+  for (const b of $$('[data-plantillas-u]', el)) b.onclick = () => dialogoPlantillasUsuario(Number(b.dataset.plantillasU), b.dataset.nombre);
   for (const b of $$('[data-ejemplo]', el)) b.onclick = () => dialogoDatosEjemplo(Number(b.dataset.ejemplo), b.dataset.nombre);
 
   enlazarAccesos(el, usuarios);
@@ -5936,7 +6162,7 @@ function dialogoDarAcceso(d) {
       <p class="muted">Se crea una invitación para <strong>${esc(d.email)}</strong>${d.estado === 'invitada' ? ' (la anterior deja de valer)' : ''}. Al usarla, la solicitud pasa a «Ya tiene cuenta».</p>
       <fieldset class="opciones-datos">
         <legend>¿Cómo empieza su cuenta?</legend>
-        <label class="opcion-datos"><input type="radio" name="datos" value="ejemplo" checked><span>${ico('database')}<strong>Con datos de ejemplo</strong><small>Clientes, asuntos, agenda, horas y facturas ficticios para probarlo todo. Se pueden quitar después.</small></span></label>
+        <label class="opcion-datos"><input type="radio" name="datos" value="ejemplo" checked><span>${ico('database')}<strong>Con datos de ejemplo</strong><small>Clientes, asuntos, agenda, horas y minutas ficticios para probarlo todo. Se pueden quitar después.</small></span></label>
         <label class="opcion-datos"><input type="radio" name="datos" value="vacio"><span>${ico('file')}<strong>Vacía</strong><small>Para empezar directamente con sus clientes reales.</small></span></label>
       </fieldset>
       <label class="check"><input type="checkbox" id="accDespacho" ${d.abogados && !/^1$/.test(String(d.abogados).trim()) ? 'checked' : ''}><span>Crear su despacho (será el jefe y podrá invitar a su equipo)</span></label>
@@ -6010,6 +6236,37 @@ async function dialogoApartadosUsuario(id, nombreU) {
   dlg.addEventListener('close', () => render({ mantenerScroll: true }));
 }
 
+// Plantillas exclusivas de una cuenta (las de membrete): solo las ve quien las tiene asignadas
+async function dialogoPlantillasUsuario(id, nombreU) {
+  let r;
+  try { r = await api(`/admin/usuarios/${id}/plantillas`); } catch (err) { return toast(err.message, 'error'); }
+  const asignadas = new Set(r.asignadas);
+  const dlg = abrirDialogo(`
+    <form method="dialog" novalidate>
+      <h2 id="dlgTitulo" class="dlg-neutro">${ico('file-pen-line')}Plantillas de ${esc(nombreU)}</h2>
+      <p class="muted">Plantillas que solo tienen las cuentas a las que se las das. Las demás plantillas de serie las tienen todos.</p>
+      <div class="pl-exclusivas">${r.disponibles.map((p) => `
+        <label class="interruptor">
+          <span class="txt"><strong>${esc(p.nombre)}</strong><small class="muted">${esc(p.descripcion || '')}</small></span>
+          <input type="checkbox" role="switch" data-pl="${esc(p.id)}" ${asignadas.has(p.id) ? 'checked' : ''} aria-label="${esc(p.nombre)}">
+        </label>`).join('')}</div>
+      <div class="dialogo-acciones"><button class="btn" value="cerrar" autofocus>Listo</button></div>
+    </form>`, 'dlg-apartados');
+  for (const c of $$('[data-pl]', dlg)) {
+    c.onchange = async () => {
+      if (c.checked) asignadas.add(c.dataset.pl); else asignadas.delete(c.dataset.pl);
+      try {
+        await api(`/admin/usuarios/${id}/plantillas`, { method: 'PUT', body: { asignadas: [...asignadas] } });
+        toast(c.checked ? 'Plantilla dada' : 'Plantilla quitada');
+      } catch (err) {
+        c.checked = !c.checked;
+        toast(err.message, 'error');
+      }
+    };
+  }
+  dlg.addEventListener('close', () => render({ mantenerScroll: true }));
+}
+
 // Datos de ejemplo de una cuenta: cargarlos o quitarlos
 async function dialogoDatosEjemplo(id, nombreU) {
   let n;
@@ -6017,10 +6274,10 @@ async function dialogoDatosEjemplo(id, nombreU) {
   const dlg = abrirDialogo(`
     <form method="dialog" novalidate>
       <h2 id="dlgTitulo" class="dlg-neutro">${ico('database')}Datos de ejemplo de ${esc(nombreU)}</h2>
-      ${n ? `<p>Su cuenta tiene ${n} registros de ejemplo (clientes, asuntos, agenda, horas, gastos, facturas y pagos ficticios).</p>
+      ${n ? `<p>Su cuenta tiene ${n} registros de ejemplo (clientes, asuntos, agenda, horas, gastos, minutas y pagos ficticios).</p>
         <p class="muted">Al quitarlos se borran los clientes y asuntos de ejemplo con todo lo que cuelgue de ellos, aunque lo haya añadido él al probar. Lo demás que haya creado se queda.</p>`
       : `<p>Su cuenta no tiene datos de ejemplo.</p>
-        <p class="muted">Se añaden 8 clientes, 10 asuntos, citas, juicios, plazos, horas, gastos, facturas y pagos ficticios, con fechas alrededor de hoy. No se toca nada de lo que ya tenga.</p>`}
+        <p class="muted">Se añaden 8 clientes, 10 asuntos, citas, juicios, plazos, horas, gastos, minutas y pagos ficticios, con fechas alrededor de hoy. No se toca nada de lo que ya tenga.</p>`}
       <div class="dialogo-acciones"><button class="btn" value="cerrar">Cerrar</button>
         ${n ? `<button type="button" class="btn peligro" data-accion="quitar">${ico('eraser', 'sm')}Quitar datos de ejemplo</button>`
           : `<button type="button" class="btn primary" data-accion="cargar">${ico('database', 'sm')}Cargar datos de ejemplo</button>`}</div>
@@ -6063,7 +6320,8 @@ function rangoPeriodo(clave) {
   return [inicioMes, h];
 }
 const TEMAS_CONSULTA = [
-  ['horas', 'Horas trabajadas'], ['facturas', 'Facturas'], ['pagos', 'Cobros'], ['plazos', 'Plazos'],
+  // Horas trabajadas: vuelve cuando Horas deje de ser «Próximamente»
+  ...(PROXIMAMENTE.has('horas') ? [] : [['horas', 'Horas trabajadas']]), ['facturas', 'Minutas'], ['pagos', 'Cobros'], ['plazos', 'Plazos'],
   ['juicios', 'Juicios y vistas'], ['citas', 'Citas'], ['asuntos', 'Asuntos abiertos'], ['clientes', 'Clientes nuevos'], ['gastos', 'Gastos'],
 ];
 const SITUACION = { Vencido: 'danger', Pendiente: 'warn', Completado: 'ok' };
@@ -6101,7 +6359,7 @@ async function vistaDespacho(el, q) {
         ${ico('chevron-right', 'sm miembro-ir')}
       </div>
       <dl class="miembro-cifras">
-        <div><dt>Horas</dt><dd>${esc(fHoras(m.horas))}</dd></div>
+        ${PROXIMAMENTE.has('horas') ? '' : `<div><dt>Horas</dt><dd>${esc(fHoras(m.horas))}</dd></div>`}
         <div><dt>Facturado</dt><dd>${esc(fDinero(m.facturado))}</dd></div>
         <div><dt>Cobrado</dt><dd>${esc(fDinero(m.cobrado))}</dd></div>
         <div><dt>Pendiente</dt><dd>${esc(fDinero(m.pendiente))}</dd></div>
@@ -6121,7 +6379,7 @@ async function vistaDespacho(el, q) {
       <div class="segmentado" role="group" aria-label="Periodo">${PERIODOS_DESPACHO.map(([k, txt]) => `<a class="seg-opcion" href="#/despacho?periodo=${k}" aria-pressed="${k === periodo}">${txt}</a>`).join('')}</div>
     </div>
     <div class="stats stats-despacho">
-      ${stat(esc(fHoras(suma('horas'))), `Horas · ${nombrePeriodo}`)}
+      ${PROXIMAMENTE.has('horas') ? '' : stat(esc(fHoras(suma('horas'))), `Horas · ${nombrePeriodo}`)}
       ${stat(esc(fDinero(suma('facturado'))), `Facturado · ${nombrePeriodo}`)}
       ${stat(esc(fDinero(suma('cobrado'))), `Cobrado · ${nombrePeriodo}`)}
       ${stat(esc(fDinero(suma('pendiente'))), 'Pendiente de cobro')}
@@ -6130,7 +6388,7 @@ async function vistaDespacho(el, q) {
     ${seccion(`Tu equipo <span class="badge">${M.length}</span>`, `<div class="miembros">${M.map(tarjeta).join('')}</div>`, { icon: 'users' })}
     ${seccion('Consultas', `
       <form class="consulta" id="fConsulta" novalidate>
-        <div class="campo"><label for="coTema">Qué quieres ver</label><select id="coTema">${TEMAS_CONSULTA.map(([k, txt]) => `<option value="${k}" ${k === (q.tema || 'horas') ? 'selected' : ''}>${txt}</option>`).join('')}</select></div>
+        <div class="campo"><label for="coTema">Qué quieres ver</label><select id="coTema">${TEMAS_CONSULTA.map(([k, txt]) => `<option value="${k}" ${k === (q.tema || TEMAS_CONSULTA[0][0]) ? 'selected' : ''}>${txt}</option>`).join('')}</select></div>
         <div class="campo"><label for="coMiembro">De quién</label><select id="coMiembro"><option value="">Todo el despacho</option>${M.map((m) => `<option value="${m.id}">${esc(m.nombre)}</option>`).join('')}</select></div>
         <div class="campo"><label for="coDesde">Desde</label><input type="date" id="coDesde" value="${desde}" required></div>
         <div class="campo"><label for="coHasta">Hasta</label><input type="date" id="coHasta" value="${hasta}" required></div>
@@ -6243,7 +6501,7 @@ function descargarCsvConsulta(res) {
 }
 
 // Ficha de un abogado del despacho: todos sus datos, en solo lectura
-const PESTANAS_MIEMBRO = ['clientes', 'expedientes', 'plazos', 'juicios', 'citas', 'horas', 'facturas', 'pagos', 'provisiones', 'gastos', 'documentos', 'contactos'];
+const PESTANAS_MIEMBRO = ['clientes', 'expedientes', 'plazos', 'juicios', 'citas', ...(PROXIMAMENTE.has('horas') ? [] : ['horas']), 'facturas', 'pagos', 'provisiones', 'gastos', 'documentos', 'contactos'];
 async function vistaMiembroDespacho(el, id, q) {
   if (S.user?.equipo?.rol !== 'jefe') throw new Error('Solo el jefe del despacho puede ver esta página');
   const { usuario: u, datos: D } = await api(`/despacho/miembros/${id}`);
@@ -6372,7 +6630,7 @@ const NOMBRE_PROVEEDOR_CORREO = { gmail: 'Gmail', microsoft: 'Outlook o Microsof
 function htmlCorreo(c, cambiando = false) {
   if (c.conectado && !cambiando) {
     return `
-      <p class="nota ok">${ico('circle-check', 'sm')}<span>${t('Conectado')}: <strong>${esc(c.email || '')}</strong>${c.proveedor === 'microsoft' ? ' (Microsoft)' : c.smtp ? ` (${esc(c.smtp.host)})` : ''}. ${t('Las facturas y documentos que envíes a tus clientes salen desde esta dirección.')}</span></p>
+      <p class="nota ok">${ico('circle-check', 'sm')}<span>${t('Conectado')}: <strong>${esc(c.email || '')}</strong>${c.proveedor === 'microsoft' ? ' (Microsoft)' : c.smtp ? ` (${esc(c.smtp.host)})` : ''}. ${t('Las minutas y documentos que envíes a tus clientes salen desde esta dirección.')}</span></p>
       ${c.error ? `<p class="aviso">${ico('triangle-alert', 'sm')}<span>${esc(c.error)}</span></p>` : ''}
       <form class="formulario" id="fCorreoAjustes" novalidate>
         <div class="campo"><label for="coNombre">${t('Nombre del remitente')}</label><input id="coNombre" maxlength="120" value="${esc(c.nombre || '')}"><small>${t('Es lo que ve el cliente como «De».')}</small></div>
@@ -6388,7 +6646,7 @@ function htmlCorreo(c, cambiando = false) {
       </div>`;
   }
   return `
-    <p class="muted" style="margin-top:0">${t('Para enviar facturas, recordatorios y documentos a tus clientes, Venia usa tu propio correo: el cliente los recibe desde tu dirección y las respuestas te llegan a ti. Elige tu proveedor:')}</p>
+    <p class="muted" style="margin-top:0">${t('Para enviar minutas, recordatorios y documentos a tus clientes, Venia usa tu propio correo: el cliente los recibe desde tu dirección y las respuestas te llegan a ti. Elige tu proveedor:')}</p>
     <div class="correo-proveedores" role="group" aria-label="${t('Proveedor de correo')}">
       ${['gmail', 'microsoft', 'ionos', 'icloud', 'yahoo', 'zoho', 'otro'].map((k) => `<button type="button" class="correo-prov" data-prov="${k}" aria-pressed="false">${esc(t(NOMBRE_PROVEEDOR_CORREO[k]))}</button>`).join('')}
     </div>
@@ -6457,7 +6715,7 @@ function prepararCorreoCaja(caja, c, pintar) {
               ...(prov === 'otro' ? { host: $('#coHost', f).value, puerto: Number($('#coPuerto', f).value), usuario: $('#coUsuario', f).value || undefined } : {}),
             },
           });
-          toast('Correo conectado. Ya puedes enviar facturas y documentos.');
+          toast('Correo conectado. Ya puedes enviar minutas y documentos.');
           recargar(nuevo);
         } catch (err) {
           toast(err.message, 'error');
@@ -6490,7 +6748,7 @@ function prepararCorreoCaja(caja, c, pintar) {
   };
   $('#coCambiar', caja).onclick = () => pintar(true);
   $('#coQuitar', caja).onclick = async () => {
-    if (!(await confirmar(t('¿Desconectar tu correo? Venia no podrá enviar facturas ni documentos a tus clientes hasta que lo vuelvas a conectar.')))) return;
+    if (!(await confirmar(t('¿Desconectar tu correo? Venia no podrá enviar minutas ni documentos a tus clientes hasta que lo vuelvas a conectar.')))) return;
     try { recargar(await api('/correo', { method: 'DELETE' })); toast('Correo desconectado'); } catch (err) { toast(err.message, 'error'); }
   };
 }
@@ -6504,7 +6762,7 @@ function htmlRecordatorios(c) {
         <small>${t('Un recordatorio por cada número. «3, 15» manda uno a los 3 días de vencer y otro a los 15.')}</small></div>
       <div class="form-acciones"><button class="btn primary" type="submit">${t('Guardar recordatorios')}</button></div>
     </form>
-    <p class="muted" style="margin-bottom:0">${t('Solo se reclaman facturas emitidas que siguen sin pagar, a clientes con email y sin la casilla «No enviarle recordatorios de pago automáticos». Se envían entre las 9:00 y las 20:00, con la factura adjunta, y quedan en el historial del cliente. También puedes reclamar a mano con «Reclamar pago» en cada factura.')}</p>`;
+    <p class="muted" style="margin-bottom:0">${t('Solo se reclaman minutas emitidas que siguen sin pagar, a clientes con email y sin la casilla «No enviarle recordatorios de pago automáticos». Se envían entre las 9:00 y las 20:00, con la minuta adjunta, y quedan en el historial del cliente. También puedes reclamar a mano con «Reclamar pago» en cada minuta.')}</p>`;
 }
 
 // ----- Verificación en dos pasos (Configuración) -----
@@ -6639,7 +6897,7 @@ async function vistaPerfil(el, q = {}) {
   // Vuelta de «Conectar con Microsoft»
   if (q.correo) {
     CONFIG_ABIERTAS.add('correo');
-    const msg = { ok: ['Correo de Microsoft conectado. Ya puedes enviar facturas y documentos.', ''], cancelado: ['No se ha conectado: se canceló el inicio de sesión con Microsoft.', 'error'], caducado: ['La conexión ha tardado demasiado. Vuelve a pulsar «Conectar con Microsoft».', 'error'], error: ['Microsoft no ha permitido la conexión. Si es una cuenta de empresa, puede que un administrador tenga que aprobarla.', 'error'] }[q.correo];
+    const msg = { ok: ['Correo de Microsoft conectado. Ya puedes enviar minutas y documentos.', ''], cancelado: ['No se ha conectado: se canceló el inicio de sesión con Microsoft.', 'error'], caducado: ['La conexión ha tardado demasiado. Vuelve a pulsar «Conectar con Microsoft».', 'error'], error: ['Microsoft no ha permitido la conexión. Si es una cuenta de empresa, puede que un administrador tenga que aprobarla.', 'error'] }[q.correo];
     if (msg) toast(msg[0], msg[1]);
     history.replaceState(null, '', '#/perfil?seccion=correo');
   }
@@ -6658,14 +6916,26 @@ async function vistaPerfil(el, q = {}) {
     <div class="page-head"><h1>${ico('settings')}Configuración</h1><button type="button" class="btn" id="bTutorial">${ico('graduation-cap')}Ver el tutorial</button></div>
     <div class="config-lista">
     ${plegable('despacho', 'Datos del despacho', 'building-2', u.despacho || u.nombre || 'Sin completar', `
-      <p class="muted">Aparecen en las facturas y en las plantillas. Email de acceso: <strong>${esc(u.email)}</strong></p>
+      <p class="muted">Aparecen en las minutas y en las plantillas. Email de acceso: <strong>${esc(u.email)}</strong></p>
+      <div class="logo-despacho">
+        <div class="logo-vista">${u.logo_v ? `<img src="/api/auth/logo?v=${u.logo_v}" alt="${esc(t('Logo del despacho'))}">` : `<span>${ico('image')}<small>Sin logo</small></span>`}</div>
+        <div class="logo-texto">
+          <strong>Logo</strong>
+          <small>Sale arriba en tus minutas y en las plantillas con membrete. Mejor en PNG con el fondo transparente.</small>
+          <div class="acciones">
+            <button type="button" class="btn small" id="bLogo">${ico('upload', 'sm')}${u.logo_v ? 'Cambiar logo' : 'Subir logo'}</button>
+            ${u.logo_v ? `<button type="button" class="btn small danger" id="bQuitarLogo">${ico('trash-2', 'sm')}Quitar</button>` : ''}
+            <input type="file" accept="image/png,image/jpeg,image/webp" hidden id="iLogo">
+          </div>
+        </div>
+      </div>
       <form class="formulario" id="fPerfil" novalidate>
-        ${profileFields.map((f) => campoHTML(f, u[f.name], {})).join('')}
+        ${profileFields.filter((f) => !(f.name === 'tarifa_hora' && PROXIMAMENTE.has('horas'))).map((f) => campoHTML(f, u[f.name], {})).join('')}
         <div class="form-acciones"><button class="btn primary" type="submit">Guardar datos</button></div>
       </form>`)}
     ${u.equipo ? plegable('equipo', 'Tu despacho', 'users', `${u.equipo.nombre} · ${u.equipo.rol === 'jefe' ? 'eres el jefe' : 'trabajador'}`, u.equipo.rol === 'jefe'
       ? `<p style="margin-top:0">Eres el jefe de <strong>${esc(u.equipo.nombre)}</strong>. En «Mi despacho» ves el resumen de todos sus abogados, haces consultas y puedes invitar a tu equipo. Los datos de cada uno se ven en solo lectura.</p><a class="btn" href="#/despacho">${ico('building-2', 'sm')}Ir a Mi despacho</a>`
-      : `<p style="margin-top:0">Formas parte de <strong>${esc(u.equipo.nombre)}</strong>. ${u.equipo.jefes.length ? `${esc(u.equipo.jefes.join(', '))} (${u.equipo.jefes.length === 1 ? 'jefe' : 'jefes'} del despacho) puede${u.equipo.jefes.length === 1 ? '' : 'n'}` : 'El jefe del despacho puede'} ver tus datos (clientes, asuntos, agenda, horas, facturas y documentos) en solo lectura: no puede cambiar nada.</p><p class="muted" style="margin:0">Si crees que no deberías estar en este despacho, habla con el administrador de Venia.</p>`) : ''}
+      : `<p style="margin-top:0">Formas parte de <strong>${esc(u.equipo.nombre)}</strong>. ${u.equipo.jefes.length ? `${esc(u.equipo.jefes.join(', '))} (${u.equipo.jefes.length === 1 ? 'jefe' : 'jefes'} del despacho) puede${u.equipo.jefes.length === 1 ? '' : 'n'}` : 'El jefe del despacho puede'} ver tus datos (clientes, asuntos, agenda, horas, minutas y documentos) en solo lectura: no puede cambiar nada.</p><p class="muted" style="margin:0">Si crees que no deberías estar en este despacho, habla con el administrador de Venia.</p>`) : ''}
     ${plegable('apartados', 'Apartados visibles', 'layout-dashboard', nOcultos ? `${nOcultos} oculto${nOcultos === 1 ? '' : 's'}` : 'Todo visible', htmlApartados())}
     ${plegable('avisos', 'Avisos por email', 'mail', u.avisos_activos ? `Activados · cada día a las ${u.avisos_hora || '08:00'}` : 'Desactivados', `
       ${estado.smtp ? '' : `<p class="aviso">${ico('triangle-alert', 'sm')}<span>El servidor de correo todavía no está configurado (datos SMTP en el archivo <code>.env</code>). Puedes dejar aquí tus preferencias y se aplicarán cuando esté listo.</span></p>`}
@@ -6676,7 +6946,7 @@ async function vistaPerfil(el, q = {}) {
           <button class="btn primary" type="submit">Guardar avisos</button>
         </div>
       </form>
-      <p class="muted" style="margin-bottom:0">El resumen incluye plazos próximos o vencidos, juicios de la semana, citas de hoy y mañana, documentos que caducan en 30 días y facturas vencidas. Solo se envía si hay algo pendiente.</p>`)}
+      <p class="muted" style="margin-bottom:0">El resumen incluye plazos próximos o vencidos, juicios de la semana, citas de hoy y mañana, documentos que caducan en 30 días y minutas vencidas. Solo se envía si hay algo pendiente.</p>`)}
     ${plegable('correo', 'Correo para enviar a clientes', 'send', correo.conectado ? `${correo.email}${correo.error ? ' · con errores' : ''}` : 'Sin conectar', '<div id="correoCaja"></div>')}
     ${moduloVisible('facturas') ? plegable('recordatorios', 'Recordatorios de pago', 'mail', correo.recordatorios.activos && correo.conectado ? `Automáticos · a los ${correo.recordatorios.dias.join(' y ')} días` : 'Solo a mano', htmlRecordatorios(correo)) : ''}
     ${plegable('calendario', 'Calendario de Outlook o Google', 'calendar-days', ol.conectado ? `${nombreCal(ol)} conectado${ol.error ? ' · con errores' : ''}` : 'Sin conectar', `
@@ -6694,7 +6964,7 @@ async function vistaPerfil(el, q = {}) {
       <div class="campo" style="max-width:18rem"><label for="inMinutos">Cerrar la sesión tras</label><select id="inMinutos">${[[15, '15 minutos'], [30, '30 minutos'], [60, '1 hora'], [120, '2 horas'], [240, '4 horas'], [480, '8 horas']].map(([m, txt]) => `<option value="${m}" ${m === (u.preferencias?.inactividad || 30) ? 'selected' : ''}>${txt} ${'sin uso'}</option>`).join('')}</select></div>`)}
     ${plegable('dospasos', 'Verificación en dos pasos', 'shield-check', dosPasos.activo ? 'Activada' : 'Desactivada', htmlDosPasos(dosPasos))}
     ${plegable('exportar', 'Exportar mis datos', 'archive', 'Todo en un ZIP: datos y documentos', `
-      <p class="muted" style="margin-top:0">Descarga una copia de todo lo tuyo: clientes, asuntos, agenda, facturas y demás (en Excel y en JSON), todos los documentos de cada cliente y tus plantillas. Sirve como copia de seguridad o para llevarte tus datos a otro programa.</p>
+      <p class="muted" style="margin-top:0">Descarga una copia de todo lo tuyo: clientes, asuntos, agenda, minutas y demás (en Excel y en JSON), todos los documentos de cada cliente y tus plantillas. Sirve como copia de seguridad o para llevarte tus datos a otro programa.</p>
       <button type="button" class="btn" id="exDescargar">${ico('download')}Descargar todo (ZIP)</button>`)}
     ${plegable('soporte', 'Acceso de soporte', 'headset', resumenSoporte(), `
       <p class="muted" style="margin-top:0">Un administrador de Venia solo puede entrar en tu cuenta si tú lo apruebas, durante el tiempo que elijas. Todo lo que haga queda registrado.</p>
@@ -6717,7 +6987,44 @@ async function vistaPerfil(el, q = {}) {
   };
   const fPerfil = $('#fPerfil', el);
   const fAvisos = $('#fAvisos', el);
-  fPerfil.onsubmit = guardarPerfil(fPerfil, profileFields, 'Datos del despacho guardados');
+  fPerfil.onsubmit = guardarPerfil(fPerfil, profileFields.filter((f) => !(f.name === 'tarifa_hora' && PROXIMAMENTE.has('horas'))), 'Datos del despacho guardados');
+  // Logo: se reduce en el navegador (máx. 1200 px de ancho) y se guarda en PNG (o JPG si pesa mucho)
+  $('#bLogo', el).onclick = () => $('#iLogo', el).click();
+  $('#iLogo', el).onchange = async (ev) => {
+    const f = ev.target.files[0];
+    ev.target.value = '';
+    if (!f) return;
+    try {
+      const bmp = await createImageBitmap(f);
+      const k = Math.min(1, 1200 / bmp.width, 600 / bmp.height);
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(bmp.width * k));
+      c.height = Math.max(1, Math.round(bmp.height * k));
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      let imagen = c.toDataURL('image/png');
+      if (imagen.length > 1.3e6) {
+        const j = document.createElement('canvas');
+        j.width = c.width; j.height = c.height;
+        const g = j.getContext('2d');
+        g.fillStyle = '#fff'; g.fillRect(0, 0, j.width, j.height); g.drawImage(c, 0, 0);
+        imagen = j.toDataURL('image/jpeg', 0.9);
+      }
+      S.user = await api('/auth/logo', { method: 'PUT', body: { imagen } });
+      toast('Logo guardado');
+      render({ mantenerScroll: true });
+    } catch (err) {
+      toast(err.message || 'No se pudo leer la imagen', 'error');
+    }
+  };
+  const bQuitarLogo = $('#bQuitarLogo', el);
+  if (bQuitarLogo) bQuitarLogo.onclick = async () => {
+    if (!(await confirmar(t('¿Quitar el logo? Tus minutas y plantillas saldrán con tu nombre en su lugar.'), { boton: t('Quitar'), peligro: true }))) return;
+    try {
+      S.user = await api('/auth/logo', { method: 'DELETE' });
+      toast('Logo quitado');
+      render({ mantenerScroll: true });
+    } catch (err) { toast(err.message, 'error'); }
+  };
   fAvisos.onsubmit = guardarPerfil(fAvisos, avisosFields, 'Preferencias de avisos guardadas');
   $('#bPrueba', el).onclick = async (ev) => {
     const b = ev.currentTarget;
@@ -6820,7 +7127,7 @@ async function dialogoEmail({ tipo, clienteId, facturaId, documentos = [], alTer
     ? D.documentos.filter((d) => (cliente && d.cliente_id === cliente.id) || documentos.includes(d.id)).sort((a, x) => String(x.created_at || '').localeCompare(String(a.created_at || '')))
     : [];
   const limite = LIMITE_ADJUNTOS[correo.proveedor] || 18;
-  const titulo = tipo === 'factura' ? `Enviar factura ${factura?.numero || ''}` : tipo === 'recordatorio' ? `Reclamar pago de la factura ${factura?.numero || ''}` : `Enviar email a ${cliente?.nombre || 'cliente'}`;
+  const titulo = tipo === 'factura' ? `Enviar minuta ${factura?.numero || ''}` : tipo === 'recordatorio' ? `Reclamar pago de la minuta ${factura?.numero || ''}` : `Enviar email a ${cliente?.nombre || 'cliente'}`;
   const filaDoc = (d) => {
     const asunto = d.expediente_id ? D.expedientes.find((x) => x.id === d.expediente_id)?.numero : '';
     return `<label class="em-doc" data-nombre="${esc(norm(d.nombre))}">
@@ -6843,7 +7150,7 @@ async function dialogoEmail({ tipo, clienteId, facturaId, documentos = [], alTer
       <div class="campo"><label for="emAsunto">Asunto</label><input id="emAsunto" required maxlength="300" value="${esc(b.asunto)}"></div>
       <div class="campo"><label for="emMensaje">Mensaje</label><textarea id="emMensaje" rows="9" required>${esc(b.mensaje)}</textarea>
         <small>${correo.firma ? t('Al final se añade tu firma.') : `${t('Puedes añadir una firma en')} <a href="#/perfil?seccion=correo">${t('Configuración → Correo')}</a>.`}</small></div>
-      ${factura ? `<div class="em-adjunto">${ico('file-text', 'sm')}<span>Factura ${esc(String(factura.numero || factura.id).replace(/[\\/:*?"<>|]/g, '-'))}.pdf</span><a href="/api/facturas/${factura.id}/pdf" target="_blank" rel="noopener">${t('Ver')}</a></div>` : ''}
+      ${factura ? `<div class="em-adjunto">${ico('file-text', 'sm')}<span>Minuta ${esc(String(factura.numero || factura.id).replace(/[\\/:*?"<>|]/g, '-'))}.pdf</span><a href="/api/facturas/${factura.id}/pdf" target="_blank" rel="noopener">${t('Ver')}</a></div>` : ''}
       ${tipo === 'documentos' ? `
       <fieldset class="em-docs">
         <legend>${t('Adjuntar documentos')}</legend>
@@ -6995,7 +7302,7 @@ async function dialogoPedirFirma(doc, cliente, alTerminar) {
 }
 
 // Enlace para que el cliente suba documentos sin cuenta (server/enlaces.js)
-async function dialogoPedirDocumentos(cliente) {
+async function dialogoPedirDocumentos(cliente, expedienteId = null) {
   let D;
   let correo;
   let enlaces;
@@ -7024,7 +7331,7 @@ async function dialogoPedirDocumentos(cliente) {
         <p class="muted" style="margin:0">${t('Crea un enlace para que te envíe fotos o archivos desde el móvil o el ordenador, sin registrarse. Lo que suba entra directamente en su documentación y te llega un aviso.')}</p>
         <div class="campo"><label for="pdMensaje">${t('¿Qué necesitas?')}</label><textarea id="pdMensaje" rows="3" maxlength="1000" placeholder="${t('DNI por las dos caras, última nómina, contrato de alquiler…')}"></textarea><small>${t('Lo verá el cliente al abrir el enlace.')}</small></div>
         <div class="pd-fila">
-          ${exps.length ? `<div class="campo"><label for="pdAsunto">Asunto</label><select id="pdAsunto"><option value="">${t('Sin asunto')}</option>${exps.map((x) => `<option value="${x.id}">${esc(nombre('expedientes', x))}</option>`).join('')}</select></div>` : ''}
+          ${exps.length ? `<div class="campo"><label for="pdAsunto">Asunto</label><select id="pdAsunto"><option value="">${t('Sin asunto')}</option>${exps.map((x) => `<option value="${x.id}" ${x.id === expedienteId ? 'selected' : ''}>${esc(nombre('expedientes', x))}</option>`).join('')}</select></div>` : ''}
           <div class="campo"><label for="pdDias">${t('El enlace vale')}</label><select id="pdDias">${[[3, '3 días'], [7, '1 semana'], [15, '15 días'], [30, '30 días']].map(([d, txt]) => `<option value="${d}" ${d === 7 ? 'selected' : ''}>${t(txt)}</option>`).join('')}</select></div>
         </div>
         <div id="pdAnteriores">${htmlEnlaces()}</div>
@@ -7114,7 +7421,7 @@ async function vistaImprimir(el, id) {
   const [D, u] = await Promise.all([datos(), api('/auth/me')]);
   S.user = u;
   const f = D.facturas.find((x) => x.id === id);
-  if (!f) throw new Error('Factura no encontrada');
+  if (!f) throw new Error('Minuta no encontrada');
   const c = D.clientes.find((x) => x.id === f.cliente_id) || {};
   const exp = D.expedientes.find((x) => x.id === f.expediente_id);
   const honorarios = f.lineas.filter((l) => !l.suplido);
@@ -7136,12 +7443,13 @@ async function vistaImprimir(el, id) {
       ${f.estado === 'Borrador' ? '<div class="marca-agua">BORRADOR</div>' : f.estado === 'Anulada' ? '<div class="marca-agua">ANULADA</div>' : ''}
       <header class="fd-head">
         <div class="fd-emisor">
+          ${u.logo_v ? `<img class="fd-logo" src="/api/auth/logo?v=${u.logo_v}" alt="">` : ''}
           <strong>${esc(u.despacho || u.nombre)}</strong>
           ${u.despacho ? br(u.nombre) : ''}${u.nif ? br(`NIF: ${u.nif}`) : ''}${br(u.direccion)}${br([u.telefono, u.email].filter(Boolean).join(' · '))}
           ${u.num_colegiado ? br(`Colegiado/a n.º ${u.num_colegiado}${u.colegio ? ` · ${u.colegio}` : ''}`) : ''}
         </div>
         <div class="fd-titulo">
-          <h1>FACTURA</h1>
+          <h1>MINUTA</h1>
           <table>
             <tr><td>Número</td><td><strong>${esc(f.numero || '—')}</strong></td></tr>
             <tr><td>Fecha</td><td>${fFecha(f.fecha)}</td></tr>
@@ -7162,7 +7470,7 @@ async function vistaImprimir(el, id) {
         <tr><td>IVA ${fNum(f.iva)} %</td><td>${fDinero(f.cuota_iva)}</td></tr>
         ${f.cuota_irpf ? `<tr><td>Retención IRPF ${fNum(f.irpf)} %</td><td>−${fDinero(f.cuota_irpf)}</td></tr>` : ''}
         ${f.suplidos ? `<tr><td>Suplidos</td><td>${fDinero(f.suplidos)}</td></tr>` : ''}
-        <tr class="fuerte"><td>Total factura</td><td>${fDinero(f.total)}</td></tr>
+        <tr class="fuerte"><td>Total minuta</td><td>${fDinero(f.total)}</td></tr>
         ${f.provision_aplicada ? `<tr><td>Provisión de fondos recibida</td><td>−${fDinero(f.provision_aplicada)}</td></tr>
           <tr class="fuerte"><td>Total a pagar</td><td>${fDinero(f.a_pagar)}</td></tr>` : ''}
       </tbody></table>
@@ -7173,7 +7481,7 @@ async function vistaImprimir(el, id) {
     </article>`;
   $('#bImprimir', el).onclick = () => window.print();
   const bGcF = $('#bGuardarComoFactura', el);
-  if (bGcF) bGcF.onclick = () => guardarComo(`Factura ${String(f.numero || f.id).replace(/[\\/:*?"<>|]/g, '-')}.pdf`, () => `/api/facturas/${id}/pdf`).catch((err) => toast(err.message, 'error'));
+  if (bGcF) bGcF.onclick = () => guardarComo(`Minuta ${String(f.numero || f.id).replace(/[\\/:*?"<>|]/g, '-')}.pdf`, () => `/api/facturas/${id}/pdf`).catch((err) => toast(err.message, 'error'));
 }
 
 // ===================== Acceso de soporte =====================
@@ -7362,7 +7670,7 @@ function dialogoPedirAcceso(u) {
     boton: 'Enviar solicitud',
     cuerpo: `
       <p class="dlg-quien"><strong>${esc(u.nombre || u.email)}</strong> <span class="muted">${esc(u.email)}</span></p>
-      <div class="campo"><label for="motivoAcceso">Motivo *</label><textarea id="motivoAcceso" rows="3" minlength="5" maxlength="500" required placeholder="Para qué necesitas entrar: revisar una factura, configurar las plantillas…"></textarea></div>
+      <div class="campo"><label for="motivoAcceso">Motivo *</label><textarea id="motivoAcceso" rows="3" minlength="5" maxlength="500" required placeholder="Para qué necesitas entrar: revisar una minuta, configurar las plantillas…"></textarea></div>
       <p class="muted">Recibirá un email y un aviso en Venia. Podrás entrar cuando lo apruebe, durante el tiempo que elija. Todo lo que hagas quedará registrado y se le enviará al terminar.</p>`,
     alAbrir: (dlg) => setTimeout(() => $('#motivoAcceso', dlg).focus(), 50),
     alEnviar: async (form) => {
@@ -7417,59 +7725,8 @@ function enlazarAccesos(el, usuarios) {
   }
 }
 
-// ===================== Cronómetro de horas por asunto =====================
-// Se guarda en el navegador (sigue aunque se recargue o se cambie de pantalla). Al pararlo se abre un
-// registro de horas con el tiempo redondeado hacia arriba a décimas de hora (tramos de 6 minutos).
-const CLAVE_CRONO = 'venia-cronometro';
-const leerCrono = () => { try { return JSON.parse(localStorage.getItem(CLAVE_CRONO) || 'null'); } catch { return null; } };
-let tictac = 0;
-function pintarCronometro() {
-  const c = leerCrono();
-  let el = $('#cronometro');
-  if (!c || !S.user) { el?.remove(); clearInterval(tictac); tictac = 0; return; }
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'cronometro';
-    el.className = 'cronometro';
-    el.setAttribute('role', 'status');
-    document.body.append(el);
-  }
-  const pintar = () => {
-    const s = Math.max(0, Math.floor((Date.now() - c.inicio) / 1000));
-    const hh = Math.floor(s / 3600);
-    const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
-    const ss = String(s % 60).padStart(2, '0');
-    const tiempo = $('.cr-tiempo', el);
-    if (tiempo) tiempo.textContent = `${hh}:${mm}:${ss}`;
-  };
-  el.innerHTML = `
-    <span class="cr-punto" aria-hidden="true"></span>
-    <a class="cr-asunto" href="#/e/expedientes/${c.expediente_id}" title="${esc(c.titulo || '')}"><span class="cr-tiempo">0:00:00</span><span class="cr-nombre">${esc(c.numero || c.titulo || '')}</span></a>
-    <button type="button" class="btn small cr-parar" data-parar-crono>${ico('square', 'sm')}${t('Parar')}</button>`;
-  pintar();
-  clearInterval(tictac);
-  tictac = setInterval(pintar, 1000);
-}
-function empezarCronometro(asunto) {
-  const c = leerCrono();
-  if (c && c.expediente_id !== asunto.id) return toast(`Ya hay un cronómetro en marcha en ${c.numero || 'otro asunto'}. Páralo primero.`, 'error');
-  if (c) return pararCronometro();
-  try { localStorage.setItem(CLAVE_CRONO, JSON.stringify({ expediente_id: asunto.id, numero: asunto.numero, titulo: asunto.titulo, inicio: Date.now() })); } catch { return toast('Este navegador no deja guardar el cronómetro', 'error'); }
-  pintarCronometro();
-  toast('Cronómetro en marcha');
-}
-function pararCronometro() {
-  const c = leerCrono();
-  if (!c) return;
-  const minutos = (Date.now() - c.inicio) / 60000;
-  const horas = Math.max(0.1, Math.ceil(minutos / 6) / 10);
-  localStorage.removeItem(CLAVE_CRONO);
-  pintarCronometro();
-  go(`#/e/horas/nuevo?${new URLSearchParams({ expediente_id: c.expediente_id, horas: String(horas), volver: `#/e/expedientes/${c.expediente_id}` })}`);
-  toast(`${Math.round(minutos)} min → ${fNum(horas)} h. ${t('Escribe qué has hecho y guarda.')}`);
-}
-// Otra pestaña lo arranca o lo para
-addEventListener('storage', (ev) => { if (ev.key === CLAVE_CRONO) pintarCronometro(); });
+// El cronómetro se quitó: si quedó uno en marcha en este navegador, se olvida
+try { localStorage.removeItem('venia-cronometro'); } catch { /* sin almacenamiento */ }
 
 // ===================== Cierre de sesión por inactividad =====================
 // La actividad (ratón, teclado, toques, desplazamiento) se apunta en el navegador y se comparte entre pestañas.
@@ -7561,6 +7818,25 @@ async function actualizarAvisos() {
   }
   if (!$('#avisosPanel')?.hidden) pintarAvisos();
 }
+// Botón «Recargar»: vuelve a pedir al servidor los datos de la pantalla (lo que suben o firman los clientes,
+// lo que cambian otros del despacho…) sin recargar la página ni perder la posición.
+let recargando = false;
+async function recargarDatos(boton) {
+  if (recargando) return;
+  recargando = true;
+  for (const b of $$('[data-recargar]')) { b.classList.add('girando'); b.disabled = true; }
+  try {
+    S.cache = {};
+    await Promise.all([render({ mantenerScroll: true }), actualizarAvisos()]);
+    toast('Datos actualizados');
+  } catch (err) {
+    toast(err.message || 'No se pudo recargar', 'error');
+  } finally {
+    recargando = false;
+    for (const b of $$('[data-recargar]')) { b.classList.remove('girando'); b.disabled = false; }
+    boton?.focus?.();
+  }
+}
 function pintarAvisos() {
   const panel = $('#avisosPanel');
   const lista = S.avisos?.lista || [];
@@ -7612,7 +7888,7 @@ async function dialogoBuscar() {
   dlg.className = 'dialogo dlg-buscar';
   dlg.setAttribute('aria-label', t('Buscar en Venia'));
   dlg.innerHTML = `
-    <div class="bg-cab">${ico('search')}<input type="search" id="bgTexto" placeholder="${t('Busca clientes, asuntos, documentos, facturas…')}" aria-label="${t('Buscar en Venia')}" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="bgLista"><kbd>Esc</kbd></div>
+    <div class="bg-cab">${ico('search')}<input type="search" id="bgTexto" placeholder="${t('Busca clientes, asuntos, documentos, minutas…')}" aria-label="${t('Buscar en Venia')}" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="bgLista"><kbd>Esc</kbd></div>
     <div class="bg-lista" id="bgLista" role="listbox"><p class="bg-vacio muted">${t('Escribe para buscar.')}</p></div>`;
   document.body.append(dlg);
   dlg.addEventListener('close', () => { dlg.remove(); buscadorAbierto = false; });
@@ -7771,17 +8047,16 @@ function pasosTutorial() {
       ? { ruta: '#/', sel: '#menuBtn', titulo: 'El menú', texto: 'Pulsa aquí para ir a cada sección. Dentro, los apartados Despacho, Economía y Herramientas se contraen pulsando su título.' }
       : { ruta: '#/', sel: '#navLinks', titulo: 'El menú', texto: 'Desde aquí vas a cada sección. Los apartados Despacho, Economía y Herramientas se contraen pulsando su título.' },
     !enMovil && funcion('primeros-pasos') && document.querySelector('#navPie .pp-tarjeta') && { ruta: '#/', sel: '#navPie .pp-tarjeta', titulo: 'Primeros pasos', texto: 'Lo que te falta para dejar Venia lista: los datos del despacho, tu primer cliente y conectar tu correo. Desaparece al completarlo y se puede contraer.' },
-    funcion('buscador') && { ruta: '#/', sel: enMovil ? '.topbar [data-buscar]' : '.barra-superior .buscar-global', titulo: 'Buscador', texto: 'Encuentra al instante cualquier cliente, asunto, documento o factura. También se abre con Ctrl+K o con la tecla «/».' },
+    funcion('buscador') && { ruta: '#/', sel: enMovil ? '.topbar [data-buscar]' : '.barra-superior .buscar-global', titulo: 'Buscador', texto: 'Encuentra al instante cualquier cliente, asunto, documento o minuta. También se abre con Ctrl+K o con la tecla «/».' },
     funcion('avisos') && { ruta: '#/', sel: enMovil ? '.topbar [data-campana]' : '.barra-superior [data-campana]', titulo: 'Avisos', texto: 'Aquí te avisamos cuando un cliente sube documentos o firma, y de los recordatorios de pago que se envían.' },
-    { ruta: '#/', sel: '#main .stats, #main .panel-cols', titulo: 'Tu panel', texto: 'Cada día ves aquí lo urgente: plazos que vencen, citas y juicios de la semana, documentos que caducan y facturas sin cobrar.' },
-    { ruta: '#/e/clientes', sel: '#main .page-head .btn.primary, #main .fab', titulo: 'Clientes', texto: `Crea aquí tus clientes. En la ficha de cada uno tienes sus asuntos, documentos, facturas e historial${enFicha.length ? `, y desde ella puedes ${lista(enFicha)}` : ''}.` },
+    { ruta: '#/', sel: '#main .stats, #main .panel-cols', titulo: 'Tu panel', texto: 'Cada día ves aquí lo urgente: plazos que vencen, citas y juicios de la semana, documentos que caducan y minutas sin cobrar.' },
+    { ruta: '#/e/clientes', sel: '#main .page-head .btn.primary, #main .fab', titulo: 'Clientes', texto: `Crea aquí tus clientes. En la ficha de cada uno tienes sus asuntos, documentos, minutas e historial${enFicha.length ? `, y desde ella puedes ${lista(enFicha)}` : ''}.` },
     moduloVisible('plazos') && { ruta: '#/e/plazos', sel: funcion('calculadora') ? '#main [data-calcular-plazo]' : '#main .page-head', titulo: 'Plazos', texto: funcion('calculadora') ? 'Con «Calcular plazo» pones la fecha de notificación y los días y te dice cuándo vence, descontando fines de semana, festivos y agosto, y hasta cuándo puedes presentar.' : 'Tus plazos, con aviso en el panel y por email antes de que venzan.' },
     moduloVisible('agenda') && { ruta: '#/agenda', sel: '#main .page-head', titulo: 'Agenda', texto: 'Citas, juicios y plazos en un calendario, con los festivos de tu zona. Puedes ver también tu calendario de Outlook o Google.' },
     moduloVisible('documentos') && { ruta: '#/e/documentos', sel: hayHerramientasDoc() ? '#main a[href="#/e/documentos/herramientas"]' : '#main .page-head', titulo: 'Documentos', texto: `Guarda fotos y archivos de cada cliente.${funcion('firma') ? ' En la ficha de un documento puedes «Pedir firma»: tu cliente lo firma con el dedo desde el móvil y te llega firmado.' : ''}` },
     hayHerramientasDoc() && herramientas.length && { ruta: '#/e/documentos/herramientas', sel: '#main .hd-grupo', titulo: 'Herramientas de documentos', texto: `Todo lo que puedes hacer con documentos en un sitio: ${lista(herramientas)}.` },
-    moduloVisible('facturas') && { ruta: '#/e/facturas', sel: '#main .page-head .btn.primary, #main .fab', titulo: 'Facturas', texto: `Crea la factura, emítela${funcion('emails') ? ' y envíala por email con el PDF adjunto. Si vence sin pagarse, la reclamas con un clic o dejas que Venia mande los recordatorios' : ' y descárgala en PDF'}.` },
-    moduloVisible('horas') && { ruta: '#/e/horas', sel: '#main .page-head .btn.primary, #main .fab', titulo: 'Horas', texto: `Apunta el tiempo que dedicas a cada asunto${funcion('cronometro') ? ' a mano o con el cronómetro de la ficha del asunto' : ''}, y pásalo a la factura con «Añadir horas pendientes».` },
-    funcion('emails') && { ruta: '#/perfil', sel: '#correo', titulo: 'Conecta tu correo', texto: 'Para enviar facturas y documentos desde tu dirección, conecta aquí tu correo (Gmail, Outlook, IONOS…). Solo se hace una vez.', abrir: 'correo' },
+    moduloVisible('facturas') && { ruta: '#/e/facturas', sel: '#main .page-head .btn.primary, #main .fab', titulo: 'Minutas', texto: `Crea la minuta, emítela${funcion('emails') ? ' y envíala por email con el PDF adjunto. Si vence sin pagarse, la reclamas con un clic o dejas que Venia mande los recordatorios' : ' y descárgala en PDF'}.` },
+    funcion('emails') && { ruta: '#/perfil', sel: '#correo', titulo: 'Conecta tu correo', texto: 'Para enviar minutas y documentos desde tu dirección, conecta aquí tu correo (Gmail, Outlook, IONOS…). Solo se hace una vez.', abrir: 'correo' },
     { ruta: '#/perfil', sel: '#apartados', titulo: 'Elige qué ves', texto: 'En «Apartados visibles» quitas los módulos y funciones que no uses; desaparecen de todo el programa y no se borra nada.' },
     { ruta: '#/perfil', sel: '#dospasos', titulo: 'Seguridad', texto: `En Configuración también puedes ${lista(seguridad)}.` },
     { titulo: '¡Listo!', texto: 'Ya lo conoces todo. Puedes repetir este recorrido cuando quieras desde «Ver el tutorial».' },
@@ -7994,7 +8269,8 @@ async function iniciar() {
   document.addEventListener('click', (ev) => {
     if (ev.target.closest('[data-calcular-plazo]')) dialogoCalculadoraPlazos();
     if (ev.target.closest('[data-buscar]')) dialogoBuscar();
-    if (ev.target.closest('[data-parar-crono]')) pararCronometro();
+    const recargar = ev.target.closest('[data-recargar]');
+    if (recargar) { recargarDatos(recargar); return; }
     const campana = ev.target.closest('[data-campana]');
     if (campana) { abrirAvisos(campana); return; }
     // Clic en un aviso o fuera del panel: se cierra

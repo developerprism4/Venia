@@ -226,8 +226,8 @@ const hooks = {
       if (!merged.factura_id) return;
       const f = await db.get('SELECT cliente_id, expediente_id, estado FROM facturas WHERE id = ? AND user_id = ?', merged.factura_id, userId);
       if (!f) return; // checkRefs dará el error
-      if (f.cliente_id !== merged.cliente_id) throw new HttpError(400, 'La factura elegida es de otro cliente');
-      if (!['Emitida', 'Pagada'].includes(f.estado)) throw new HttpError(400, 'Solo se pueden registrar pagos de facturas emitidas');
+      if (f.cliente_id !== merged.cliente_id) throw new HttpError(400, 'La minuta elegida es de otro cliente');
+      if (!['Emitida', 'Pagada'].includes(f.estado)) throw new HttpError(400, 'Solo se pueden registrar pagos de minutas emitidas');
       if (merged.expediente_id == null && f.expediente_id) data.expediente_id = merged.expediente_id = f.expediente_id;
     },
     async afterSave(row, existing, userId) {
@@ -267,8 +267,8 @@ const hooks = {
         // Factura ya emitida: su contenido queda bloqueado, solo cambia el estado.
         const nuevo = data.estado ?? existing.estado;
         for (const k of Object.keys(data)) delete data[k];
-        if (nuevo === 'Borrador') throw new HttpError(400, 'Una factura emitida no puede volver a borrador. Anúlala y crea una nueva.');
-        if (existing.estado === 'Anulada' && nuevo !== 'Anulada') throw new HttpError(400, 'Una factura anulada no se puede reactivar');
+        if (nuevo === 'Borrador') throw new HttpError(400, 'Una minuta emitida no puede volver a borrador. Anúlala y crea una nueva.');
+        if (existing.estado === 'Anulada' && nuevo !== 'Anulada') throw new HttpError(400, 'Una minuta anulada no se puede reactivar');
         data.estado = nuevo;
         return;
       }
@@ -276,22 +276,22 @@ const hooks = {
       for (const l of lineas) {
         if (!l.gasto_id) continue;
         const g = await db.get('SELECT factura_id FROM gastos WHERE id = ? AND user_id = ?', l.gasto_id, userId);
-        if (!g) throw new HttpError(400, 'Uno de los gastos de la factura no existe');
+        if (!g) throw new HttpError(400, 'Uno de los gastos de la minuta no existe');
         if (g.factura_id && g.factura_id !== existing?.id) {
-          throw new HttpError(400, `El gasto «${l.concepto}» ya está incluido en otra factura`);
+          throw new HttpError(400, `El gasto «${l.concepto}» ya está incluido en otra minuta`);
         }
       }
       for (const l of lineas) {
         if (!l.hora_id) continue;
         const h = await db.get('SELECT factura_id FROM horas WHERE id = ? AND user_id = ?', l.hora_id, userId);
-        if (!h) throw new HttpError(400, 'Uno de los registros de horas de la factura no existe');
-        if (h.factura_id && h.factura_id !== existing?.id) throw new HttpError(400, `Las horas «${l.concepto}» ya están incluidas en otra factura`);
+        if (!h) throw new HttpError(400, 'Uno de los registros de horas de la minuta no existe');
+        if (h.factura_id && h.factura_id !== existing?.id) throw new HttpError(400, `Las horas «${l.concepto}» ya están incluidas en otra minuta`);
       }
       const totales = calcularTotales(merged);
       Object.assign(data, totales);
       Object.assign(merged, totales);
       if (merged.estado !== 'Borrador') {
-        if (!lineas.length) throw new HttpError(400, 'No se puede emitir una factura sin conceptos');
+        if (!lineas.length) throw new HttpError(400, 'No se puede emitir una minuta sin conceptos');
         if (!merged.numero) {
           data.numero = merged.numero = await siguienteNumero('facturas', userId, `${merged.fecha.slice(0, 4)}/`, 4);
         }
@@ -315,7 +315,7 @@ const hooks = {
     },
     async beforeDelete(row, userId) {
       if (row.estado !== 'Borrador') {
-        throw new HttpError(409, 'Solo se pueden borrar borradores. Las facturas emitidas se anulan cambiando su estado.');
+        throw new HttpError(409, 'Solo se pueden borrar borradores. Las minutas emitidas se anulan cambiando su estado.');
       }
       await db.run('UPDATE gastos SET factura_id = NULL WHERE factura_id = ? AND user_id = ?', row.id, userId);
       await db.run('UPDATE horas SET factura_id = NULL WHERE factura_id = ? AND user_id = ?', row.id, userId);
@@ -455,7 +455,7 @@ export async function dependenciasCliente(id, userId) {
 // Borra el cliente y todo lo suyo (documentos y archivos incluidos) en una sola transacción.
 export async function borrarClienteCompleto(id, userId) {
   const documentos = [];
-  const bloqueo = (n) => new HttpError(409, `No se puede borrar: tiene ${n === 1 ? '1 factura emitida' : `${n} facturas emitidas`} (pagada o anulada incluidas) que la ley obliga a conservar.`);
+  const bloqueo = (n) => new HttpError(409, `No se puede borrar: tiene ${n === 1 ? '1 minuta emitida' : `${n} minutas emitidas`} (pagada o anulada incluidas) que la ley obliga a conservar.`);
   // Los recuentos se hacen antes, en paralelo; dentro de la transacción solo se vuelve a comprobar lo legal
   const dep = await dependenciasCliente(id, userId);
   if (dep.facturasConservar) throw bloqueo(dep.facturasConservar);

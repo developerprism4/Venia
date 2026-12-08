@@ -47,12 +47,23 @@
     .error { background: var(--danger-soft); color: var(--danger); border: 1px solid #fecaca; border-radius: var(--radius); padding: 1rem; margin-top: 1rem; }
     .cargando { color: var(--muted); padding: 2rem 0; text-align: center; }
     .privacidad { margin-top: 1.5rem; font-size: .8rem; color: var(--muted); }
+    h2 { font-size: 1rem; margin: 1.5rem 0 .25rem; }
+    .por-enviar { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: .25rem 1rem 1rem; margin-top: 1rem; }
+    .por-enviar h2 { margin-top: .85rem; }
+    .por-enviar ul.lista li { background: var(--bg); border-color: var(--border); }
+    .quitar { flex: none; width: 40px; height: 40px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 1rem; cursor: pointer; }
+    .quitar:hover { background: var(--danger-soft); color: var(--danger); }
+    .ico-doc { width: 40px; height: 40px; display: grid; place-items: center; color: var(--muted); flex: none; }
+    .ico-doc svg { width: 20px; height: 20px; }
+    .btn.enviar { width: 100%; margin-top: 1rem; }
+    .btn:disabled { opacity: .55; cursor: default; }
     @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
   </style>
 </head>
 <body>
   <header class="cab"><div class="despacho" id="despacho">&nbsp;</div><div class="abogado" id="abogado"></div></header>
   <main id="app"><div class="cargando">Cargando…</div></main>
+  <script src="camara.js"></script>
   <script src="subir.js"></script>
 </body>
 </html>

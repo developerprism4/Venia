@@ -4,3 +4,5 @@ data
 *.log
 marca
 scripts
+plantillas/*.doc
+plantillas/*.pdf

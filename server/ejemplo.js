@@ -71,7 +71,7 @@ export async function cargarEjemplo(userId) {
     // Agenda: citas, juicios y plazos repartidos alrededor de hoy
     const citas = [
       ['Reunión para firmar el convenio regulador', 1, '10:00', 0, 0, 'Despacho'],
-      ['Revisión de facturas impagadas', 2, '12:30', 1, 1, 'Videollamada'],
+      ['Revisión de minutas impagadas', 2, '12:30', 1, 1, 'Videollamada'],
       ['Primera reunión: inventario de bienes', 4, '17:00', 3, 4, 'Despacho'],
       ['Preparar declaración', 6, '09:30', 5, 6, 'Despacho'],
       ['Llamada con la gestoría', 9, '16:00', 7, 8, 'Teléfono'],

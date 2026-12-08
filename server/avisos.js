@@ -89,7 +89,7 @@ export async function construirResumen(userId, diasAntelacion = 3, ocultos = [],
     { modulo: 'juicios', titulo: tr('⚖️ Juicios y vistas (próximos 7 días)'), items: juicios.map((j) => ({ fecha: fechaCorta(j.fecha), texto: `${tr(j.tipo)}${exp(j)}${j.juzgado ? ` · ${j.juzgado}` : ''}${j.sala ? ` · ${tr('Sala')} ${j.sala}` : ''}`, marca: etiqueta(j.fecha.slice(0, 10)) })) },
     { modulo: 'citas', titulo: tr('📅 Citas de hoy y mañana'), items: citas.map((c) => ({ fecha: fechaCorta(c.fecha), texto: `${c.titulo}${c.cliente ? ` — ${c.cliente}` : ''}${c.lugar ? ` · ${c.lugar}` : ''}`, marca: etiqueta(c.fecha.slice(0, 10)) })) },
     { modulo: 'documentos', titulo: tr('📎 Documentos que caducan'), items: documentos.map((d) => ({ fecha: fechaCorta(d.caducidad), texto: `${d.nombre} (${tr(d.categoria || 'Documento')}) — ${d.cliente}`, marca: d.caducidad < hoy ? (en ? 'EXPIRED' : 'CADUCADO') : '' })) },
-    { modulo: 'facturas', titulo: tr('🧾 Facturas vencidas sin cobrar'), items: facturas.map((f) => ({ fecha: fechaCorta(f.vencimiento), texto: `${f.numero} — ${f.cliente} · ${dinero(f.a_pagar)}`, marca: '' })) },
+    { modulo: 'facturas', titulo: tr('🧾 Minutas vencidas sin cobrar'), items: facturas.map((f) => ({ fecha: fechaCorta(f.vencimiento), texto: `${f.numero} — ${f.cliente} · ${dinero(f.a_pagar)}`, marca: '' })) },
   ].filter((s) => s.items.length && !ocultos.includes(s.modulo));
 }
 

@@ -82,19 +82,24 @@ export function leerPreferencias(texto) {
     // Ya ha visto (o saltado) el recorrido de bienvenida
     tutorial: !!p.tutorial,
     inactividad: INACTIVIDAD.includes(Number(p.inactividad)) ? Number(p.inactividad) : 30,
+    // Plantillas que el abogado ha desactivado (no salen al generar documentos)
+    // Plantillas exclusivas que el administrador ha dado a esta cuenta (el abogado no puede cambiarlo)
+    plantillas_extra: Array.isArray(p.plantillas_extra) ? [...new Set(p.plantillas_extra.map(String).filter((x) => x.startsWith('base:')))].slice(0, 50) : [],
+    plantillas_off: Array.isArray(p.plantillas_off) ? [...new Set(p.plantillas_off.map(String).filter((x) => x.length <= 60))].slice(0, 500) : [],
     columnas: Object.fromEntries(Object.entries(p.columnas && typeof p.columnas === 'object' ? p.columnas : {})
       .map(([e, l]) => [e, ENTITIES[e] ? columnasValidas(e, l) : null]).filter(([, l]) => l)),
   };
 }
 
 export async function getPerfil(userId) {
-  const u = await db.get(`SELECT ${PERFIL_COLS.join(', ')}, preferencias, foto_v, es_admin FROM usuarios WHERE id = ?`, userId);
+  const u = await db.get(`SELECT ${PERFIL_COLS.join(', ')}, preferencias, foto_v, logo_v, es_admin FROM usuarios WHERE id = ?`, userId);
   if (u) {
     u.preferencias = leerPreferencias(u.preferencias);
     // La app oculta lo que ha quitado el abogado y lo que le ha quitado el administrador
     u.preferencias.ocultos = [...new Set([...u.preferencias.ocultos, ...u.preferencias.bloqueados])];
     u.equipo = await (await import('./despachos.js')).despachoDe(userId);
     u.foto_v = u.foto_v || 0; // 0 = sin foto; si no, versión para que el navegador no use una copia antigua
+    u.logo_v = u.logo_v || 0; // logo del despacho para el membrete (0 = sin logo)
     u.es_admin = !!u.es_admin;
   }
   return u;
@@ -477,6 +482,10 @@ authRouter.put('/preferencias', requireAuth, async (req, res) => {
     p.idioma = body.idioma;
   }
   if ('tutorial' in body) p.tutorial = !!body.tutorial;
+  if ('plantillas_off' in body) {
+    if (!Array.isArray(body.plantillas_off)) throw new HttpError(400, 'Formato de preferencias no válido');
+    p.plantillas_off = [...new Set(body.plantillas_off.map(String).filter((x) => x.length <= 60))].slice(0, 500);
+  }
   if ('inactividad' in body) {
     if (!INACTIVIDAD.includes(Number(body.inactividad))) throw new HttpError(400, 'Tiempo no válido');
     p.inactividad = Number(body.inactividad);
@@ -492,7 +501,7 @@ authRouter.put('/preferencias', requireAuth, async (req, res) => {
       p.columnas[entidad] = l;
     }
   }
-  if (!['ocultos', 'tema', 'idioma', 'columnas', 'tutorial', 'inactividad'].some((k) => k in body)) throw new HttpError(400, 'Formato de preferencias no válido');
+  if (!['ocultos', 'tema', 'idioma', 'columnas', 'tutorial', 'inactividad', 'plantillas_off'].some((k) => k in body)) throw new HttpError(400, 'Formato de preferencias no válido');
   await db.run('UPDATE usuarios SET preferencias = ? WHERE id = ?', JSON.stringify(p), req.user.id);
   res.json(await getPerfil(req.user.id));
 });
@@ -527,6 +536,38 @@ authRouter.put('/foto', requireAuth, async (req, res) => {
 
 authRouter.delete('/foto', requireAuth, async (req, res) => {
   await db.run('UPDATE usuarios SET foto = NULL, foto_v = 0 WHERE id = ?', req.user.id);
+  res.json(await getPerfil(req.user.id));
+});
+
+// Logo del despacho. El navegador lo reduce (como mucho 1200 px de ancho) y lo manda en PNG o JPG.
+const LOGO_MAX = 1024 * 1024;
+export async function logoDe(userId) {
+  const u = await db.get('SELECT logo FROM usuarios WHERE id = ?', userId);
+  const m = /^data:(image\/(?:jpeg|png));base64,(.+)$/.exec(u?.logo || '');
+  return m ? { tipo: m[1], bytes: Buffer.from(m[2], 'base64') } : null;
+}
+
+authRouter.get('/logo', requireAuth, async (req, res) => {
+  const l = await logoDe(req.user.id);
+  if (!l) throw new HttpError(404, 'Sin logo');
+  res.setHeader('Content-Type', l.tipo);
+  res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.send(l.bytes);
+});
+
+authRouter.put('/logo', requireAuth, async (req, res) => {
+  const m = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(String(req.body?.imagen || ''));
+  if (!m) throw new HttpError(400, 'El logo debe ser una imagen JPG o PNG');
+  const bytes = Buffer.from(m[2], 'base64');
+  if (bytes.length > LOGO_MAX) throw new HttpError(413, 'El logo es demasiado grande (máximo 1 MB)');
+  if (!FIRMAS[m[1]](bytes)) throw new HttpError(400, 'El archivo no es una imagen válida');
+  await db.run('UPDATE usuarios SET logo = ?, logo_v = ? WHERE id = ?', `data:${m[1]};base64,${bytes.toString('base64')}`, Date.now(), req.user.id);
+  res.json(await getPerfil(req.user.id));
+});
+
+authRouter.delete('/logo', requireAuth, async (req, res) => {
+  await db.run('UPDATE usuarios SET logo = NULL, logo_v = 0 WHERE id = ?', req.user.id);
   res.json(await getPerfil(req.user.id));
 });
 

@@ -3,7 +3,7 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { db } from './db.js';
 import { getOwned } from './crud.js';
-import { getPerfil } from './auth.js';
+import { getPerfil, logoDe } from './auth.js';
 import { HttpError, fechaCorta, dinero, redondear } from './util.js';
 
 // Las fuentes estándar de PDF solo tienen los caracteres de Windows-1252: el resto se sustituye
@@ -20,14 +20,14 @@ const AZUL = rgb(0.12, 0.23, 0.37);
 
 export async function facturaPdf(userId, facturaId) {
   const f = await getOwned('facturas', facturaId, userId);
-  if (f.estado === 'Borrador') throw new HttpError(400, 'Emite la factura antes de enviarla');
+  if (f.estado === 'Borrador') throw new HttpError(400, 'Emite la minuta antes de enviarla');
   const [u, c, exp] = await Promise.all([
     getPerfil(userId),
     db.get('SELECT * FROM clientes WHERE id = ? AND user_id = ?', f.cliente_id, userId),
     f.expediente_id ? db.get('SELECT * FROM expedientes WHERE id = ? AND user_id = ?', f.expediente_id, userId) : null,
   ]);
   const buffer = await pdfDeFactura({ f, u, c, exp });
-  const nombre = `Factura ${String(f.numero || f.id).replace(/[\\/:*?"<>|]/g, '-')}.pdf`;
+  const nombre = `Minuta ${String(f.numero || f.id).replace(/[\\/:*?"<>|]/g, '-')}.pdf`;
   return { buffer, nombre, factura: f, cliente: c, perfil: u };
 }
 
@@ -37,7 +37,7 @@ export async function pdfDeFactura({ f, u, c, exp }) {
   try { lineas = typeof f.lineas === 'string' ? JSON.parse(f.lineas || '[]') : f.lineas || []; } catch { /* sin conceptos */ }
 
   const pdf = await PDFDocument.create();
-  pdf.setTitle(limpio(`Factura ${f.numero || ''}`));
+  pdf.setTitle(limpio(`Minuta ${f.numero || ''}`));
   pdf.setAuthor(limpio(u.despacho || u.nombre || ''));
   const normal = await pdf.embedFont(StandardFonts.Helvetica);
   const negrita = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -72,7 +72,7 @@ export async function pdfDeFactura({ f, u, c, exp }) {
     page.drawText('ANULADA', { x: 120, y: 380, size: 90, font: negrita, color: rgb(0.85, 0.2, 0.2), opacity: 0.12, rotate: { type: 'degrees', angle: 30 } });
   }
 
-  // Cabecera: emisor a la izquierda, «FACTURA» con número y fechas a la derecha
+  // Cabecera: emisor a la izquierda, «MINUTA» con número y fechas a la derecha
   const emisor = [
     [u.despacho || u.nombre, negrita, 12],
     u.despacho && u.nombre ? [u.nombre] : null,
@@ -82,10 +82,20 @@ export async function pdfDeFactura({ f, u, c, exp }) {
     u.num_colegiado ? [`Colegiado/a n.º ${u.num_colegiado}${u.colegio ? ` · ${u.colegio}` : ''}`] : null,
   ].filter(Boolean);
   let ye = y;
+  // Logo del despacho (si lo tiene) encima de sus datos: como mucho 160 × 55 puntos
+  const logo = u.id ? await logoDe(u.id).catch(() => null) : null;
+  if (logo) {
+    try {
+      const img = logo.tipo === 'image/png' ? await pdf.embedPng(logo.bytes) : await pdf.embedJpg(logo.bytes);
+      const k = Math.min(160 / img.width, 55 / img.height);
+      page.drawImage(img, { x: M, y: ye - img.height * k + 10, width: img.width * k, height: img.height * k });
+      ye -= img.height * k + 8;
+    } catch { /* logo no válido: se sigue sin él */ }
+  }
   for (const [s, font = normal, size = 9.5] of emisor) {
     for (const l of partir(s, ancho * 0.55, size, font)) { texto(l, M, ye, { size, font }); ye -= size + 4; }
   }
-  texto('FACTURA', A4[0] - M, y - 6, { size: 22, font: negrita, color: AZUL, derecha: true });
+  texto('MINUTA', A4[0] - M, y - 6, { size: 22, font: negrita, color: AZUL, derecha: true });
   const datosFactura = [['Número', f.numero || '—'], ['Fecha', fechaCorta(f.fecha)], ...(f.vencimiento ? [['Vencimiento', fechaCorta(f.vencimiento)]] : [])];
   let yd = y - 30;
   for (const [k, v] of datosFactura) {
@@ -151,7 +161,7 @@ export async function pdfDeFactura({ f, u, c, exp }) {
     [`IVA ${num(f.iva)} %`, dinero(f.cuota_iva)],
     ...(f.cuota_irpf ? [[`Retención IRPF ${num(f.irpf)} %`, `-${dinero(f.cuota_irpf)}`]] : []),
     ...(f.suplidos ? [['Suplidos', dinero(f.suplidos)]] : []),
-    ['Total factura', dinero(f.total), true],
+    ['Total minuta', dinero(f.total), true],
     ...(f.provision_aplicada ? [['Provisión de fondos recibida', `-${dinero(f.provision_aplicada)}`], ['Total a pagar', dinero(f.a_pagar), true]] : []),
   ];
   y -= 8;
