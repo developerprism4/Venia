@@ -2133,10 +2133,16 @@ input.fecha-abierta { border-color: var(--primary); box-shadow: 0 0 0 3px var(--
 
 /* ---------------- Generar desde plantilla: datos propios y qué hacer con el documento ---------------- */
 .generar .g-extras { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .6rem .75rem; margin: .25rem 0 .75rem; padding: .75rem; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); }
+.generar .g-extras[hidden] { display: none; }
 .generar .g-extras .campo.full { grid-column: 1 / -1; }
 .generar .g-hecho { margin-top: .75rem; }
 .generar .g-hecho .nota { margin: 0 0 .6rem; }
 .g-acciones { display: flex; flex-wrap: wrap; gap: .5rem; }
+/* «Enviar documentos»: el mismo formulario de generar, dentro de un diálogo */
+.generar.g-dialogo { margin: 0; border: 0; background: none; display: flex; flex-direction: column; gap: .6rem; }
+.generar.g-dialogo .fila, .generar.g-dialogo .g-sombrear, .generar.g-dialogo .g-extras { margin: 0; }
+.generar.g-dialogo .g-hecho { margin: 0; }
+.dlg-enviar-docs .em-de { margin-bottom: -.2rem !important; }
 
 /* ---------------- Plantillas: activas, desactivadas y exclusivas ---------------- */
 .plantilla-item.inactiva .item-texto { color: var(--muted); }

@@ -3152,27 +3152,32 @@ function bloqueDocumentos(filas, D, { clienteId, expedienteId = null, mostrarAsu
     ${moduloVisible('plantillas') && clienteId ? `<details class="generar" data-cliente="${clienteId}" data-cliente-nombre="${esc(D.clientes.find((x) => x.id === clienteId)?.nombre || '')}">
       <summary>${ico('file-pen-line')}Generar documento desde plantilla${ico('chevron-right', 'sm')}</summary>
       <div class="cuerpo">
-        <div class="fila">
-          <select data-g-plantilla aria-label="Plantilla"><option value="">Cargando plantillas…</option></select>
-          <select data-g-asunto aria-label="Asunto"><option value="">Sin asunto</option>${exps.map((x) => `<option value="${x.id}" data-numero="${esc(x.numero || '')}" data-honorarios="${x.honorarios ?? ''}" ${x.id === expedienteId ? 'selected' : ''}>${esc(nombre('expedientes', x))}</option>`).join('')}</select>
-        </div>
-        <div class="fila g-salida">
-          <label class="g-nombre"><span>Nombre del archivo</span><input type="text" data-g-nombre maxlength="150" autocomplete="off" spellcheck="false"></label>
-          <div class="g-formato">
-            <span>Formato</span>
-            <div class="segmentado" role="group" aria-label="Formato">
-              <button type="button" class="seg-opcion" data-g-formato="docx" aria-pressed="true">${ico('file-text', 'sm')}Word</button>
-              <button type="button" class="seg-opcion" data-g-formato="pdf" aria-pressed="false">${ico('file', 'sm')}PDF</button>
-            </div>
-          </div>
-          <button class="btn primary" data-g-btn type="button">${ico('download')}Generar Word</button>
-        </div>
-        <div class="g-extras" data-g-extras hidden></div>
-        <label class="check g-sombrear"><input type="checkbox" data-g-sombrear> Tapar los datos sensibles <span class="muted">(se sustituyen por una barra negra y no quedan en el archivo: nombre, DNI/NIE/CIF, dirección, email y teléfono del cliente; juzgado, nº de procedimiento y parte contraria)</span></label>
+        ${camposGenerar({ exps, expedienteId })}
         <small class="muted">El documento queda guardado en la documentación del cliente${expedienteId ? ' y de este asunto' : ''}; después eliges si descargarlo o enviárselo. <a href="#/plantillas">Gestionar plantillas</a></small>
         <div class="g-hecho" data-g-hecho hidden></div>
       </div>
     </details>` : ''}`;
+}
+
+// Campos para generar un documento desde una plantilla: plantilla, asunto, nombre del archivo, formato,
+// datos propios de la plantilla y tapar datos. Los usan «Documentos» de las fichas y «Enviar documentos».
+function camposGenerar({ exps, expedienteId = null, formato = 'docx', conBoton = true }) {
+  const opcion = (f, icono, texto) => `<button type="button" class="seg-opcion" data-g-formato="${f}" aria-pressed="${f === formato}">${ico(icono, 'sm')}${texto}</button>`;
+  return `
+    <div class="fila">
+      <select data-g-plantilla aria-label="Plantilla"><option value="">Cargando plantillas…</option></select>
+      <select data-g-asunto aria-label="Asunto"><option value="">Sin asunto</option>${exps.map((x) => `<option value="${x.id}" data-numero="${esc(x.numero || '')}" data-honorarios="${x.honorarios ?? ''}" ${x.id === expedienteId ? 'selected' : ''}>${esc(nombre('expedientes', x))}</option>`).join('')}</select>
+    </div>
+    <div class="fila g-salida">
+      <label class="g-nombre"><span>Nombre del archivo</span><input type="text" data-g-nombre maxlength="150" autocomplete="off" spellcheck="false"></label>
+      <div class="g-formato">
+        <span>Formato</span>
+        <div class="segmentado" role="group" aria-label="Formato">${opcion('docx', 'file-text', 'Word')}${opcion('pdf', 'file', 'PDF')}</div>
+      </div>
+      ${conBoton ? `<button class="btn primary" data-g-btn type="button">${ico('download')}Generar Word</button>` : ''}
+    </div>
+    <div class="g-extras" data-g-extras hidden></div>
+    <label class="check g-sombrear"><input type="checkbox" data-g-sombrear> Tapar los datos sensibles <span class="muted">(se sustituyen por una barra negra y no quedan en el archivo: nombre, DNI/NIE/CIF, dirección, email y teléfono del cliente; juzgado, nº de procedimiento y parte contraria)</span></label>`;
 }
 
 const PLURAL_CORTO = { contactos: 'contactos', provisiones: 'provisiones de fondos' };
@@ -3278,7 +3283,7 @@ function vistaPorAsuntos(D, c, abierto) {
           ${barraEstadoAsunto(D, x)}
           <div class="asunto-cabecera">
             ${datos.length ? `<dl class="ficha">${datos.map((f) => `<div><dt>${esc(f.label)}</dt><dd>${fmtValor(f, x[f.name], D)}</dd></div>`).join('')}</dl>` : '<span class="muted">Sin datos del procedimiento todavía.</span>'}
-            <div class="acciones"><a class="btn small" href="#/e/expedientes/${x.id}">${ico('external-link', 'sm')}Abrir asunto</a><a class="btn small" href="#/e/expedientes/${x.id}/editar?volver=${encodeURIComponent(volver(x.id))}">${ico('pencil', 'sm')}Editar</a></div>
+            <div class="acciones">${moduloVisible('plantillas') ? `<button type="button" class="btn small" data-enviar-docs data-asunto="${x.id}">${ico('file-pen-line', 'sm')}Enviar documentos</button>` : ''}<a class="btn small" href="#/e/expedientes/${x.id}">${ico('external-link', 'sm')}Abrir asunto</a><a class="btn small" href="#/e/expedientes/${x.id}/editar?volver=${encodeURIComponent(volver(x.id))}">${ico('pencil', 'sm')}Editar</a></div>
           </div>
           ${verDocs ? seccionRelacionada(D, 'expedientes', x, 'documentos', { volver: volver(x.id) }) : ''}
           ${resumenEconomico(D, 'expedientes', x)}
@@ -4712,6 +4717,10 @@ async function vistaFicha(el, e, id, q = {}) {
       acciones.push(`<button class="btn" data-email-factura="recordatorio">${ico('mail')}Reclamar pago</button>`);
     }
   }
+  // Generar un documento desde una plantilla activa, guardarlo y enviarlo
+  if ((e === 'clientes' || (e === 'expedientes' && r.cliente_id)) && moduloVisible('plantillas')) {
+    acciones.push(`<button class="btn primary" data-enviar-docs ${e === 'expedientes' ? `data-asunto="${r.id}"` : ''}>${ico('file-pen-line')}Enviar documentos</button>`);
+  }
   if (e === 'clientes') {
     if (funcion('emails')) acciones.push(`<button class="btn" data-email-cliente>${ico('send')}Enviar email</button>`);
     if (funcion('pedir-documentos', 'documentos')) acciones.push(`<button class="btn" data-pedir-docs>${ico('upload')}Pedir documentos</button>`);
@@ -4861,6 +4870,12 @@ async function vistaFicha(el, e, id, q = {}) {
   for (const b of $$('[data-email-factura]', el)) b.onclick = () => dialogoEmail({ tipo: b.dataset.emailFactura, facturaId: r.id, alTerminar: tras });
   const bEmailCli = $('[data-email-cliente]', el);
   if (bEmailCli) bEmailCli.onclick = () => dialogoEmail({ tipo: 'documentos', clienteId: r.id, alTerminar: tras });
+  for (const b of $$('[data-enviar-docs]', el)) {
+    b.onclick = () => dialogoEnviarDocumentos({
+      clienteId: e === 'clientes' ? r.id : r.cliente_id, expedienteId: Number(b.dataset.asunto) || null,
+      plantillas: plantillas || [], alTerminar: () => render({ mantenerScroll: true }),
+    });
+  }
   const bEmailDoc = $('[data-email-doc]', el);
   if (bEmailDoc) bEmailDoc.onclick = () => dialogoEmail({ tipo: 'documentos', clienteId: r.cliente_id, documentos: [r.id], alTerminar: tras });
   const bNota = $('[data-nota-entregada]', el);
@@ -4935,9 +4950,12 @@ async function vistaFicha(el, e, id, q = {}) {
 // Activa cada bloque «Generar documento desde plantilla» de la pantalla (puede haber uno por asunto).
 // Solo salen las plantillas activas. Las de membrete piden sus datos (importe, trabajos…). Al terminar se elige
 // qué hacer con el documento: descargarlo, mandarlo por email o por WhatsApp.
-function prepararGenerar(el, todas) {
+// opts.alGenerar(doc): aviso de que se ha guardado un documento nuevo
+let nGenerar = 0;
+function prepararGenerar(el, todas, { alGenerar } = {}) {
   const plantillas = todas.filter((p) => p.activa !== false);
   for (const bloque of $$('.generar[data-cliente]', el)) {
+    const uid = ++nGenerar;
     const sel = $('[data-g-plantilla]', bloque);
     const btn = $('[data-g-btn]', bloque);
     sel.innerHTML = plantillas.length
@@ -4948,7 +4966,8 @@ function prepararGenerar(el, todas) {
     const campoNombre = $('[data-g-nombre]', bloque);
     const cajaExtras = $('[data-g-extras]', bloque);
     const hecho = $('[data-g-hecho]', bloque);
-    let formato = 'docx';
+    let formato = $('[data-g-formato][aria-pressed="true"]', bloque)?.dataset.gFormato || 'docx';
+    if (!plantillas.length) btn.disabled = true;
     const actual = () => plantillas.find((p) => p.id === sel.value);
     const textoBoton = () => `${ico('file-pen-line')}${t('Generar')} ${formato === 'pdf' ? 'PDF' : 'Word'}`;
     btn.innerHTML = textoBoton();
@@ -4971,7 +4990,7 @@ function prepararGenerar(el, todas) {
       const ex = actual()?.extras || [];
       cajaExtras.hidden = !ex.length;
       cajaExtras.innerHTML = ex.map((x) => {
-        const id = `gx_${bloque.dataset.cliente}_${x.name}`;
+        const id = `gx_${uid}_${x.name}`;
         const ph = x.default === '@motivo' ? t('Si lo dejas vacío: «para el asunto …» con su título, procedimiento y juzgado') : x.placeholder || '';
         const campo = x.type === 'textarea'
           ? `<textarea id="${id}" data-extra="${x.name}" rows="3" placeholder="${esc(ph)}">${esc(valorExtra(x))}</textarea>`
@@ -5007,12 +5026,15 @@ function prepararGenerar(el, todas) {
       btn.disabled = true;
       btn.innerHTML = `${ico('file-pen-line')}${formato === 'pdf' ? t('Creando PDF…') : t('Generando…')}`;
       try {
+        const clienteId = Number(bloque.dataset.cliente);
+        const expedienteId = Number(asunto.value) || null;
         const doc = await api(`/plantillas/${encodeURIComponent(sel.value)}/generar`, {
           method: 'POST',
-          body: { cliente_id: Number(bloque.dataset.cliente), expediente_id: asunto.value || null, sombrear: tapar.checked, formato, nombre: campoNombre.value.trim() || propuesto(), extras },
+          body: { cliente_id: clienteId, expediente_id: expedienteId, sombrear: tapar.checked, formato, nombre: campoNombre.value.trim() || propuesto(), extras },
         });
         invalidar('documentos', 'expedientes');
-        mostrarGenerado(hecho, doc, Number(bloque.dataset.cliente));
+        alGenerar?.(doc);
+        await mostrarGenerado(hecho, doc, clienteId, expedienteId);
       } catch (err) {
         toast(err.message, 'error');
       } finally {
@@ -5023,8 +5045,55 @@ function prepararGenerar(el, todas) {
   }
 }
 
+// «Enviar documentos» (fichas de cliente y de asunto): se elige una plantilla activa, se genera con los datos del
+// cliente y del asunto y queda guardada en su documentación. Después se envía como cualquier documento: email,
+// WhatsApp o descarga (cada uno con su propio toque: compartir en el móvil lo necesita).
+async function dialogoEnviarDocumentos({ clienteId, expedienteId = null, plantillas, alTerminar }) {
+  let D;
+  try {
+    [D, plantillas] = await Promise.all([datos(), plantillas?.length ? plantillas : api('/plantillas')]);
+  } catch (err) {
+    return toast(err.message, 'error');
+  }
+  const cliente = D.clientes.find((c) => c.id === clienteId);
+  if (!cliente) return toast('Cliente no encontrado', 'error');
+  const exps = D.expedientes.filter((x) => x.cliente_id === clienteId);
+  let generado = false;
+  const dlg = document.createElement('dialog');
+  dlg.className = 'dialogo dlg-email dlg-enviar-docs';
+  dlg.setAttribute('aria-labelledby', 'dlgTitulo');
+  dlg.innerHTML = `
+    <form novalidate>
+      <h2 id="dlgTitulo" class="dlg-neutro">${ico('file-pen-line')}${t('Enviar documentos')}</h2>
+      <p class="muted em-de">${esc(cliente.nombre)}</p>
+      <div class="generar g-dialogo" data-cliente="${cliente.id}" data-cliente-nombre="${esc(cliente.nombre)}">
+        ${camposGenerar({ exps, expedienteId, formato: 'pdf', conBoton: false })}
+        <small class="muted">${exps.length ? 'Se rellena con los datos del cliente y del asunto, y queda guardado en su documentación.' : 'Se rellena con los datos del cliente y queda guardado en su documentación.'} <a href="#/plantillas">Gestionar plantillas</a></small>
+        <div class="g-hecho" data-g-hecho hidden></div>
+        <div class="dialogo-acciones">
+          <button type="button" class="btn" data-cancelar>Cerrar</button>
+          <button type="button" class="btn primary" data-g-btn>Generar</button>
+        </div>
+      </div>
+    </form>`;
+  document.body.append(dlg);
+  $('form', dlg).onsubmit = (ev) => ev.preventDefault();
+  $('[data-cancelar]', dlg).onclick = () => dlg.close();
+  // Los enlaces de la app («Gestionar plantillas», «Ver el documento») llevan a otra pantalla: se cierra
+  dlg.addEventListener('click', (ev) => {
+    if (ev.target === dlg || ev.target.closest('a[href^="#"]')) dlg.close();
+  });
+  dlg.addEventListener('close', () => {
+    dlg.remove();
+    if (generado) alTerminar?.();
+  });
+  prepararGenerar(dlg, plantillas, { alGenerar: () => { generado = true; } });
+  dlg.showModal();
+  $('[data-g-plantilla]', dlg).focus();
+}
+
 // Documento recién generado: descargar, email o WhatsApp
-async function mostrarGenerado(caja, doc, clienteId) {
+async function mostrarGenerado(caja, doc, clienteId, expedienteId = null) {
   const D = await datos();
   const cliente = D.clientes.find((c) => c.id === clienteId) || {};
   caja.hidden = false;
@@ -5037,7 +5106,7 @@ async function mostrarGenerado(caja, doc, clienteId) {
       <a class="btn ghost" href="#/e/documentos/${doc.id}">${ico('external-link')}Ver el documento</a>
     </div>`;
   const bEmail = $('[data-g-email]', caja);
-  if (bEmail) bEmail.onclick = () => dialogoEmail({ tipo: 'documentos', clienteId, documentos: [doc.id], alTerminar: () => toast('Documento enviado') });
+  if (bEmail) bEmail.onclick = () => dialogoEmail({ tipo: 'documentos', clienteId, expedienteId, documentos: [doc.id], alTerminar: () => toast('Documento enviado') });
   $('[data-g-whatsapp]', caja).onclick = (ev) => enviarPorWhatsApp(doc, cliente, ev.currentTarget);
   caja.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
@@ -7511,7 +7580,7 @@ async function vistaPerfil(el, q = {}) {
 // Salen del correo del propio abogado (Configuración → Correo). tipo: 'documentos' | 'factura' | 'recordatorio'.
 const LIMITE_ADJUNTOS = { smtp: 18, microsoft: 30 }; // MB, igual que en server/correo.js
 
-async function dialogoEmail({ tipo, clienteId, facturaId, documentos = [], alTerminar }) {
+async function dialogoEmail({ tipo, clienteId, expedienteId = null, facturaId, documentos = [], alTerminar }) {
   let correo;
   let b;
   let D;
@@ -7599,7 +7668,7 @@ async function dialogoEmail({ tipo, clienteId, facturaId, documentos = [], alTer
       const r = await api('/correo/enviar', {
         method: 'POST',
         body: {
-          tipo, factura_id: facturaId || null, cliente_id: b.cliente_id, expediente_id: b.expediente_id,
+          tipo, factura_id: facturaId || null, cliente_id: b.cliente_id, expediente_id: b.expediente_id ?? expedienteId,
           para: $('#emPara', dlg).value, cc: $('#emCc', dlg).value, asunto: $('#emAsunto', dlg).value, mensaje: $('#emMensaje', dlg).value,
           documentos: $$('.em-lista input:checked', dlg).map((i) => Number(i.value)), copia: $('#emCopia', dlg).checked,
         },

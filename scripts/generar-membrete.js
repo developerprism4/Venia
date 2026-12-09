@@ -1,6 +1,6 @@
 // Crea las plantillas de serie con membrete (plantillas/minuta.docx, provision-fondos.docx, nota-honorarios.docx).
 // Formato de las cartas del despacho: arriba, un hueco para el logo (lo pone el abogado en «Imágenes de cabecera
-// y pie»; queda 2 cm metido en el margen izquierdo), texto en
+// y pie»; queda a 2 cm del borde), texto en
 // Times New Roman justificado y, al pie, centradas, las direcciones, el teléfono y el email.
 // Los marcadores {asi} los rellena server/plantillas.js. Uso: node scripts/generar-membrete.js
 import PizZip from 'pizzip';
@@ -10,6 +10,12 @@ import { fileURLToPath } from 'node:url';
 
 const DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'plantillas');
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
+// Márgenes de la hoja (en twips; 567 = 1 cm): 3 cm a cada lado, como las cartas del despacho
+const MARGEN_IZQ = 1701;
+const MARGEN_DCH = 1701;
+const ANCHO_TEXTO = 11906 - MARGEN_IZQ - MARGEN_DCH;
+// El logo queda a 2 cm del borde: su hueco se mete en el margen izquierdo
+const LOGO_DESDE_BORDE = 1134;
 const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // Texto con trozos en negrita: «**Cliente:** {cliente_nombre}». Los tabuladores (\t) se respetan.
@@ -28,10 +34,10 @@ function p(texto, { jc = 'both', antes = 0, despues = 200, sangria = 0, primera 
 // Marcador de sección ({#x} / {/x}) solo en su párrafo: docxtemplater quita el párrafo entero
 const marca = (t) => `<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><w:t>${t}</w:t></w:r></w:p>`;
 
-// ----- Membrete: la cabecera es solo un párrafo vacío, el hueco del logo (2 cm metido en el margen); el pie lleva
+// ----- Membrete: la cabecera es solo un párrafo vacío, el hueco del logo (a 2 cm del borde); el pie lleva
 // las líneas de contacto del abogado -----
 const CABECERA = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:hdr ${NS}><w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:ind w:left="-1134"/></w:pPr></w:p></w:hdr>`;
+<w:hdr ${NS}><w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:ind w:left="${LOGO_DESDE_BORDE - MARGEN_IZQ}"/></w:pPr></w:p></w:hdr>`;
 const PIE = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:ftr ${NS}>${marca('{#pie_lineas}')}${p('{.}', { jc: 'center', despues: 0, sz: 16, font: 'Calibri' })}${marca('{/pie_lineas}')}</w:ftr>`;
 
@@ -50,7 +56,7 @@ function docx(cuerpo) {
   z.file('word/header1.xml', CABECERA);
   z.file('word/footer1.xml', PIE);
   z.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document ${NS}><w:body>${cuerpo}<w:sectPr><w:headerReference w:type="default" r:id="rId3"/><w:footerReference w:type="default" r:id="rId4"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="2835" w:right="1701" w:bottom="2268" w:left="2268" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>`);
+<w:document ${NS}><w:body>${cuerpo}<w:sectPr><w:headerReference w:type="default" r:id="rId3"/><w:footerReference w:type="default" r:id="rId4"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="2835" w:right="${MARGEN_DCH}" w:bottom="2268" w:left="${MARGEN_IZQ}" w:header="567" w:footer="567" w:gutter="0"/></w:sectPr></w:body></w:document>`);
   return z.generate({ type: 'nodebuffer', compression: 'DEFLATE' });
 }
 
@@ -59,7 +65,7 @@ const firma = p('{ciudad_fecha}', { jc: 'center', antes: 240 });
 // Minuta con el mismo aire que la carta de provisión de fondos: Times 12 justificado, encabezado en
 // mayúsculas, datos del cliente y del asunto, importes con puntos de relleno hasta el margen derecho,
 // la cuenta para el ingreso y la ciudad y fecha centradas.
-const MARGEN_DCHO = [[7937, 'right', 'dot']];
+const MARGEN_DCHO = [[ANCHO_TEXTO, 'right', 'dot']];
 const minuta = docx([
   p('MINUTA DE HONORARIOS PROFESIONALES DEL ABOGADO {abogado_nombre_mayus}{colegiado_texto}. DNI: {abogado_nif}. Nº {minuta_numero}', { antes: 240, despues: 360 }),
   p('Cliente: {cliente_nombre_mayus}', { despues: 0 }),

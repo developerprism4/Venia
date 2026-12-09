@@ -863,6 +863,9 @@ export const EN = {
 
   // Generar desde plantilla
   'No hay plantillas activas': 'No templates turned on', 'Generar': 'Generate', 'Word': 'Word',
+  'Enviar documentos': 'Send documents', 'Cliente no encontrado': 'Client not found',
+  'Se rellena con los datos del cliente y del asunto, y queda guardado en su documentación.': "It is filled in with the client's and the matter's details, and saved in their documents.",
+  'Se rellena con los datos del cliente y queda guardado en su documentación.': "It is filled in with the client's details and saved in their documents.",
   'Está guardado en su documentación. ¿Qué quieres hacer con él?': 'It is saved in their documents. What do you want to do with it?',
   'Enviar por WhatsApp': 'Send by WhatsApp', 'Ver el documento': 'View document', 'Documento enviado': 'Document sent',
   'El documento queda guardado en la documentación del cliente y de este asunto; después eliges si descargarlo o enviárselo.': "The document is saved in the client's and this matter's documents; then you choose whether to download it or send it.",
