@@ -49,7 +49,9 @@ app.use('/api', (req, _res, next) => {
 // El texto de un PDF largo para pasarlo a Word puede ocupar más: solo esa ruta admite hasta 15 MB
 const jsonNormal = express.json({ limit: '2mb' });
 const jsonGrande = express.json({ limit: '15mb' });
-app.use((req, res, next) => (req.path === '/api/convertir/a-word' ? jsonGrande : jsonNormal)(req, res, next));
+// Las imágenes de cabecera y pie de las plantillas (dos de hasta 1 MB cada una, en base64)
+const jsonImagenes = express.json({ limit: '4mb' });
+app.use((req, res, next) => (req.path === '/api/convertir/a-word' ? jsonGrande : req.path === '/api/plantillas/franjas' ? jsonImagenes : jsonNormal)(req, res, next));
 
 app.use('/api/auth', authRouter);
 // Sin sesión: lo que llega desde la web de presentación (Solicitar demo)

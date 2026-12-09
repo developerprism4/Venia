@@ -321,7 +321,7 @@ export async function abrirDocx(bytes, opciones = {}) {
   const JSZip = await cargarJSZip();
   let zip;
   try { zip = await JSZip.loadAsync(bytes); } catch { throw new Error('El archivo no es un documento Word (.docx) válido'); }
-  const { contenedor, membrete = null } = opciones;
+  const { contenedor, membrete = null, franjas = null } = opciones;
 
   // Partes del paquete
   const raiz = await leerRels(zip, '_rels/.rels');
@@ -635,6 +635,38 @@ export async function abrirDocx(bytes, opciones = {}) {
   }
   const textos = (el) => { const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const out = []; while (w.nextNode()) out.push(w.currentNode); return out; };
 
+  // Imágenes de cabecera y pie del abogado (se ponen al generar el documento; aquí solo se ven).
+  // franjas = { sup, inf }: { src, alinear: izquierda|centro|derecha|completa, ancho (cm), w, h }
+  function pintarFranjas() {
+    if (!franjas) return;
+    for (const [zona, destino] of [['sup', cab], ['inf', pie]]) {
+      const f = franjas[zona];
+      if (!f?.src) continue;
+      const img = new Image();
+      img.src = f.src;
+      img.alt = '';
+      img.draggable = false;
+      img.className = 'dx-franja';
+      img.dataset.franja = zona;
+      const ratio = (Number(f.h) || 1) / (Number(f.w) || 1);
+      if (f.alinear === 'completa') {
+        // De borde a borde de la página, pegada arriba o abajo y detrás del texto
+        img.classList.add('dx-franja-completa', zona === 'sup' ? 'dx-franja-arriba' : 'dx-franja-abajo');
+        img.style.cssText = `width:${ancho}px;height:${r1(ancho * ratio)}px;left:${-m.izq}px`;
+        destino.prepend(img);
+        continue;
+      }
+      const util = ancho - m.izq - m.dch;
+      let w = Math.min(((Number(f.ancho) || 6) / 2.54) * 96, util);
+      const maxAlto = (7 / 2.54) * 96;
+      if (w * ratio > maxAlto) w = maxAlto / ratio;
+      img.style.cssText = `width:${r1(w)}px;height:${r1(w * ratio)}px`;
+      const p = h('div', 'dx-franja-p', `text-align:${{ izquierda: 'left', derecha: 'right' }[f.alinear] || 'center'}`);
+      p.append(img);
+      if (zona === 'sup') destino.prepend(p); else destino.append(p);
+    }
+  }
+
   // ---------- Hoja ----------
   const sect = [...cuerpoXml.children].reverse().find((c) => c.nodeName === 'w:sectPr') || null;
   const pg = hijo(sect, 'w:pgSz');
@@ -673,6 +705,7 @@ export async function abrirDocx(bytes, opciones = {}) {
     aplicarMembrete(destino);
   }
   await Promise.all([pintarZona('cab', cab), pintarZona('pie', pie)]);
+  pintarFranjas();
   pintarBloques(cuerpoXml, cuerpo, { editable, rels: relsDoc });
   hoja.append(cab, cuerpo, pie);
   contenedor.replaceChildren(hoja);
@@ -734,7 +767,8 @@ export async function abrirDocx(bytes, opciones = {}) {
           const ref = pagina ? ancho : anchoCol;
           x = (pagina ? -m.izq : 0) + (d.halign === 'center' ? (ref - w) / 2 : d.halign === 'right' ? ref - w : 0);
         }
-        const pTop = (pr.top - hr.top) / escala;
+        const desfase = img.closest('.dx-pie') ? Math.max(0, hr.height / escala - alto) : 0;
+        const pTop = (pr.top - hr.top) / escala - desfase;
         const desdePagina = d.vrel === 'page';
         const desdeMargen = d.vrel === 'margin' || d.vrel === 'topMargin';
         const base = desdePagina ? -pTop : desdeMargen ? m.arriba - pTop : 0;

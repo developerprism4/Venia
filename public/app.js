@@ -5779,7 +5779,7 @@ async function vistaSubida(el, q) {
 
 // ===================== Plantillas =====================
 async function vistaPlantillas(el) {
-  const [plantillas, marcadores] = await Promise.all([api('/plantillas'), api('/plantillas/marcadores')]);
+  const [plantillas, marcadores, franjas] = await Promise.all([api('/plantillas'), api('/plantillas/marcadores'), api('/plantillas/franjas')]);
   const categorias = campo('documentos', 'categoria').options;
   el.innerHTML = `
     <div class="page-head"><div><h1>${ico('file-pen-line')}Plantillas</h1><div class="sub">Documentos que se rellenan con los datos del cliente y del asunto, en Word o en PDF. Se generan desde la ficha de cada cliente o asunto, en «Documentos». Las desactivadas no salen al generar.</div></div></div>
@@ -5799,6 +5799,7 @@ async function vistaPlantillas(el) {
         </div>`), 'No hay plantillas.')}
       ${plantillas.some((p) => p.membrete) ? `<p class="nota" style="margin:1rem 0 0">${ico('image', 'sm')}<span>Las plantillas con membrete llevan tu logo y tu pie de página. Se cambian en <a href="#/perfil?seccion=despacho">Configuración → Datos del despacho</a>.</span></p>` : ''}
       <p class="nota" style="margin:1rem 0 0">${ico('triangle-alert', 'sm')}<span>Las plantillas de serie son modelos orientativos: revísalas y adáptalas. Para personalizar una, pulsa «Editar»: se guarda como plantilla propia y la de serie se desactiva. También puedes descargarla, cambiarla en Word y subirla.</span></p>`)}
+    ${plegable('pl-franjas', 'Imágenes de cabecera y pie', 'image', resumenFranjas(franjas, plantillas), htmlFranjas(plantillas))}
     ${plegable('pl-subir', 'Subir plantilla propia', 'upload', 'Un archivo Word (.docx) con marcadores', `
       <form class="formulario" id="fPlantilla" novalidate>
         <div class="campo full"><span class="etiqueta-campo">Archivo Word (.docx) *</span>${campoSubida({ id: 'pArchivo', accept: '.docx', titulo: 'Elige un archivo Word', pista: 'o arrástralo aquí · .docx' })}</div>
@@ -5816,6 +5817,8 @@ async function vistaPlantillas(el) {
     </div>`;
   // Recuerda qué apartados están abiertos (subir una plantilla repinta la vista)
   for (const d of $$('details.plegable', el)) d.addEventListener('toggle', () => (d.open ? CONFIG_ABIERTAS.add(d.id) : CONFIG_ABIERTAS.delete(d.id)));
+
+  prepararFranjas($('#pl-franjas', el), plantillas, franjas);
 
   // Activar o desactivar: se guarda en las preferencias del abogado
   for (const c of $$('[data-activa]', el)) {
@@ -5869,6 +5872,179 @@ async function vistaPlantillas(el) {
   };
 }
 
+// ----- Imágenes de cabecera y pie -----
+// Una imagen arriba y otra abajo (un logo, un membrete, una franja de color) que se añaden al generar los
+// documentos de todas las plantillas o de las que se elijan. Los archivos de las plantillas no se cambian.
+const FRANJA_POS = [['izquierda', 'Izquierda'], ['centro', 'Centro'], ['derecha', 'Derecha'], ['completa', 'De borde a borde']];
+const franjaSrc = (zona, z) => z && (z.imagen || `/api/plantillas/franjas/${zona}?v=${z.v}`);
+const franjasEnPlantilla = (f, id) => !!(f && (f.sup || f.inf) && (f.todas || f.plantillas.includes(String(id))));
+
+function resumenFranjas(f, plantillas) {
+  if (!f.sup && !f.inf) return 'Sin imágenes';
+  const que = f.sup && f.inf ? 'Arriba y abajo' : f.sup ? 'Arriba' : 'Abajo';
+  const n = plantillas.filter((p) => franjasEnPlantilla(f, p.id)).length;
+  return `${que} · ${f.todas ? 'en todas las plantillas' : `en ${n} de ${plantillas.length} plantillas`}`;
+}
+
+function htmlFranjas(plantillas) {
+  const zona = (z, titulo, pista) => `
+    <div class="franja-zona" data-zona="${z}">
+      <div class="franja-titulo"><strong>${titulo}</strong><small>${pista}</small></div>
+      <div class="franja-img" data-img></div>
+      <div class="franja-botones">
+        <button type="button" class="btn small" data-elegir>${ico('image-plus', 'sm')}<span data-elegir-txt>Elegir imagen</span></button>
+        <button type="button" class="btn small danger" data-quitar>${ico('trash-2', 'sm')}Quitar</button>
+        <input type="file" accept="image/png,image/jpeg" hidden data-archivo>
+      </div>
+      <div class="franja-opciones" data-opciones>
+        <div class="segmentado franja-pos" role="group" aria-label="${esc(t('Posición de la imagen'))}">
+          ${FRANJA_POS.map(([v, txt]) => `<button type="button" class="seg-opcion" data-alinear="${v}" aria-pressed="false">${txt}</button>`).join('')}
+        </div>
+        <label class="franja-ancho">Ancho <input type="range" min="1" max="15" step="0.5" data-ancho><output data-ancho-txt></output></label>
+      </div>
+    </div>`;
+  return `
+    <p class="muted" style="margin-top:0">Pon una imagen arriba (tu logo o un membrete) y otra abajo, y elige en qué plantillas salen. Se añaden al generar cada documento: las plantillas no se cambian y, si cambias la imagen, sale la nueva en todas.</p>
+    <div class="franjas">
+      <div class="franjas-zonas">${zona('sup', 'Arriba', 'En la cabecera de cada página')}${zona('inf', 'Abajo', 'En el pie de cada página')}</div>
+      <figure class="franjas-muestra" aria-hidden="true">
+        <div class="franjas-hoja" data-hoja><span class="franjas-lineas"></span></div>
+        <figcaption>Vista aproximada</figcaption>
+      </figure>
+    </div>
+    <fieldset class="franjas-donde">
+      <legend>En qué plantillas</legend>
+      <label class="check"><input type="radio" name="frDonde" value="todas"> En todas, también en las que añadas después</label>
+      <label class="check"><input type="radio" name="frDonde" value="elegir"> Solo en las que elija</label>
+      <div class="franjas-lista" data-lista>
+        <div class="franjas-lista-acciones"><button type="button" class="btn small" data-marcar="1">Marcar todas</button><button type="button" class="btn small" data-marcar="0">Ninguna</button></div>
+        ${plantillas.map((p) => `<label class="check"><input type="checkbox" value="${esc(p.id)}" data-plantilla> <span>${esc(p.nombre)}${p.membrete ? ` <span class="muted">· ya lleva tu logo arriba</span>` : ''}${p.activa ? '' : ` <span class="muted">· desactivada</span>`}</span></label>`).join('')}
+      </div>
+    </fieldset>
+    <div class="form-acciones"><button type="button" class="btn primary" data-guardar>${ico('save', 'sm')}Guardar imágenes</button></div>`;
+}
+
+function prepararFranjas(raiz, plantillas, inicial) {
+  if (!raiz) return;
+  const copia = (z) => z && { ...z };
+  // Sin nada guardado: «solo en las que elija», con las que no llevan ya el logo del membrete
+  const nuevo = !inicial.sup && !inicial.inf && inicial.todas && !inicial.plantillas.length;
+  const est = {
+    sup: copia(inicial.sup), inf: copia(inicial.inf),
+    todas: nuevo ? false : inicial.todas,
+    plantillas: new Set(nuevo ? plantillas.filter((p) => !p.membrete).map((p) => p.id) : inicial.plantillas),
+  };
+  const cm = (v) => `${String(v).replace('.', ',')} cm`;
+  const muestra = $('[data-hoja]', raiz);
+
+  function pintarMuestra() {
+    for (const i of $$('img', muestra)) i.remove();
+    for (const zona of ['sup', 'inf']) {
+      const z = est[zona];
+      if (!z) continue;
+      const img = document.createElement('img');
+      img.src = franjaSrc(zona, z);
+      img.alt = '';
+      img.className = `franjas-m franjas-m-${zona} franjas-m-${z.alinear}`;
+      // La hoja de muestra es un A4 con márgenes de 3 cm: el ancho va en proporción
+      if (z.alinear !== 'completa') img.style.width = `${(Math.min(z.ancho, 15) / 21) * 100}%`;
+      muestra.append(img);
+    }
+  }
+  function pintarZona(zona) {
+    const caja = $(`[data-zona="${zona}"]`, raiz);
+    const z = est[zona];
+    $('[data-img]', caja).innerHTML = z ? `<img src="${esc(franjaSrc(zona, z))}" alt="">` : `<span>${ico('image')}<small>Sin imagen</small></span>`;
+    $('[data-elegir-txt]', caja).textContent = z ? 'Cambiar' : 'Elegir imagen';
+    $('[data-quitar]', caja).hidden = !z;
+    $('[data-opciones]', caja).hidden = !z;
+    if (z) {
+      for (const b of $$('[data-alinear]', caja)) b.setAttribute('aria-pressed', String(b.dataset.alinear === z.alinear));
+      const r = $('[data-ancho]', caja);
+      r.value = String(z.ancho);
+      r.disabled = z.alinear === 'completa';
+      $('[data-ancho-txt]', caja).textContent = z.alinear === 'completa' ? 'toda la página' : cm(z.ancho);
+    }
+    pintarMuestra();
+  }
+  function pintarDonde() {
+    for (const r of $$('[name="frDonde"]', raiz)) r.checked = (r.value === 'todas') === est.todas;
+    $('[data-lista]', raiz).hidden = est.todas;
+    for (const c of $$('[data-plantilla]', raiz)) c.checked = est.plantillas.has(c.value);
+  }
+
+  for (const zona of ['sup', 'inf']) {
+    const caja = $(`[data-zona="${zona}"]`, raiz);
+    const archivo = $('[data-archivo]', caja);
+    $('[data-elegir]', caja).onclick = () => archivo.click();
+    archivo.onchange = async () => {
+      const f = archivo.files[0];
+      archivo.value = '';
+      if (!f) return;
+      try {
+        // Se reduce en el navegador (como mucho 2000 px de ancho) y se guarda en PNG, o en JPG si pesa mucho
+        const bmp = await createImageBitmap(f);
+        const k = Math.min(1, 2000 / bmp.width, 1200 / bmp.height);
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(bmp.width * k));
+        c.height = Math.max(1, Math.round(bmp.height * k));
+        c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+        let imagen = c.toDataURL('image/png');
+        if (imagen.length > 1.3e6) {
+          const j = document.createElement('canvas');
+          j.width = c.width; j.height = c.height;
+          const g = j.getContext('2d');
+          g.fillStyle = '#fff'; g.fillRect(0, 0, j.width, j.height); g.drawImage(c, 0, 0);
+          imagen = j.toDataURL('image/jpeg', 0.88);
+        }
+        // Una imagen muy apaisada (más de 6 veces más ancha que alta) parece una franja: de borde a borde
+        const apaisada = c.width / c.height > 6;
+        const antes = est[zona];
+        est[zona] = {
+          imagen, w: c.width, h: c.height,
+          alinear: antes?.alinear || (apaisada ? 'completa' : zona === 'sup' ? 'izquierda' : 'centro'),
+          ancho: antes?.ancho || (zona === 'sup' ? 6 : 8),
+        };
+        pintarZona(zona);
+      } catch {
+        toast('No se pudo leer la imagen', 'error');
+      }
+    };
+    $('[data-quitar]', caja).onclick = () => { est[zona] = null; pintarZona(zona); };
+    for (const b of $$('[data-alinear]', caja)) b.onclick = () => { est[zona].alinear = b.dataset.alinear; pintarZona(zona); };
+    $('[data-ancho]', caja).oninput = (ev) => { est[zona].ancho = Number(ev.target.value); pintarZona(zona); };
+    pintarZona(zona);
+  }
+  for (const r of $$('[name="frDonde"]', raiz)) r.onchange = () => { est.todas = r.value === 'todas'; pintarDonde(); };
+  for (const c of $$('[data-plantilla]', raiz)) c.onchange = () => { if (c.checked) est.plantillas.add(c.value); else est.plantillas.delete(c.value); };
+  for (const b of $$('[data-marcar]', raiz)) {
+    b.onclick = () => {
+      est.plantillas = new Set(b.dataset.marcar === '1' ? plantillas.map((p) => p.id) : []);
+      pintarDonde();
+    };
+  }
+  pintarDonde();
+
+  const guardar = $('[data-guardar]', raiz);
+  guardar.onclick = async () => {
+    const zona = (z) => z && { imagen: z.imagen, alinear: z.alinear, ancho: z.ancho };
+    if (!est.todas && !est.plantillas.size && (est.sup || est.inf) && !(await confirmar(t('No has marcado ninguna plantilla: las imágenes no saldrán en ningún documento. ¿Guardar igualmente?')))) return;
+    guardar.disabled = true;
+    try {
+      const r = await api('/plantillas/franjas', { method: 'PUT', body: { sup: zona(est.sup), inf: zona(est.inf), todas: est.todas, plantillas: [...est.plantillas] } });
+      est.sup = copia(r.sup);
+      est.inf = copia(r.inf);
+      for (const z of ['sup', 'inf']) pintarZona(z);
+      $('.plegable-titulo small', raiz).textContent = resumenFranjas(r, plantillas);
+      toast(r.sup || r.inf ? 'Imágenes guardadas: saldrán en los documentos que generes' : 'Imágenes quitadas');
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      guardar.disabled = false;
+    }
+  };
+}
+
 // ===================== Ver y editar una plantilla =====================
 // El visor pinta el Word como una hoja; el editor deja cambiar el texto, el formato básico y las imágenes
 // (editor-docx.js). Una plantilla de serie no se cambia: se guarda una copia propia y la de serie se desactiva.
@@ -5885,13 +6061,15 @@ async function vistaPlantillaDoc(el, id, editar) {
   const plantillas = await api('/plantillas');
   const p = plantillas.find((x) => x.id === id);
   if (!p) throw new Error('Plantilla no encontrada');
-  const [bytes, marcadores, cabecera, { abrirDocx }] = await Promise.all([
+  const [bytes, marcadores, cabecera, franjas, { abrirDocx }] = await Promise.all([
     api(`/plantillas/${encodeURIComponent(id)}/archivo`, { archivo: true }).then((b) => b.arrayBuffer()),
     editar ? api('/plantillas/marcadores') : [],
     p.membrete ? api('/plantillas/membrete').catch(() => null) : null,
+    api('/plantillas/franjas').catch(() => null),
     import('./editor-docx.js'),
   ]);
   const ruta = `#/plantillas/${encodeURIComponent(id)}`;
+  const conFranjas = franjasEnPlantilla(franjas, id);
   const tipo = p.membrete ? '<span class="badge warn">Con membrete</span>' : p.base ? '<span class="badge info">De serie</span>' : '<span class="badge ok">Propia</span>';
   const boton = (orden, icono, texto, atajo = '') => `<button type="button" class="dx-b" data-orden="${orden}" title="${esc(texto)}${atajo ? ` (${atajo})` : ''}" aria-label="${esc(texto)}">${ico(icono)}</button>`;
   el.innerHTML = `
@@ -5923,16 +6101,20 @@ async function vistaPlantillaDoc(el, id, editar) {
       </div>
     </div>` : ''}
     <div class="dx-marco" id="dxMarco"></div>
+    ${conFranjas ? `<p class="nota" style="margin-top:1rem">${ico('image', 'sm')}<span>Las imágenes de arriba y abajo son las tuyas de «Imágenes de cabecera y pie»: se añaden al generar el documento y se cambian en <a href="#/plantillas" data-abrir-franjas>Plantillas</a>.</span></p>` : ''}
     <p class="nota" style="margin-top:1rem">${ico('triangle-alert', 'sm')}<span>${editar
     ? 'Vista aproximada: los saltos de página, las columnas y algunos detalles se ven distintos que en Word. Los párrafos con campos o enlaces de Word se ven en gris y se cambian en Word.'
     : 'Vista aproximada: el documento final puede cortar las páginas en otro sitio. Los marcadores entre llaves se rellenan con los datos del cliente y del asunto al generarlo.'}</span></p>`;
 
+  const enlaceFranjas = $('[data-abrir-franjas]', el);
+  if (enlaceFranjas) enlaceFranjas.onclick = () => CONFIG_ABIERTAS.add('pl-franjas');
   const marco = $('#dxMarco', el);
   const cm = (px) => `${((Number(px) / 96) * 2.54).toFixed(1).replace('.', ',')} cm`;
   const ed = await abrirDocx(bytes, {
     contenedor: marco,
     editable: editar,
     membrete: cabecera && { ...cabecera, logo: cabecera.hay_logo ? `/api/auth/logo?v=${Date.now()}` : null },
+    franjas: conFranjas ? { sup: franjas.sup && { ...franjas.sup, src: franjaSrc('sup', franjas.sup) }, inf: franjas.inf && { ...franjas.inf, src: franjaSrc('inf', franjas.inf) } } : null,
     alCambiar: () => pintarEstado(),
     alError: (e) => toast(e.message, 'error'),
     alImagen: (info) => {

@@ -14,6 +14,7 @@ import { subida, rutaUsuario, nombreAleatorio, guardarDocumentoGenerado, TIPOS }
 import { guardarArchivo, leerArchivo, borrarArchivos } from './almacen.js';
 import { HttpError, hoyISO, fechaLarga, fechaCorta, dinero, redondear } from './util.js';
 import { docxAPdf } from './pdf.js';
+import { leerFranjas, franjasPublicas, imagenFranja, franjasEn, guardarFranjas, heredarFranjas, ponerFranjas, tamanoImagen, ZONAS } from './franjas.js';
 
 const BASE_DIR = join(ROOT, 'plantillas');
 
@@ -287,21 +288,10 @@ function datosCabecera(perfil, logo) {
   };
 }
 
-// Tamaño de una imagen PNG o JPG (para el logo en el Word, sin deformarlo)
-function tamanoImagen({ tipo, bytes }) {
-  if (tipo === 'image/png') return { w: bytes.readUInt32BE(16), h: bytes.readUInt32BE(20) };
-  for (let i = 2; i < bytes.length - 9;) {
-    if (bytes[i] !== 0xff) { i++; continue; }
-    const m = bytes[i + 1];
-    if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) return { w: bytes.readUInt16BE(i + 7), h: bytes.readUInt16BE(i + 5) };
-    i += 2 + bytes.readUInt16BE(i + 2);
-  }
-  return { w: 400, h: 100 };
-}
 // Pone el logo en la cabecera: cambia la imagen de relleno y ajusta su tamaño (máx. 8 × 2,4 cm)
 function ponerLogo(zip, logo) {
   if (!logo) return;
-  const { w, h } = tamanoImagen(logo);
+  const { w, h } = tamanoImagen(logo.tipo, logo.bytes);
   const MAX_W = 8 * 360000;
   const MAX_H = 2.4 * 360000;
   const escala = Math.min(MAX_W / w, MAX_H / h);
@@ -316,12 +306,14 @@ function ponerLogo(zip, logo) {
   if (cab) zip.file('word/header1.xml', cab.asText().replace(/1111111/g, String(cx)).replace(/2222222/g, String(cy)));
 }
 
-// Rellena una plantilla (con o sin membrete) y devuelve el .docx
-async function rellenar(p, contenido, datos, logo) {
+// Rellena una plantilla (con o sin membrete) y devuelve el .docx. Lleva las imágenes de cabecera y pie
+// del abogado si las ha puesto para esta plantilla.
+async function rellenar(p, contenido, datos, logo, franjas, conFranjas = franjasEn(franjas, p.id)) {
   try {
     const doc = new Docxtemplater(new PizZip(contenido), opcionesDocx());
     doc.render(datos);
     if (p.membrete) ponerLogo(doc.getZip(), logo);
+    if (conFranjas) ponerFranjas(doc.getZip(), franjas);
     return doc;
   } catch (e) {
     if (e instanceof HttpError) throw e;
@@ -332,13 +324,17 @@ async function rellenar(p, contenido, datos, logo) {
 // Minuta (factura) en Word con el membrete del abogado: GET /facturas/:id/docx
 export async function minutaDocx(userId, facturaId) {
   const f = await getOwned('facturas', facturaId, userId);
-  const [perfil, cliente, exp, logo] = await Promise.all([
+  const [perfil, cliente, exp, logo, franjas, copias] = await Promise.all([
     getPerfil(userId),
     db.get('SELECT * FROM clientes WHERE id = ? AND user_id = ?', f.cliente_id, userId),
     f.expediente_id ? db.get('SELECT * FROM expedientes WHERE id = ? AND user_id = ?', f.expediente_id, userId) : null,
     logoDe(userId),
+    leerFranjas(userId),
+    db.all('SELECT id FROM plantillas WHERE user_id = ? AND origen = ?', userId, 'base:minuta'),
   ]);
   const p = PLANTILLAS_BASE.find((x) => x.id === 'base:minuta');
+  // Las imágenes de cabecera y pie, si están puestas para la minuta o para una copia suya
+  const conFranjas = [p.id, ...copias.map((c) => String(c.id))].some((id) => franjasEn(franjas, id));
   let lineas = [];
   try { lineas = typeof f.lineas === 'string' ? JSON.parse(f.lineas || '[]') : f.lineas || []; } catch { /* sin conceptos */ }
   const linea = (l) => {
@@ -359,7 +355,7 @@ export async function minutaDocx(userId, facturaId) {
     hay_irpf: Number(f.cuota_irpf) > 0, irpf_pct: Number(f.irpf) || 0, cuota_irpf: dinero(f.cuota_irpf),
     total: dinero(f.total), hay_provision: Number(f.provision_aplicada) > 0, provision: dinero(f.provision_aplicada), a_pagar: dinero(f.a_pagar),
   });
-  const doc = await rellenar(p, readFileSync(join(BASE_DIR, p.archivo)), v, logo);
+  const doc = await rellenar(p, readFileSync(join(BASE_DIR, p.archivo)), v, logo, franjas, conFranjas);
   const nombre = `Minuta ${String(f.numero || f.id).replace(/[\\/:*?"<>|]/g, '-')}.docx`;
   return { buffer: doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' }), nombre };
 }
@@ -443,6 +439,25 @@ plantillasRouter.get('/plantillas/membrete', async (req, res) => {
   res.json(datosCabecera(perfil, logo));
 });
 
+// Imágenes de cabecera y pie que se añaden a las plantillas al generarlas
+plantillasRouter.get('/plantillas/franjas', async (req, res) => {
+  res.json(franjasPublicas(await leerFranjas(req.user.id)));
+});
+
+plantillasRouter.put('/plantillas/franjas', async (req, res) => {
+  res.json(franjasPublicas(await guardarFranjas(req.user.id, req.body)));
+});
+
+plantillasRouter.get('/plantillas/franjas/:zona', async (req, res) => {
+  if (!ZONAS.includes(req.params.zona)) throw new HttpError(404, 'No encontrada');
+  const img = imagenFranja(await leerFranjas(req.user.id), req.params.zona);
+  if (!img) throw new HttpError(404, 'Sin imagen');
+  res.setHeader('Content-Type', img.tipo);
+  res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.send(img.bytes);
+});
+
 plantillasRouter.get('/facturas/:id/docx', async (req, res) => {
   const { buffer, nombre } = await minutaDocx(req.user.id, req.params.id);
   res.setHeader('Content-Type', TIPOS['.docx']);
@@ -467,6 +482,7 @@ plantillasRouter.post('/plantillas', subida(['.docx']), async (req, res) => {
     if (String(req.body.origen || '').startsWith('base:')) origen = (await resolver(req.body.origen, req.user.id)).id;
     const r = await db.run('INSERT INTO plantillas (user_id, nombre, descripcion, categoria, archivo, origen) VALUES (?, ?, ?, ?, ?, ?)',
       req.user.id, nombre.slice(0, 200), descripcion, categoria, archivo, origen);
+    if (origen) await heredarFranjas(req.user.id, origen, r.lastInsertRowid).catch(() => {});
     res.status(201).json({ id: String(r.lastInsertRowid), nombre, descripcion, categoria, base: false });
   } catch (e) {
     await borrarArchivos([ruta]);
@@ -520,10 +536,11 @@ plantillasRouter.post('/plantillas/:id/generar', async (req, res) => {
   const plantilla = await contenidoPlantilla(p);
   const perfil = await getPerfil(req.user.id);
   const logo = p.membrete ? await logoDe(req.user.id) : null;
+  const franjas = await leerFranjas(req.user.id);
   let datos = datosPlantilla(perfil, cliente, exp);
   if (p.membrete) datos = await datosMembrete(p, { ...datos, ...datosCabecera(perfil, logo) }, req.body?.extras, { userId: req.user.id, exp });
   if (sombrear) for (const k of [...SENSIBLES, 'cliente_nombre_mayus']) if (k in datos) datos[k] = `${INI}${barra(datos[k])}${FIN}`;
-  const doc = await rellenar(p, plantilla, datos, logo);
+  const doc = await rellenar(p, plantilla, datos, logo, franjas);
   if (sombrear) sombrearDocx(doc.getZip());
   let buffer = doc.getZip().generate({ type: 'nodebuffer', compression: 'DEFLATE' });
   // Formato (Word o PDF) y nombre del archivo elegidos por el abogado

@@ -508,7 +508,7 @@ authRouter.put('/preferencias', requireAuth, async (req, res) => {
 
 // Foto de perfil. El navegador la recorta y la reduce (cuadrada, unos 256 px) antes de enviarla.
 const FOTO_MAX = 400 * 1024;
-const FIRMAS = {
+export const FIRMAS = {
   'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8,
   'image/png': (b) => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47,
   'image/webp': (b) => b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP',

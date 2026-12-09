@@ -230,6 +230,8 @@ export async function iniciarBD() {
     // Verificación en dos pasos (app de autenticación): secreto cifrado, códigos de recuperación (huellas)
     { name: 'totp_activo', type: 'checkbox' }, { name: 'totp_secreto', type: 'text' }, { name: 'totp_pendiente', type: 'text' },
     { name: 'totp_recuperacion', type: 'text' }, { name: 'totp_ultimo', type: 'number' },
+    // Imágenes de cabecera y pie que se añaden a las plantillas al generarlas (JSON con las imágenes en base64)
+    { name: 'franjas', type: 'text' },
   ]);
   // Última vez que se usó cada sesión (para cerrarla por inactividad)
   await ensureColumns('sesiones', [{ name: 'ultima_actividad', type: 'number' }]);

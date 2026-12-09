@@ -322,6 +322,21 @@ export const EN = {
   'En línea': 'In line', 'Libre': 'Free', 'Colocación de la imagen': 'Image placement',
   'Va dentro del texto y se mueve con él. Arrástrala a otro punto del texto.': 'It sits in the text and moves with it. Drag it to another point in the text.',
   'Arrástrala a cualquier sitio de la hoja (queda delante del texto). Con las flechas se ajusta.': 'Drag it anywhere on the page (it stays in front of the text). Fine-tune it with the arrow keys.',
+  // Imágenes de cabecera y pie de las plantillas
+  'Imágenes de cabecera y pie': 'Header and footer images', 'Sin imágenes': 'No images', 'Arriba y abajo': 'Top and bottom',
+  'Arriba': 'Top', 'Abajo': 'Bottom', 'En la cabecera de cada página': 'In the header of every page', 'En el pie de cada página': 'In the footer of every page',
+  'Elegir imagen': 'Choose image', 'Sin imagen': 'No image', 'Posición de la imagen': 'Image position',
+  'Izquierda': 'Left', 'Centro': 'Centre', 'Derecha': 'Right', 'De borde a borde': 'Edge to edge', 'toda la página': 'full page',
+  'Vista aproximada': 'Approximate preview', 'En qué plantillas': 'In which templates',
+  'En todas, también en las que añadas después': 'In all of them, including the ones you add later', 'Solo en las que elija': 'Only in the ones I choose',
+  'Marcar todas': 'Select all', '· ya lleva tu logo arriba': '· already has your logo at the top', '· desactivada': '· turned off',
+  'Guardar imágenes': 'Save images', 'en todas las plantillas': 'in all templates',
+  'Pon una imagen arriba (tu logo o un membrete) y otra abajo, y elige en qué plantillas salen. Se añaden al generar cada documento: las plantillas no se cambian y, si cambias la imagen, sale la nueva en todas.':
+    'Add an image at the top (your logo or a letterhead) and another at the bottom, and choose which templates use them. They are added when each document is generated: the templates are not changed and, if you change an image, the new one is used everywhere.',
+  'No has marcado ninguna plantilla: las imágenes no saldrán en ningún documento. ¿Guardar igualmente?': 'You have not selected any template: the images will not appear in any document. Save anyway?',
+  'Imágenes guardadas: saldrán en los documentos que generes': 'Images saved: they will appear in the documents you generate', 'Imágenes quitadas': 'Images removed',
+  'Las imágenes de arriba y abajo son las tuyas de «Imágenes de cabecera y pie»: se añaden al generar el documento y se cambian en':
+    'The top and bottom images are yours from «Header and footer images»: they are added when the document is generated and can be changed in',
   'Imprimir': 'Print', 'Sencilla': 'Simple', 'Formato de la minuta': 'Invoice format', 'No se pudo preparar la minuta con membrete': 'The letterhead invoice could not be prepared',
   'Ver cómo es la plantilla': 'See what the template looks like', 'Cambiarla: se guarda como plantilla propia': 'Change it: it is saved as your own template',
   'Cambiar el texto o las imágenes': 'Change the text or the images', 'Volver sin guardar': 'Back without saving', 'Guardar como propia': 'Save as my own',
@@ -904,6 +919,8 @@ const ent = (s) => SINGULAR_EN[s.toLowerCase()] ?? tr(s).toLowerCase();
 export const PATRONES = [
   [/^(.+) · \{([\w.]+)\}$/, (_, d, m) => `${traducir(d)} · {${m}}`],
   [/^(.+) \(personalizada\)$/, (_, n) => `${traducir(n)} (customised)`],
+  [/^(Arriba y abajo|Arriba|Abajo) · en (\d+) de (\d+) plantillas$/, (_, q, n, total) => `${tr(q)} · in ${n} of ${total} templates`],
+  [/^(Arriba y abajo|Arriba|Abajo) · en todas las plantillas$/, (_, q) => `${tr(q)} · in all templates`],
   [/^Sin (gastos|provisiones de fondos|minutas|contactos|contactos registrados|juicios y vistas|pagos|plazos|citas|documentos|asuntos)(\.?)$/, (_, x, p) => `No ${({ gastos: 'expenses', 'provisiones de fondos': 'retainers', minutas: 'invoices', contactos: 'contacts', 'contactos registrados': 'contacts logged', 'juicios y vistas': 'trials or hearings', pagos: 'payments', plazos: 'deadlines', citas: 'appointments', documentos: 'documents', asuntos: 'matters' })[x]}${p}`],
   [/^(\d+) documentos?$/, (_, n) => pl(n, 'document', 'documents')],
   [/^Tienen (\d+) plazos sin hacer\.$/, (_, n) => `They have ${n} pending deadlines.`],
