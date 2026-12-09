@@ -321,7 +321,10 @@ const refTxt = (D, e, id) => { const r = id ? D[e]?.find((x) => x.id === id) : n
 const ESTADOS = {
   Abierto: 'info', 'En trámite': 'info', 'Pendiente de sentencia': 'warn', Recurrido: 'warn',
   Cerrado: '', Archivado: '', Borrador: '', Emitida: 'warn', Pagada: 'ok', Anulada: 'danger',
+  Solicitada: 'warn', Recibida: 'ok',
 };
+// Provisiones de fondos: solo cuentan como dinero entregado las recibidas (las «Solicitadas» están pedidas)
+const provRecibida = (p) => (p.estado || 'Recibida') === 'Recibida';
 const badgeEstado = (v) => `<span class="badge ${ESTADOS[v] ?? ''}">${esc(v)}</span>`;
 
 function urgencia(fecha) {
@@ -3046,8 +3049,8 @@ const pendienteFactura = (D, f) => Math.max(0, red((Number(f.a_pagar) || 0) - pa
 function pasosAsunto(D, x) {
   const deAqui = (re) => (D[re] || []).filter((y) => y.expediente_id === x.id);
   const docs = deAqui('documentos');
-  const recibido = deAqui('provisiones').reduce((a, y) => a + (Number(y.importe) || 0), 0);
-  const pedida = docs.some((d) => d.categoria === 'Provisión de fondos');
+  const recibido = deAqui('provisiones').filter(provRecibida).reduce((a, y) => a + (Number(y.importe) || 0), 0);
+  const pedida = docs.some((d) => d.categoria === 'Provisión de fondos') || deAqui('provisiones').some((y) => !provRecibida(y));
   const notaDoc = docs.some((d) => d.categoria === 'Nota informativa');
   const emitidas = deAqui('facturas').filter((f) => ['Emitida', 'Pagada'].includes(f.estado));
   const pendiente = emitidas.reduce((a, f) => a + (f.estado === 'Emitida' ? pendienteFactura(D, f) : 0), 0);
@@ -3084,7 +3087,7 @@ function itemRelacionado(D, re, x) {
   else if (re === 'gastos') {
     const nJust = (D.documentos || []).filter((doc) => doc.gasto_id === x.id).length;
     extra = `${nJust ? `<span class="j-clip" title="${nJust} ${nJust === 1 ? 'justificante' : 'justificantes'}">${ico('paperclip', 'sm')}${nJust}</span>` : ''}${esc(fDinero(x.importe))}`; sub = esc([x.tipo, x.factura_id ? `Facturado en ${refTxt(D, 'facturas', x.factura_id)}` : x.repercutible ? 'Por facturar' : ''].filter(Boolean).join(' · ')); }
-  else if (re === 'provisiones') extra = esc(fDinero(x.importe));
+  else if (re === 'provisiones') extra = `${esc(fDinero(x.importe))}${provRecibida(x) ? '' : ` ${badgeEstado('Solicitada')}`}`;
   else if (re === 'horas') { extra = esc(`${fNum(x.horas)} h${x.importe != null ? ` · ${fDinero(x.importe)}` : ''}`); sub = esc(x.factura_id ? `Facturado en ${refTxt(D, 'facturas', x.factura_id)}` : x.facturable ? 'Por facturar' : 'No se factura'); }
   else if (re === 'pagos') { extra = esc(fDinero(x.importe)); sub = x.factura_id ? esc(`Minuta ${refTxt(D, 'facturas', x.factura_id)}`) : 'A cuenta'; }
   else if (re === 'expedientes') { extra = `${barraEstadoAsunto(D, x, { compacta: true })}${badgeEstado(x.estado)}`; sub = esc(x.materia || ''); }
@@ -3094,7 +3097,8 @@ function itemRelacionado(D, re, x) {
   return item({
     href: `#/e/${re}/${x.id}`,
     fecha: fv ? fRel(fv) : '',
-    texto: re === 'provisiones' || re === 'pagos' ? esc(x.forma_pago || (re === 'pagos' ? 'Pago' : 'Provisión')) : esc(nombre(re, x, false)),
+    texto: re === 'provisiones' && !provRecibida(x) ? esc(t('Provisión solicitada'))
+      : re === 'provisiones' || re === 'pagos' ? esc(x.forma_pago || (re === 'pagos' ? 'Pago' : 'Provisión')) : esc(nombre(re, x, false)),
     sub,
     extra,
     clase: re === 'plazos' ? (x.completado ? 'hecho' : urgencia(fv)) : '',
@@ -3488,16 +3492,18 @@ function resumenEconomico(D, e, r) {
   const verPagos = moduloVisible('pagos');
   const cobrado = verPagos ? sum(D.pagos.filter((x) => x[k] === r.id), 'importe') : 0;
   const facts = verF ? D.facturas.filter((f) => f[k] === r.id && ['Emitida', 'Pagada'].includes(f.estado)) : [];
-  const provs = verP ? sum(D.provisiones.filter((p) => p[k] === r.id), 'importe') : 0;
+  const provs = verP ? sum(D.provisiones.filter((p) => p[k] === r.id && provRecibida(p)), 'importe') : 0;
+  const pedidas = verP ? sum(D.provisiones.filter((p) => p[k] === r.id && !provRecibida(p)), 'importe') : 0;
   const aplicada = sum(D.facturas.filter((f) => f[k] === r.id && f.estado !== 'Anulada'), 'provision_aplicada');
   const gastos = verG ? D.gastos.filter((g) => g[k] === r.id) : [];
   const pendG = sum(gastos.filter((g) => g.repercutible && !g.factura_id), 'importe');
-  if (!facts.length && !provs && !gastos.length && !r.honorarios && !cobrado) return '';
+  if (!facts.length && !provs && !pedidas && !gastos.length && !r.honorarios && !cobrado) return '';
   const cifras = `<div class="stats">
     ${r.honorarios ? stat(esc(fDinero(r.honorarios)), 'Honorarios pactados') : ''}
     ${verF ? stat(esc(fDinero(sum(facts, 'total'))), 'Facturado') : ''}
     ${verPagos ? stat(esc(fDinero(cobrado)), 'Cobrado') : ''}
     ${verF ? stat(esc(fDinero(red(facts.filter((f) => f.estado === 'Emitida').reduce((t, f) => t + (verPagos ? pendienteFactura(D, f) : Number(f.a_pagar) || 0), 0)))), 'Pendiente de cobro') : ''}
+    ${verP && pedidas ? stat(esc(fDinero(pedidas)), 'Provisiones solicitadas') : ''}
     ${verP ? stat(esc(fDinero(provs)), 'Provisiones recibidas') : ''}
     ${verP ? stat(esc(fDinero(red(provs - aplicada))), 'Provisión sin aplicar') : ''}
     ${verG ? stat(esc(fDinero(pendG)), 'Gastos por facturar') : ''}
@@ -4797,6 +4803,7 @@ async function vistaFicha(el, e, id, q = {}) {
     </div>`);
   }
   if (e === 'plazos' && !r.completado) acciones.push(`<button class="btn primary" data-completar>${ico('check')}Marcar como hecho</button>`);
+  if (e === 'provisiones' && !provRecibida(r)) acciones.push(`<button class="btn primary" data-recibida>${ico('circle-check')}Marcar como recibida</button>`);
   if (!(e === 'facturas' && r.estado === 'Anulada')) {
     acciones.push(`<a class="btn" href="#/e/${e}/${id}/editar">${ico('pencil')}${e === 'facturas' && r.estado !== 'Borrador' ? 'Cambiar estado' : 'Editar'}</a>`);
   }
@@ -5016,6 +5023,22 @@ async function vistaFicha(el, e, id, q = {}) {
       }
     };
   }
+  // Provisión solicitada que el cliente ya ha pagado: pasa a recibida con la fecha de hoy
+  const bRecibida = $('[data-recibida]', el);
+  if (bRecibida) {
+    bRecibida.onclick = async () => {
+      bRecibida.disabled = true;
+      try {
+        await api(`/provisiones/${id}`, { method: 'PUT', body: { estado: 'Recibida', fecha: hoy() } });
+        invalidar('provisiones');
+        toast(t('Provisión marcada como recibida'));
+        render({ mantenerScroll: true });
+      } catch (err) {
+        bRecibida.disabled = false;
+        toast(err.message, 'error');
+      }
+    };
+  }
   const completar = $('[data-completar]', el);
   if (completar) {
     completar.onclick = async () => {
@@ -5116,7 +5139,7 @@ function prepararGenerar(el, todas, { alGenerar } = {}) {
           method: 'POST',
           body: { cliente_id: clienteId, expediente_id: expedienteId, sombrear: tapar.checked, formato, nombre: campoNombre.value.trim() || propuesto(), extras },
         });
-        invalidar('documentos', 'expedientes');
+        invalidar('documentos', 'expedientes', ...(doc.factura ? ['facturas'] : []), ...(doc.provision ? ['provisiones'] : []));
         alGenerar?.(doc);
         await mostrarGenerado(hecho, doc, clienteId, expedienteId);
       } catch (err) {
@@ -5182,12 +5205,14 @@ async function mostrarGenerado(caja, doc, clienteId, expedienteId = null) {
   const cliente = D.clientes.find((c) => c.id === clienteId) || {};
   caja.hidden = false;
   caja.innerHTML = `
-    <p class="nota ok">${ico('circle-check', 'sm')}<span>${t('Listo')}: <strong>${esc(doc.nombre)}</strong>. ${t('Está guardado en su documentación, en')} <strong>${esc(t(doc.categoria || 'Otro'))}</strong>. ${t('¿Qué quieres hacer con él?')}</span></p>
+    <p class="nota ok">${ico('circle-check', 'sm')}<span>${t('Listo')}: <strong>${esc(doc.nombre)}</strong>. ${t('Está guardado en su documentación, en')} <strong>${esc(t(doc.categoria || 'Otro'))}</strong>.${doc.factura ? ` ${t('Y la minuta')} <strong>${esc(doc.factura.numero)}</strong> ${t('ya está emitida en «Minutas»')}.` : ''}${doc.provision ? ` ${t('Y la provisión de')} <strong>${esc(fDinero(doc.provision.importe))}</strong> ${t('queda solicitada en «Provisiones»; cuando te paguen, márcala como recibida')}.` : ''} ${t('¿Qué quieres hacer con él?')}</span></p>
     <div class="acciones g-acciones">
       <a class="btn" href="/api/documentos/${doc.id}/archivo?descargar" download>${ico('download')}Descargar</a>
       ${funcion('emails') ? `<button type="button" class="btn" data-g-email>${ico('send')}Enviar por email</button>` : ''}
       <button type="button" class="btn" data-g-whatsapp>${ico('message-circle')}Enviar por WhatsApp</button>
       <a class="btn ghost" href="#/e/documentos/${doc.id}">${ico('external-link')}Ver el documento</a>
+      ${doc.factura ? `<a class="btn ghost" href="#/e/facturas/${doc.factura.id}">${ico('receipt')}${t('Ver la minuta')}</a>` : ''}
+      ${doc.provision ? `<a class="btn ghost" href="#/e/provisiones/${doc.provision.id}">${ico('piggy-bank')}${t('Ver la provisión')}</a>` : ''}
     </div>`;
   const bEmail = $('[data-g-email]', caja);
   if (bEmail) bEmail.onclick = () => dialogoEmail({ tipo: 'documentos', clienteId, expedienteId, documentos: [doc.id], alTerminar: () => toast('Documento enviado') });
@@ -5372,7 +5397,7 @@ function provisionDisponible(D, clienteId, expId, facturaId) {
   const k = expId ? 'expediente_id' : 'cliente_id';
   const v = expId || clienteId;
   if (!v) return 0;
-  const recibidas = sum(D.provisiones.filter((p) => p[k] === v), 'importe');
+  const recibidas = sum(D.provisiones.filter((p) => p[k] === v && provRecibida(p)), 'importe');
   const aplicadas = sum(D.facturas.filter((f) => f[k] === v && f.id !== facturaId && f.estado !== 'Anulada'), 'provision_aplicada');
   return red(recibidas - aplicadas);
 }

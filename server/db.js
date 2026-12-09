@@ -284,6 +284,8 @@ export async function iniciarBD() {
   }
   // Los clientes sin valor en «activo» se consideran activos
   await db.exec('UPDATE clientes SET activo = 1 WHERE activo IS NULL');
+  // Las provisiones de antes de existir «Solicitada» eran todas dinero recibido
+  await db.exec("UPDATE provisiones SET estado = 'Recibida' WHERE estado IS NULL");
 }
 
 export async function cerrarBD() {

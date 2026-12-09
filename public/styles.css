@@ -2172,15 +2172,15 @@ input.fecha-abierta { border-color: var(--primary); box-shadow: 0 0 0 3px var(--
 .prox-etiqueta { display: inline-flex; align-items: center; gap: .35rem; padding: .2rem .6rem; border-radius: 999px; background: var(--primary-soft); color: var(--primary-text, var(--primary)); font-size: .8rem; font-weight: 650; }
 
 /* ---------------- Barra de estado del asunto (provisión → nota → minuta → cobrado) ---------------- */
-.pasos-asunto { list-style: none; margin: 0 0 1.1rem; padding: .85rem 1rem; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.pasos-asunto { list-style: none; margin: 0 0 1.1rem; padding: .85rem 1rem; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; --pasos-fondo: color-mix(in srgb, var(--primary) 7%, var(--surface)); border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--border)); border-radius: var(--radius-sm); background: var(--pasos-fondo); }
 .pasos-asunto li { position: relative; display: flex; align-items: flex-start; gap: .55rem; min-width: 0; }
 /* Línea que une cada paso con el siguiente (verde si los dos están hechos) */
-.pasos-asunto li:not(:last-child)::after { content: ""; position: absolute; top: 13px; left: 34px; right: -.35rem; height: 2px; border-radius: 2px; background: var(--border); z-index: 0; }
+.pasos-asunto li:not(:last-child)::after { content: ""; position: absolute; top: 13px; left: 34px; right: -.35rem; height: 2px; border-radius: 2px; background: color-mix(in srgb, var(--primary) 18%, var(--border)); z-index: 0; }
 .pasos-asunto li.sigue::after { background: var(--ok); }
-.pa-punto { position: relative; z-index: 1; flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: .78rem; font-weight: 700; background: var(--surface); color: var(--muted); border: 2px solid var(--border-strong); box-shadow: 0 0 0 4px var(--surface-2); }
+.pa-punto { position: relative; z-index: 1; flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: .78rem; font-weight: 700; background: var(--surface); color: var(--muted); border: 2px solid var(--border-strong); box-shadow: 0 0 0 4px var(--pasos-fondo); }
 .pasos-asunto li.hecho .pa-punto { background: var(--ok); border-color: var(--ok); color: #fff; }
 .pa-punto .ico { width: 15px; height: 15px; }
-.pa-txt { position: relative; z-index: 1; display: flex; flex-direction: column; min-width: 0; padding-top: .2rem; background: var(--surface-2); padding-right: .35rem; }
+.pa-txt { position: relative; z-index: 1; display: flex; flex-direction: column; min-width: 0; padding-top: .2rem; background: var(--pasos-fondo); padding-right: .35rem; }
 .pa-txt strong { font-size: .86rem; line-height: 1.25; }
 .pa-txt small { font-size: .76rem; color: var(--muted); }
 .pasos-asunto li.hecho .pa-txt small { color: var(--ok-text); }

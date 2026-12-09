@@ -218,12 +218,15 @@ export const ENTITIES = {
     display: 'importe',
     displayDate: 'fecha',
     order: 'fecha DESC, id DESC',
-    list: ['fecha', 'cliente_id', 'expediente_id', 'importe', 'forma_pago'],
+    list: ['fecha', 'cliente_id', 'expediente_id', 'importe', 'estado', 'forma_pago'],
+    filter: 'estado',
     fields: [
       { name: 'fecha', label: 'Fecha', type: 'date', required: true, default: '@today' },
       { name: 'cliente_id', label: 'Cliente', type: 'ref', ref: 'clientes', required: true },
       { name: 'expediente_id', label: 'Asunto', type: 'ref', ref: 'expedientes' },
-      { name: 'importe', label: 'Importe recibido', type: 'money', required: true },
+      { name: 'importe', label: 'Importe', type: 'money', required: true },
+      // «Solicitada»: pedida al cliente (la carta de provisión de fondos) y aún sin cobrar; solo cuentan las recibidas
+      { name: 'estado', label: 'Estado', type: 'select', options: ['Recibida', 'Solicitada'], default: 'Recibida', help: 'Solicitada: se la has pedido al cliente y todavía no la ha pagado. Solo las recibidas cuentan como cobradas.' },
       { name: 'forma_pago', label: 'Forma de pago', type: 'select', options: ['Transferencia', 'Efectivo', 'Tarjeta', 'Bizum', 'Otro'], default: 'Transferencia' },
       { name: 'notas', label: 'Notas', type: 'textarea' },
     ],

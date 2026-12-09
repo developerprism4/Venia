@@ -8,7 +8,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { db, ROOT } from './db.js';
 import { ENTITIES } from './schema.js';
-import { getOwned, cleanValue } from './crud.js';
+import { getOwned, cleanValue, guardar, siguienteNumero } from './crud.js';
 import { getPerfil, logoDe, leerPreferencias } from './auth.js';
 import { subida, rutaUsuario, nombreAleatorio, guardarDocumentoGenerado, TIPOS } from './documentos.js';
 import { guardarArchivo, leerArchivo, borrarArchivos } from './almacen.js';
@@ -28,7 +28,7 @@ export const PLANTILLAS_BASE = [
     id: 'base:minuta', archivo: 'minuta.docx', membrete: true, exclusiva: true, nombre: 'Minuta de honorarios', categoria: 'Minuta',
     descripcion: 'Minuta con tu membrete: honorarios, IVA, total y tu cuenta para el ingreso',
     extras: [
-      { name: 'numero', label: 'Nº de minuta', type: 'text', placeholder: '41/2026' },
+      { name: 'numero', label: 'Nº de minuta', type: 'text', placeholder: 'El siguiente (2026/0001…)', help: 'Se crea también la minuta, ya emitida, en «Minutas». Déjalo vacío para que lleve el siguiente número.' },
       { name: 'concepto', label: 'Concepto', type: 'text', default: 'Honorarios profesionales' },
       { name: 'importe', label: 'Honorarios (sin IVA)', type: 'money', default: '@honorarios' },
       { name: 'iva', label: 'IVA %', type: 'number', default: 21 },
@@ -40,7 +40,7 @@ export const PLANTILLAS_BASE = [
     descripcion: 'Carta con tu membrete que pide una provisión de fondos para el asunto, con el importe en letra y tu cuenta',
     extras: [
       { name: 'motivo', label: 'Para qué es', type: 'textarea', default: '@motivo', help: 'Va en mayúsculas al principio de la carta, tras «Solicitud de provisión de fondos»' },
-      { name: 'importe', label: 'Importe que pides', type: 'money', required: true },
+      { name: 'importe', label: 'Importe que pides', type: 'money', required: true, help: 'Se apunta en «Provisiones» como solicitada; cuando te paguen, la marcas como recibida.' },
     ],
   },
   {
@@ -261,7 +261,7 @@ function importes({ base, iva, irpf }) {
 // Lo que el cliente ha entregado a cuenta en el asunto (provisiones de fondos recibidas)
 async function aCuenta(userId, expId) {
   if (!expId) return [];
-  return db.all('SELECT fecha, importe FROM provisiones WHERE user_id = ? AND expediente_id = ? ORDER BY fecha, id', userId, expId);
+  return db.all("SELECT fecha, importe FROM provisiones WHERE user_id = ? AND expediente_id = ? AND COALESCE(estado, 'Recibida') = 'Recibida' ORDER BY fecha, id", userId, expId);
 }
 
 // Datos propios de cada plantilla con membrete (extras: lo que el abogado ha escrito al generarla)
@@ -579,12 +579,31 @@ plantillasRouter.post('/plantillas/:id/generar', async (req, res) => {
   if (exp && exp.cliente_id !== cliente.id) throw new HttpError(400, 'El asunto no pertenece a ese cliente');
 
   const sombrear = req.body?.sombrear === true;
+  // La minuta de honorarios crea también la minuta emitida en «Minutas» (con el número escrito o el siguiente).
+  // Con los datos tapados es solo una copia para enseñar: no se crea.
+  const extras = req.body?.extras && typeof req.body.extras === 'object' ? { ...req.body.extras } : {};
+  let minuta = null;
+  if ((p.tipo || p.id) === 'base:minuta' && !sombrear) {
+    const base = redondear(num(extras.importe, exp?.honorarios ?? 0));
+    if (!(base > 0)) throw new HttpError(400, 'Escribe los honorarios de la minuta');
+    const fecha = hoyISO();
+    const numero = String(extras.numero ?? '').trim().slice(0, 40) || await siguienteNumero('facturas', req.user.id, `${fecha.slice(0, 4)}/`, 4);
+    if (await db.get('SELECT 1 FROM facturas WHERE user_id = ? AND numero = ?', req.user.id, numero)) {
+      throw new HttpError(409, `Ya hay una minuta con el número ${numero}. Deja el número vacío para que lleve el siguiente.`);
+    }
+    extras.numero = numero;
+    minuta = {
+      cliente_id: cliente.id, expediente_id: exp?.id ?? null, fecha, estado: 'Emitida', numero,
+      lineas: [{ concepto: String(extras.concepto ?? '').trim().slice(0, 500) || 'Honorarios profesionales', cantidad: 1, precio: base }],
+      iva: num(extras.iva, 21), irpf: num(extras.irpf, 0),
+    };
+  }
   const plantilla = await contenidoPlantilla(p);
   const perfil = await getPerfil(req.user.id);
   const logo = p.membrete ? await logoDe(req.user.id) : null;
   const franjas = await leerFranjas(req.user.id);
   let datos = datosPlantilla(perfil, cliente, exp);
-  if (p.membrete) datos = await datosMembrete(p, { ...datos, ...datosCabecera(perfil, logo) }, req.body?.extras, { userId: req.user.id, exp });
+  if (p.membrete) datos = await datosMembrete(p, { ...datos, ...datosCabecera(perfil, logo) }, extras, { userId: req.user.id, exp });
   if (sombrear) for (const k of [...SENSIBLES, 'cliente_nombre_mayus']) if (k in datos) datos[k] = `${INI}${barra(datos[k])}${FIN}`;
   const doc = await rellenar(p, plantilla, datos, logo, franjas);
   if (sombrear) sombrearDocx(doc.getZip());
@@ -595,8 +614,21 @@ plantillasRouter.post('/plantillas/:id/generar', async (req, res) => {
   const propio = String(req.body?.nombre || '').replace(/\.(docx|pdf)$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').replace(/\s+/g, ' ').trim();
   // Con los datos tapados, el nombre por defecto tampoco lleva el del cliente
   const nombre = (propio || (sombrear ? `${p.nombre}${exp ? ` - ${exp.numero}` : ''} (datos tapados)` : `${p.nombre} - ${cliente.nombre}${exp ? ` - ${exp.numero}` : ''}`)).slice(0, 150);
+  // El documento ya está hecho: ahora se emite la minuta (si falla, no queda nada guardado)
+  const factura = minuta ? await guardar('facturas', req.user.id, minuta) : null;
+  // La carta de provisión de fondos deja la provisión «Solicitada» en «Provisiones» (cuenta al marcarla recibida)
+  const provision = (p.tipo || p.id) === 'base:provision-fondos' && !sombrear
+    ? await guardar('provisiones', req.user.id, {
+      cliente_id: cliente.id, expediente_id: exp?.id ?? null, fecha: hoyISO(), importe: redondear(num(extras.importe, 0)), estado: 'Solicitada',
+      notas: `Pedida con la carta «${nombre}»`,
+    })
+    : null;
   const documento = await guardarDocumentoGenerado(req.user.id, cliente.id, buffer, nombre, pdf ? '.pdf' : '.docx', categoriaDocumento(p), exp?.id ?? null);
   // La nota informativa de un asunto marca ese paso de su barra de estado
   if (exp && (p.tipo || p.id) === 'base:nota-honorarios') await db.run('UPDATE expedientes SET nota_entregada = 1 WHERE id = ? AND user_id = ?', exp.id, req.user.id);
-  res.status(201).json(documento);
+  res.status(201).json({
+    ...documento,
+    ...(factura ? { factura: { id: factura.id, numero: factura.numero, a_pagar: factura.a_pagar } } : {}),
+    ...(provision ? { provision: { id: provision.id, importe: provision.importe } } : {}),
+  });
 });
