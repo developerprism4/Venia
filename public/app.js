@@ -370,9 +370,9 @@ function calcularTotales(lineas, iva, irpf, provision) {
 }
 
 // ===================== Piezas de HTML =====================
-const seccion = (titulo, contenido, { href, accion, icon, clave } = {}) => `
+const seccion = (titulo, contenido, { href, accion, icon, clave, junto } = {}) => `
   <section class="seccion" ${clave ? `data-plegable="${esc(clave)}"` : ''}>
-    <div class="seccion-head"><h2>${icon ? ico(icon) : ''}${titulo}</h2>${accion || ''}${href ? `<a href="${href}">Ver todo</a>` : ''}</div>
+    <div class="seccion-head"><h2>${icon ? ico(icon) : ''}${titulo}</h2>${junto ? `<span class="seccion-junto">${junto}</span>` : ''}${accion || ''}${href ? `<a href="${href}">Ver todo</a>` : ''}</div>
     ${contenido}
   </section>`;
 const listaItems = (arr, vacio) => (arr.length ? `<div class="items">${arr.join('')}</div>` : `<div class="vacio">${vacio}</div>`);
@@ -3115,10 +3115,41 @@ function timeline(filas, D) {
     </a>`).join('')}</div>`;
 }
 
-// Documentos en tarjetas + generador de plantillas. `ctx` dice a qué cliente (y asunto) pertenecen.
-function bloqueDocumentos(filas, D, { clienteId, expedienteId = null, mostrarAsunto = true, vacio = 'Todavía no hay documentos. Sube un archivo, haz una foto o añade un enlace.' }) {
+// Enlaces (carpeta de SharePoint, Drive…) en pequeño, junto al título del apartado «Documentos»
+function enlacesDocumentos(enlaces) {
+  return enlaces.map((d) => `
+    <span class="doc-enlace-chip">
+      <a class="dec-abrir" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer" title="${esc(d.nombre)} · ${t('Abrir en')} ${esc(servicioEnlace(d.url))}">${ico('external-link', 'sm')}<span>${esc(d.nombre)}</span></a>
+      <a class="dec-ficha" href="#/e/documentos/${d.id}" aria-label="${t('Detalles de')} ${esc(d.nombre)}" title="${t('Detalles')}">${ico('pencil', 'sm')}</a>
+    </span>`).join('');
+}
+
+// Documentos (en lista o en tarjetas) + generador de plantillas. `ctx` dice a qué cliente (y asunto) pertenecen.
+// lista: listado simple, sin miniaturas (fichas de cliente y asunto; los enlaces van aparte, junto al título)
+function bloqueDocumentos(filas, D, { clienteId, expedienteId = null, mostrarAsunto = true, lista = false, hayEnlaces = false, vacio = 'Todavía no hay documentos. Sube un archivo, haz una foto o añade un enlace.' }) {
   const h = hoy();
-  const cards = filas.map((doc) => {
+  const caducidad = (doc) => (doc.caducidad
+    ? `<span class="badge ${doc.caducidad < h ? 'danger' : doc.caducidad <= sumarDias(h, 30) ? 'warn' : ''}">${doc.caducidad < h ? 'Caducado' : 'Caduca'} ${fFecha(doc.caducidad)}</span>`
+    : '');
+  const asuntoDe = (doc) => (mostrarAsunto && doc.expediente_id ? D.expedientes.find((x) => x.id === doc.expediente_id)?.numero : '');
+  const filaLista = (doc) => {
+    const ext = extDe(doc);
+    const asunto = asuntoDe(doc);
+    const fecha = doc.fecha || String(doc.created_at || '').slice(0, 10);
+    const icono = doc.url ? 'external-link' : IMAGENES.includes(ext) ? 'image' : ext === 'pdf' || DE_WORD.includes(ext) ? 'file-text' : 'file';
+    const destino = doc.url ? `href="${esc(doc.url)}" target="_blank" rel="noopener noreferrer"` : `href="#/e/documentos/${doc.id}"`;
+    return `
+      <a class="doc-fila" ${destino}>
+        <span class="doc-fila-ico">${ico(icono)}</span>
+        <span class="doc-fila-texto">
+          <span class="doc-fila-nombre" title="${esc(doc.nombre)}">${esc(doc.nombre)}</span>
+          <span class="doc-meta"><span>${esc(doc.categoria || '')}</span>${asunto ? `<span class="badge">${esc(asunto)}</span>` : ''}${caducidad(doc)}</span>
+        </span>
+        <span class="doc-fila-ext">${esc(doc.url ? servicioEnlace(doc.url) : ext)}</span>
+        <span class="doc-fila-fecha">${fecha ? fFecha(fecha) : ''}</span>
+      </a>`;
+  };
+  const cards = lista ? [] : filas.map((doc) => {
     const ext = extDe(doc);
     const cad = doc.caducidad
       ? `<span class="badge ${doc.caducidad < h ? 'danger' : doc.caducidad <= sumarDias(h, 30) ? 'warn' : ''}">${doc.caducidad < h ? 'Caducado' : 'Caduca'} ${fFecha(doc.caducidad)}</span>`
@@ -3147,8 +3178,11 @@ function bloqueDocumentos(filas, D, { clienteId, expedienteId = null, mostrarAsu
       </a>`;
   });
   const exps = D.expedientes.filter((x) => x.cliente_id === clienteId);
+  let docsHtml;
+  if (filas.length) docsHtml = lista ? `<div class="docs-lista">${filas.map(filaLista).join('')}</div>` : `<div class="docs-grid">${cards.join('')}</div>`;
+  else docsHtml = hayEnlaces ? '' : `<div class="vacio">${esc(vacio)}</div>`;
   return `
-    ${filas.length ? `<div class="docs-grid">${cards.join('')}</div>` : `<div class="vacio">${esc(vacio)}</div>`}
+    ${docsHtml}
     ${moduloVisible('plantillas') && clienteId ? `<details class="generar" data-cliente="${clienteId}" data-cliente-nombre="${esc(D.clientes.find((x) => x.id === clienteId)?.nombre || '')}">
       <summary>${ico('file-pen-line')}Generar documento desde plantilla${ico('chevron-right', 'sm')}</summary>
       <div class="cuerpo">
@@ -3207,29 +3241,36 @@ function seccionRelacionada(D, e, r, re, opts = {}) {
     contenido = bloqueDocumentos(filas, D, { clienteId: null, mostrarAsunto: false, vacio: 'Sin justificantes. Haz una foto del ticket o sube la factura del gasto.' });
     return seccion(`Justificantes <span class="cuenta">${filas.length}</span>`, contenido, { accion, icon: 'paperclip' });
   }
+  let junto = '';
   if (re === 'documentos') {
     accion = `<a class="btn small primary" href="${nuevo}">${ico('camera', 'sm')}Foto o archivo</a>`;
+    // Los enlaces (carpeta del cliente en SharePoint, Drive…) van en pequeño junto al título; debajo, la lista
+    const enlaces = filas.filter((x) => x.url && !x.archivo);
+    junto = enlacesDocumentos(enlaces);
+    const archivos = filas.filter((x) => !enlaces.includes(x));
     contenido = e === 'expedientes'
-      ? bloqueDocumentos(filas, D, { clienteId: r.cliente_id, expedienteId: r.id, mostrarAsunto: false })
-      : bloqueDocumentos(filas, D, { clienteId: r.id });
+      ? bloqueDocumentos(archivos, D, { clienteId: r.cliente_id, expedienteId: r.id, mostrarAsunto: false, lista: true, hayEnlaces: enlaces.length > 0 })
+      : bloqueDocumentos(archivos, D, { clienteId: r.id, lista: true, hayEnlaces: enlaces.length > 0 });
   } else if (re === 'contactos') {
     contenido = timeline(filas, D);
   } else {
     contenido = listaItems(filas.map((x) => itemRelacionado(D, re, x)), `Sin ${(PLURAL_CORTO[re] || d2.label).toLowerCase()}.`);
   }
-  if (opts.volver) return seccion(`${esc(d2.label)} <span class="cuenta">${filas.length}</span>`, contenido, { accion, icon: d2.icon });
+  if (opts.volver) return seccion(`${esc(d2.label)} <span class="cuenta">${filas.length}</span>`, contenido, { accion, icon: d2.icon, junto });
   const n = filas.length;
   const nombreN = (n === 1 ? d2.singular : (PLURAL_CORTO[re] || d2.label)).toLowerCase();
-  return apartado({ clave: `${e}:${re}`, titulo: esc(d2.label), icon: d2.icon, pista: n ? `${n} ${nombreN}` : `Sin ${(PLURAL_CORTO[re] || d2.label).toLowerCase()}`, accion, contenido });
+  return apartado({ clave: `${e}:${re}`, titulo: esc(d2.label), icon: d2.icon, pista: n ? `${n} ${nombreN}` : `Sin ${(PLURAL_CORTO[re] || d2.label).toLowerCase()}`, accion, contenido, junto });
 }
 
 // ----- Apartados que se pliegan (fichas de cliente y de asunto), con el aspecto de Configuración -----
 const CLAVE_PLEGADAS = 'venia-plegadas';
-const apartado = ({ clave, titulo, icon, pista, accion = '', contenido }) => `
+// junto: algo pequeño a la derecha del título (los enlaces de «Documentos»)
+const apartado = ({ clave, titulo, icon, pista, accion = '', contenido, junto = '' }) => `
   <details class="plegable apartado-ficha" data-plegable="${esc(clave)}" ${plegadas().has(clave) ? '' : 'open'}>
     <summary>
       <span class="plegable-icono">${ico(icon)}</span>
-      <span class="plegable-titulo"><strong>${titulo}</strong><small>${esc(pista)}</small></span>
+      <span class="plegable-titulo ${junto ? 'con-junto' : ''}"><strong>${titulo}</strong><small>${esc(pista)}</small></span>
+      ${junto ? `<span class="apartado-junto">${junto}</span>` : ''}
       ${accion ? `<span class="apartado-accion">${accion}</span>` : ''}
       ${ico('chevron-right', 'sm plegable-flecha')}
     </summary>

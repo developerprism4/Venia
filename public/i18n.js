@@ -874,7 +874,7 @@ export const EN = {
   'Está guardado en su documentación. ¿Qué quieres hacer con él?': 'It is saved in their documents. What do you want to do with it?',
   'Está guardado en su documentación, en': 'It is saved in their documents, under', '¿Qué quieres hacer con él?': 'What do you want to do with it?',
   'Enviar por WhatsApp': 'Send by WhatsApp', 'Ver el documento': 'View document', 'Documento enviado': 'Document sent',
-  'Más acciones': 'More actions', 'Sombrear': 'Redact',
+  'Más acciones': 'More actions', 'Sombrear': 'Redact', 'Abrir en': 'Open in', 'Detalles de': 'Details of',
   'El documento queda guardado en la documentación del cliente y de este asunto; después eliges si descargarlo o enviárselo.': "The document is saved in the client's and this matter's documents; then you choose whether to download it or send it.",
   'El documento queda guardado en la documentación del cliente; después eliges si descargarlo o enviárselo.': "The document is saved in the client's documents; then you choose whether to download it or send it.",
   'Minuta de honorarios': 'Fee invoice', 'Carta solicitando provisión de fondos': 'Letter requesting a retainer', 'Nota informativa de honorarios': 'Fee information note',
