@@ -14,7 +14,7 @@ import { subida, rutaUsuario, nombreAleatorio, guardarDocumentoGenerado, TIPOS }
 import { guardarArchivo, leerArchivo, borrarArchivos } from './almacen.js';
 import { HttpError, hoyISO, fechaLarga, fechaCorta, dinero, redondear } from './util.js';
 import { docxAPdf } from './pdf.js';
-import { leerFranjas, franjasPublicas, imagenFranja, franjasEn, guardarFranjas, heredarFranjas, ponerFranjas, tamanoImagen, ZONAS } from './franjas.js';
+import { leerFranjas, franjasPublicas, imagenFranja, franjasEn, franjasPara, guardarFranjas, heredarFranjas, ponerFranjas, tamanoImagen, ZONAS } from './franjas.js';
 
 const BASE_DIR = join(ROOT, 'plantillas');
 
@@ -39,7 +39,7 @@ export const PLANTILLAS_BASE = [
     id: 'base:provision-fondos', archivo: 'provision-fondos.docx', membrete: true, exclusiva: true, nombre: 'Carta solicitando provisión de fondos', categoria: 'Provisión de fondos',
     descripcion: 'Carta con tu membrete que pide una provisión de fondos para el asunto, con el importe en letra y tu cuenta',
     extras: [
-      { name: 'motivo', label: 'Para qué es', type: 'textarea', default: '@motivo', help: 'Va en mayúsculas al principio de la carta' },
+      { name: 'motivo', label: 'Para qué es', type: 'textarea', default: '@motivo', help: 'Va en mayúsculas al principio de la carta, tras «Solicitud de provisión de fondos»' },
       { name: 'importe', label: 'Importe que pides', type: 'money', required: true },
     ],
   },
@@ -253,7 +253,9 @@ async function datosMembrete(p, v, extras, ctx) {
     const importe = redondear(num(ex.importe, 0));
     if (!(importe > 0)) throw new HttpError(400, 'Escribe el importe de la provisión de fondos');
     const motivo = texto('motivo') || motivoPorDefecto(ctx.exp);
-    Object.assign(v, { motivo_mayus: mayus(motivo), importe: dinero(importe), importe_letras: enLetras(importe) });
+    // Encabezado de la carta: «SOLICITUD DE PROVISIÓN DE FONDOS PARA …» (si el motivo no empieza ya así)
+    const titulo = /^solicitud/i.test(motivo) ? motivo : `Solicitud de provisión de fondos ${motivo}`;
+    Object.assign(v, { motivo_mayus: mayus(titulo), importe: dinero(importe), importe_letras: enLetras(importe) });
   } else if (tipo === 'base:nota-honorarios') {
     const base = redondear(num(ex.importe, ctx.exp?.honorarios ?? 0));
     const iva = num(ex.iva, 21);
@@ -263,6 +265,7 @@ async function datosMembrete(p, v, extras, ctx) {
     const entregado = redondear(entregas.reduce((a, x) => a + (Number(x.importe) || 0), 0));
     const parrafos = texto('trabajos').split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);
     Object.assign(v, {
+      hay_direccion: v.despacho_direccion_mayus !== HUECO,
       hay_resoluciones: !!texto('resoluciones'), resoluciones: texto('resoluciones'),
       trabajos_parrafos: parrafos.length ? parrafos : [HUECO],
       honorarios: dinero(base), iva_pct: iva, cuota_iva: dinero(t.cuotaIva), hay_irpf: irpf > 0, irpf_pct: irpf, cuota_irpf: dinero(t.cuotaIrpf),
@@ -313,7 +316,7 @@ async function rellenar(p, contenido, datos, logo, franjas, conFranjas = franjas
     const doc = new Docxtemplater(new PizZip(contenido), opcionesDocx());
     doc.render(datos);
     if (p.membrete) ponerLogo(doc.getZip(), logo);
-    if (conFranjas) ponerFranjas(doc.getZip(), franjas);
+    if (conFranjas) ponerFranjas(doc.getZip(), franjasPara(franjas, p));
     return doc;
   } catch (e) {
     if (e instanceof HttpError) throw e;

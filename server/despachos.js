@@ -90,7 +90,32 @@ despachosAdminRouter.get('/admin/usuarios/:id/plantillas', async (req, res) => {
   const u = await db.get('SELECT id, nombre, preferencias FROM usuarios WHERE id = ?', Number(req.params.id) || 0);
   if (!u) throw new HttpError(404, 'Usuario no encontrado');
   const { PLANTILLAS_EXCLUSIVAS } = await import('./plantillas.js');
-  res.json({ nombre: u.nombre, disponibles: PLANTILLAS_EXCLUSIVAS(), asignadas: leerPreferencias(u.preferencias).plantillas_extra });
+  res.json({ nombre: u.nombre, disponibles: PLANTILLAS_EXCLUSIVAS(), asignadas: leerPreferencias(u.preferencias).plantillas_extra, cabecera: await cabeceraDe(u.id) });
+});
+
+// ----- Cabecera de las plantillas de una cuenta: su logo del despacho arriba en todas -----
+async function cabeceraDe(userId) {
+  const { leerFranjas, tieneLogo } = await import('./franjas.js');
+  const [c, logo] = await Promise.all([leerFranjas(userId), tieneLogo(userId)]);
+  return { tieneLogo: logo, arriba: c.sup ? (c.sup.logo ? 'logo' : 'imagen') : null, todas: !!c.todas, plantillas: c.plantillas.length };
+}
+despachosAdminRouter.get('/admin/usuarios/:id/logo', async (req, res) => {
+  const { logoDe } = await import('./auth.js');
+  const l = await logoDe(Number(req.params.id) || 0);
+  if (!l) throw new HttpError(404, 'Sin logo');
+  res.setHeader('Content-Type', l.tipo);
+  res.setHeader('Cache-Control', 'private, max-age=300');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.send(l.bytes);
+});
+despachosAdminRouter.put('/admin/usuarios/:id/cabecera', async (req, res) => {
+  const u = await db.get('SELECT id FROM usuarios WHERE id = ?', Number(req.params.id) || 0);
+  if (!u) throw new HttpError(404, 'Usuario no encontrado');
+  const { logoEnTodas, quitarCabecera } = await import('./franjas.js');
+  if (req.body?.logo === true) await logoEnTodas(u.id);
+  else if (req.body?.logo === false) await quitarCabecera(u.id);
+  else throw new HttpError(400, 'Formato no válido');
+  res.json(await cabeceraDe(u.id));
 });
 despachosAdminRouter.put('/admin/usuarios/:id/plantillas', async (req, res) => {
   const u = await db.get('SELECT id, preferencias FROM usuarios WHERE id = ?', Number(req.params.id) || 0);

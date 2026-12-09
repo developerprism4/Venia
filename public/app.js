@@ -5876,7 +5876,7 @@ async function vistaPlantillas(el) {
 // Una imagen arriba y otra abajo (un logo, un membrete, una franja de color) que se añaden al generar los
 // documentos de todas las plantillas o de las que se elijan. Los archivos de las plantillas no se cambian.
 const FRANJA_POS = [['izquierda', 'Izquierda'], ['centro', 'Centro'], ['derecha', 'Derecha'], ['completa', 'De borde a borde']];
-const franjaSrc = (zona, z) => z && (z.imagen || `/api/plantillas/franjas/${zona}?v=${z.v}`);
+const franjaSrc = (zona, z) => z && (z.imagen || (z.logo ? `/api/auth/logo?v=${S.user?.logo_v || 0}` : `/api/plantillas/franjas/${zona}?v=${z.v}`));
 const franjasEnPlantilla = (f, id) => !!(f && (f.sup || f.inf) && (f.todas || f.plantillas.includes(String(id))));
 
 function resumenFranjas(f, plantillas) {
@@ -5893,6 +5893,7 @@ function htmlFranjas(plantillas) {
       <div class="franja-img" data-img></div>
       <div class="franja-botones">
         <button type="button" class="btn small" data-elegir>${ico('image-plus', 'sm')}<span data-elegir-txt>Elegir imagen</span></button>
+        ${z === 'sup' && S.user?.logo_v ? `<button type="button" class="btn small" data-usar-logo title="${esc(t('El de Configuración → Datos del despacho. Si lo cambias allí, cambia aquí también.'))}">${ico('image', 'sm')}Usar el logo del despacho</button>` : ''}
         <button type="button" class="btn small danger" data-quitar>${ico('trash-2', 'sm')}Quitar</button>
         <input type="file" accept="image/png,image/jpeg" hidden data-archivo>
       </div>
@@ -5958,6 +5959,9 @@ function prepararFranjas(raiz, plantillas, inicial) {
     $('[data-elegir-txt]', caja).textContent = z ? 'Cambiar' : 'Elegir imagen';
     $('[data-quitar]', caja).hidden = !z;
     $('[data-opciones]', caja).hidden = !z;
+    const usarLogo = $('[data-usar-logo]', caja);
+    if (usarLogo) usarLogo.hidden = !!z?.logo;
+    $('[data-img]', caja).title = z?.logo ? t('Tu logo del despacho') : '';
     if (z) {
       for (const b of $$('[data-alinear]', caja)) b.setAttribute('aria-pressed', String(b.dataset.alinear === z.alinear));
       const r = $('[data-ancho]', caja);
@@ -6011,6 +6015,8 @@ function prepararFranjas(raiz, plantillas, inicial) {
       }
     };
     $('[data-quitar]', caja).onclick = () => { est[zona] = null; pintarZona(zona); };
+    const usarLogo = $('[data-usar-logo]', caja);
+    if (usarLogo) usarLogo.onclick = () => { est[zona] = { logo: true, alinear: est[zona]?.alinear || 'izquierda', ancho: est[zona]?.ancho || 8 }; pintarZona(zona); };
     for (const b of $$('[data-alinear]', caja)) b.onclick = () => { est[zona].alinear = b.dataset.alinear; pintarZona(zona); };
     $('[data-ancho]', caja).oninput = (ev) => { est[zona].ancho = Number(ev.target.value); pintarZona(zona); };
     pintarZona(zona);
@@ -6027,7 +6033,7 @@ function prepararFranjas(raiz, plantillas, inicial) {
 
   const guardar = $('[data-guardar]', raiz);
   guardar.onclick = async () => {
-    const zona = (z) => z && { imagen: z.imagen, alinear: z.alinear, ancho: z.ancho };
+    const zona = (z) => z && (z.logo ? { logo: true, alinear: z.alinear, ancho: z.ancho } : { imagen: z.imagen, alinear: z.alinear, ancho: z.ancho });
     if (!est.todas && !est.plantillas.size && (est.sup || est.inf) && !(await confirmar(t('No has marcado ninguna plantilla: las imágenes no saldrán en ningún documento. ¿Guardar igualmente?')))) return;
     guardar.disabled = true;
     try {
@@ -6069,7 +6075,12 @@ async function vistaPlantillaDoc(el, id, editar) {
     import('./editor-docx.js'),
   ]);
   const ruta = `#/plantillas/${encodeURIComponent(id)}`;
-  const conFranjas = franjasEnPlantilla(franjas, id);
+  // Imágenes de cabecera y pie que lleva (en las de membrete no se repite el logo del despacho arriba)
+  const vistaFranjas = franjasEnPlantilla(franjas, id) ? {
+    sup: franjas.sup && !(p.membrete && franjas.sup.logo) ? { ...franjas.sup, src: franjaSrc('sup', franjas.sup) } : null,
+    inf: franjas.inf ? { ...franjas.inf, src: franjaSrc('inf', franjas.inf) } : null,
+  } : null;
+  const conFranjas = !!(vistaFranjas?.sup || vistaFranjas?.inf);
   const tipo = p.membrete ? '<span class="badge warn">Con membrete</span>' : p.base ? '<span class="badge info">De serie</span>' : '<span class="badge ok">Propia</span>';
   const boton = (orden, icono, texto, atajo = '') => `<button type="button" class="dx-b" data-orden="${orden}" title="${esc(texto)}${atajo ? ` (${atajo})` : ''}" aria-label="${esc(texto)}">${ico(icono)}</button>`;
   el.innerHTML = `
@@ -6114,7 +6125,7 @@ async function vistaPlantillaDoc(el, id, editar) {
     contenedor: marco,
     editable: editar,
     membrete: cabecera && { ...cabecera, logo: cabecera.hay_logo ? `/api/auth/logo?v=${Date.now()}` : null },
-    franjas: conFranjas ? { sup: franjas.sup && { ...franjas.sup, src: franjaSrc('sup', franjas.sup) }, inf: franjas.inf && { ...franjas.inf, src: franjaSrc('inf', franjas.inf) } } : null,
+    franjas: conFranjas ? vistaFranjas : null,
     alCambiar: () => pintarEstado(),
     alError: (e) => toast(e.message, 'error'),
     alImagen: (info) => {
@@ -6614,8 +6625,38 @@ async function dialogoPlantillasUsuario(id, nombreU) {
           <span class="txt"><strong>${esc(p.nombre)}</strong><small class="muted">${esc(p.descripcion || '')}</small></span>
           <input type="checkbox" role="switch" data-pl="${esc(p.id)}" ${asignadas.has(p.id) ? 'checked' : ''} aria-label="${esc(p.nombre)}">
         </label>`).join('')}</div>
+      <h3 class="pl-cab-titulo">Cabecera de sus plantillas</h3>
+      <div class="pl-cab" data-cab></div>
       <div class="dialogo-acciones"><button class="btn" value="cerrar" autofocus>Listo</button></div>
     </form>`, 'dlg-apartados');
+  // Su logo del despacho arriba en todas sus plantillas (en las de membrete ya está, no se repite)
+  const pintarCab = (c) => {
+    const caja = $('[data-cab]', dlg);
+    const estado = c.arriba === 'logo' ? `Lleva su logo del despacho arriba en ${c.todas ? 'todas sus plantillas' : `${c.plantillas} plantillas`}.`
+      : c.arriba === 'imagen' ? 'Lleva arriba una imagen que ha puesto en «Imágenes de cabecera y pie».' : 'Sus plantillas no llevan imagen arriba (las de membrete sí llevan su logo).';
+    caja.innerHTML = `
+      ${c.tieneLogo ? `<img class="pl-cab-logo" src="/api/admin/usuarios/${id}/logo?v=${Date.now()}" alt="${esc(t('Logo del despacho'))}">` : ''}
+      <p class="muted">${esc(estado)}${c.tieneLogo ? '' : ' No tiene logo del despacho: tiene que subirlo en Configuración → Datos del despacho.'}</p>
+      <div class="acciones">
+        ${c.arriba === 'logo' && c.todas ? '' : `<button type="button" class="btn small primary" data-cab-logo ${c.tieneLogo ? '' : 'disabled'}>${ico('image', 'sm')}Poner su logo arriba en todas</button>`}
+        ${c.arriba ? '<button type="button" class="btn small" data-cab-quitar>Quitar la imagen de arriba</button>' : ''}
+      </div>`;
+    const accion = (logo, msg) => async (ev) => {
+      ev.currentTarget.disabled = true;
+      try {
+        pintarCab(await api(`/admin/usuarios/${id}/cabecera`, { method: 'PUT', body: { logo } }));
+        toast(msg);
+      } catch (err) {
+        toast(err.message, 'error');
+        ev.currentTarget.disabled = false;
+      }
+    };
+    const bl = $('[data-cab-logo]', caja);
+    if (bl) bl.onclick = accion(true, 'Listo: sus plantillas llevan su logo arriba');
+    const bq = $('[data-cab-quitar]', caja);
+    if (bq) bq.onclick = accion(false, 'Imagen de arriba quitada');
+  };
+  pintarCab(r.cabecera);
   for (const c of $$('[data-pl]', dlg)) {
     c.onchange = async () => {
       if (c.checked) asignadas.add(c.dataset.pl); else asignadas.delete(c.dataset.pl);

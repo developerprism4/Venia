@@ -337,6 +337,16 @@ export const EN = {
   'Imágenes guardadas: saldrán en los documentos que generes': 'Images saved: they will appear in the documents you generate', 'Imágenes quitadas': 'Images removed',
   'Las imágenes de arriba y abajo son las tuyas de «Imágenes de cabecera y pie»: se añaden al generar el documento y se cambian en':
     'The top and bottom images are yours from «Header and footer images»: they are added when the document is generated and can be changed in',
+  'Usar el logo del despacho': 'Use the firm logo', 'Tu logo del despacho': 'Your firm logo',
+  'El de Configuración → Datos del despacho. Si lo cambias allí, cambia aquí también.': 'The one in Settings → Firm details. If you change it there, it changes here too.',
+  'Cabecera de sus plantillas': 'Header of their templates', 'Poner su logo arriba en todas': 'Put their logo at the top of all of them',
+  'Quitar la imagen de arriba': 'Remove the top image', 'Listo: sus plantillas llevan su logo arriba': 'Done: their templates carry their logo at the top',
+  'Imagen de arriba quitada': 'Top image removed',
+  'Lleva su logo del despacho arriba en todas sus plantillas.': 'Their firm logo is at the top of all their templates.',
+  'Lleva arriba una imagen que ha puesto en «Imágenes de cabecera y pie».': 'It has a top image they set in «Header and footer images».',
+  'Sus plantillas no llevan imagen arriba (las de membrete sí llevan su logo).': 'Their templates have no top image (the letterhead ones do carry their logo).',
+  'Sus plantillas no llevan imagen arriba (las de membrete sí llevan su logo). No tiene logo del despacho: tiene que subirlo en Configuración → Datos del despacho.':
+    'Their templates have no top image (the letterhead ones do carry their logo). They have no firm logo: they need to upload it in Settings → Firm details.',
   'Imprimir': 'Print', 'Sencilla': 'Simple', 'Formato de la minuta': 'Invoice format', 'No se pudo preparar la minuta con membrete': 'The letterhead invoice could not be prepared',
   'Ver cómo es la plantilla': 'See what the template looks like', 'Cambiarla: se guarda como plantilla propia': 'Change it: it is saved as your own template',
   'Cambiar el texto o las imágenes': 'Change the text or the images', 'Volver sin guardar': 'Back without saving', 'Guardar como propia': 'Save as my own',

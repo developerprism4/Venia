@@ -26,7 +26,9 @@ export function tamanoImagen(tipo, bytes) {
   return { w: 400, h: 100 };
 }
 
-export async function leerFranjas(userId) {
+// Configuración tal como está guardada. Una zona es { tipo, datos, w, h, v, alinear, ancho } (imagen propia)
+// o { logo: true, alinear, ancho } (el logo del despacho del perfil, que se lee al usarla).
+async function leerCrudo(userId) {
   const fila = await db.get('SELECT franjas FROM usuarios WHERE id = ?', userId);
   try {
     const c = JSON.parse(fila?.franjas || 'null');
@@ -34,10 +36,31 @@ export async function leerFranjas(userId) {
   } catch { /* configuración dañada: como si no hubiera */ }
   return vacio();
 }
+const guardarCrudo = (userId, c) => db.run('UPDATE usuarios SET franjas = ? WHERE id = ?',
+  c.sup || c.inf || c.plantillas.length || !c.todas ? JSON.stringify(c) : null, userId);
+
+// Logo del despacho del perfil, como imagen de franja
+async function logoPerfil(userId) {
+  const u = await db.get('SELECT logo, logo_v FROM usuarios WHERE id = ?', userId);
+  const m = /^data:(image\/(?:jpeg|png));base64,(.+)$/.exec(u?.logo || '');
+  if (!m) return null;
+  const { w, h } = tamanoImagen(m[1], Buffer.from(m[2], 'base64'));
+  return { tipo: m[1], datos: m[2], w, h, v: Number(u.logo_v) || 1 };
+}
+
+// Configuración lista para usar: las zonas con el logo del despacho llevan ya su imagen (sin logo, no salen)
+export async function leerFranjas(userId) {
+  const c = await leerCrudo(userId);
+  if (ZONAS.some((z) => c[z]?.logo)) {
+    const logo = await logoPerfil(userId);
+    for (const z of ZONAS) if (c[z]?.logo) c[z] = logo && { ...logo, logo: true, alinear: c[z].alinear, ancho: c[z].ancho };
+  }
+  return c;
+}
 
 // Lo que ve el navegador: todo menos los bytes de las imágenes (se piden aparte, con caché)
 export function franjasPublicas(c) {
-  const zona = (z) => z && { alinear: z.alinear, ancho: z.ancho, w: z.w, h: z.h, v: z.v };
+  const zona = (z) => z && { alinear: z.alinear, ancho: z.ancho, w: z.w, h: z.h, v: z.v, logo: !!z.logo };
   return { sup: zona(c.sup), inf: zona(c.inf), todas: !!c.todas, plantillas: c.plantillas };
 }
 
@@ -48,10 +71,17 @@ export function imagenFranja(c, zona) {
 
 export const franjasEn = (c, id) => !!(c && (c.sup || c.inf) && (c.todas || c.plantillas.includes(String(id))));
 
-// Guarda la configuración. Cada zona: null (sin imagen) o { imagen?: dataURL, alinear, ancho }; sin «imagen»
-// se conserva la que había.
+// Lo que se pone en una plantilla: en las de membrete, que ya llevan el logo del despacho arriba,
+// no se repite si la imagen de arriba es ese mismo logo
+export function franjasPara(c, p) {
+  if (!c || !p?.membrete || !c.sup?.logo) return c;
+  return { ...c, sup: null };
+}
+
+// Guarda la configuración. Cada zona: null (sin imagen), { logo: true, alinear, ancho } (el logo del despacho)
+// o { imagen?: dataURL, alinear, ancho }; sin «imagen» se conserva la que había.
 export async function guardarFranjas(userId, body) {
-  const antes = await leerFranjas(userId);
+  const antes = await leerCrudo(userId);
   const nueva = { todas: body?.todas !== false, plantillas: [] };
   if (Array.isArray(body?.plantillas)) nueva.plantillas = [...new Set(body.plantillas.map(String))].filter((x) => x.length <= 60).slice(0, 500);
   for (const zona of ZONAS) {
@@ -60,7 +90,10 @@ export async function guardarFranjas(userId, body) {
     const alinear = ALINEACIONES.includes(z.alinear) ? z.alinear : 'centro';
     const ancho = Math.min(ANCHO_MAX, Math.max(ANCHO_MIN, Math.round((Number(z.ancho) || 6) * 10) / 10));
     let img;
-    if (z.imagen) {
+    if (z.logo === true) {
+      if (!(await logoPerfil(userId))) throw new HttpError(400, 'No hay logo del despacho: súbelo en Configuración → Datos del despacho');
+      img = { logo: true };
+    } else if (z.imagen) {
       const m = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(String(z.imagen));
       if (!m) throw new HttpError(400, 'La imagen debe ser JPG o PNG');
       const bytes = Buffer.from(m[2], 'base64');
@@ -69,24 +102,40 @@ export async function guardarFranjas(userId, body) {
       const { w, h } = tamanoImagen(m[1], bytes);
       if (!w || !h) throw new HttpError(400, 'El archivo no es una imagen válida');
       img = { tipo: m[1], datos: m[2], w, h, v: Date.now() };
-    } else if (antes[zona]) {
+    } else if (antes[zona] && !antes[zona].logo) {
       const { tipo, datos, w, h, v } = antes[zona];
       img = { tipo, datos, w, h, v };
     } else throw new HttpError(400, zona === 'sup' ? 'Falta la imagen de la cabecera' : 'Falta la imagen del pie');
     nueva[zona] = { ...img, alinear, ancho };
   }
-  await db.run('UPDATE usuarios SET franjas = ? WHERE id = ?', nueva.sup || nueva.inf || nueva.plantillas.length || !nueva.todas ? JSON.stringify(nueva) : null, userId);
-  return nueva;
+  await guardarCrudo(userId, nueva);
+  return leerFranjas(userId);
 }
+
+// Para el administrador: el logo del despacho de una cuenta como cabecera de todas sus plantillas
+// (a la izquierda y del tamaño del membrete). Conserva la imagen de abajo si la tenía.
+export async function logoEnTodas(userId) {
+  if (!(await logoPerfil(userId))) throw new HttpError(400, 'Esta cuenta no tiene logo del despacho: tiene que subirlo en Configuración → Datos del despacho');
+  const c = await leerCrudo(userId);
+  c.sup = { logo: true, alinear: 'izquierda', ancho: 8 };
+  c.todas = true;
+  await guardarCrudo(userId, c);
+  return leerFranjas(userId);
+}
+export async function quitarCabecera(userId) {
+  const c = await leerCrudo(userId);
+  c.sup = null;
+  await guardarCrudo(userId, c);
+  return leerFranjas(userId);
+}
+export const tieneLogo = async (userId) => !!(await logoPerfil(userId));
 
 // Una copia propia de una plantilla de serie sigue llevando las imágenes si las llevaba la original
 export async function heredarFranjas(userId, origen, nuevoId) {
-  const fila = await db.get('SELECT franjas FROM usuarios WHERE id = ?', userId);
-  if (!fila?.franjas) return;
-  const c = await leerFranjas(userId);
+  const c = await leerCrudo(userId);
   if (c.todas || !c.plantillas.includes(String(origen)) || c.plantillas.includes(String(nuevoId))) return;
   c.plantillas.push(String(nuevoId));
-  await db.run('UPDATE usuarios SET franjas = ? WHERE id = ?', JSON.stringify(c), userId);
+  await guardarCrudo(userId, c);
 }
 
 // ---------- Poner las imágenes en el Word ----------

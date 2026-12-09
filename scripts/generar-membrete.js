@@ -59,14 +59,6 @@ function docx(cuerpo) {
   return z.generate({ type: 'nodebuffer', compression: 'DEFLATE' });
 }
 
-// Importes alineados a la derecha con puntos de relleno (como «Honorarios……… 600,00 €»)
-const IMPORTE = [[7200, 'right', 'dot']];
-const datosCliente = [
-  p('**Cliente:** {cliente_nombre_mayus}', { despues: 120, sz: 20 }),
-  p('**DNI:** {cliente_nif}', { despues: 120, sz: 20 }),
-  p('**Dirección:** {cliente_direccion}', { despues: 240, sz: 20 }),
-];
-const cuenta = [marca('{#hay_iban}'), p('Puede hacer el ingreso en la cuenta {cuenta}.', { antes: 240, despues: 240, color: '6B7280', sz: 22 }), marca('{/hay_iban}')];
 const firma = p('{ciudad_fecha}', { jc: 'center', antes: 240 });
 
 // Minuta con el mismo aire que la carta de provisión de fondos: Times 12 justificado, encabezado en
@@ -93,29 +85,40 @@ const minuta = docx([
   firma,
 ].join(''));
 
+// La carta de provisión de fondos y la nota informativa, con el mismo formato que la minuta: encabezado en
+// mayúsculas, datos del cliente, asunto, importes con puntos de relleno hasta el margen derecho (el total en
+// negrita), la cuenta para el ingreso y la ciudad y fecha centradas.
+const cabeceraCliente = [
+  p('Cliente: {cliente_nombre_mayus}', { despues: 0 }),
+  p('DNI: {cliente_nif}', { despues: 0 }),
+  p('Dirección: {cliente_direccion}', { despues: 240 }),
+  p('ASUNTO: {asunto_texto}', { despues: 240 }),
+];
+const ingreso = [marca('{#hay_iban}'), p('Puede hacer efectivo el ingreso en la cuenta siguiente: {cuenta}.', { antes: 360, despues: 240 }), marca('{/hay_iban}')];
+
+// {motivo_mayus} ya empieza por «SOLICITUD DE PROVISIÓN DE FONDOS» (lo pone server/plantillas.js)
 const provision = docx([
   p('{motivo_mayus}', { antes: 240, despues: 360 }),
-  p('Le solicito una provisión de fondos de {importe_letras} ({importe}) a cuenta de honorarios y gastos correspondientes a este asunto.', { despues: 240 }),
-  marca('{#hay_iban}'), p('Puede hacer efectivo el ingreso en la cuenta siguiente: {cuenta}.', { despues: 240 }), marca('{/hay_iban}'),
+  ...cabeceraCliente,
+  p('Le solicito una provisión de fondos de {importe_letras} ({importe}) a cuenta de honorarios y gastos correspondientes a este asunto.', { antes: 120, despues: 240 }),
+  p('**PROVISIÓN DE FONDOS**\t**{importe}**', { tabs: MARGEN_DCHO, jc: 'left', antes: 120, despues: 120 }),
+  ...ingreso,
   firma,
 ].join(''));
 
 const nota = docx([
-  p('**NOTA INFORMATIVA DE HONORARIOS DE {abogado_nombre_mayus}. ABOGADO. DNI: {abogado_nif}. {despacho_direccion_mayus}.**', { sz: 26, despues: 360 }),
-  p('**Cliente:** {cliente_nombre_mayus}', { despues: 160 }),
-  p('**DNI:** {cliente_nif}', { despues: 160 }),
-  p('**Dirección:** {cliente_direccion}', { despues: 360 }),
-  p('**Asunto:** {asunto_titulo_mayus}', { despues: 160 }),
-  marca('{#hay_juzgado}'), p('**Juzgado:** {juzgado}', { despues: 0 }), marca('{/hay_juzgado}'),
-  marca('{#hay_resoluciones}'), p('**Resoluciones:** {resoluciones}', { despues: 160 }), marca('{/hay_resoluciones}'),
-  p('**Trabajos realizados**', { antes: 200, despues: 160 }),
-  marca('{#trabajos_parrafos}'), p('{.}', { primera: 708, despues: 200 }), marca('{/trabajos_parrafos}'),
-  p('Honorarios\t{honorarios}', { tabs: [[5000, 'right', 'dot']], antes: 120, despues: 160 }),
-  p('IVA {iva_pct} %\t{cuota_iva}', { tabs: [[5000, 'right', 'dot']], despues: 160 }),
-  marca('{#hay_irpf}'), p('Retención IRPF {irpf_pct} %\t-{cuota_irpf}', { tabs: [[5000, 'right', 'dot']], despues: 160 }), marca('{/hay_irpf}'),
-  p('TOTAL\t{total}', { tabs: [[5000, 'right', 'dot']], despues: 160 }),
-  marca('{#a_cuenta}'), p('A cuenta {fecha}\t{importe}', { tabs: [[5000, 'right', 'dot']], despues: 160 }), marca('{/a_cuenta}'),
-  marca('{#hay_a_cuenta}'), p('**A PAGAR**\t**{a_pagar}**', { tabs: [[5000, 'right', 'dot']], despues: 160 }), marca('{/hay_a_cuenta}'),
+  p('NOTA INFORMATIVA DE HONORARIOS DE {abogado_nombre_mayus}, ABOGADO{colegiado_texto}. DNI: {abogado_nif}.{#hay_direccion} {despacho_direccion_mayus}.{/hay_direccion}', { antes: 240, despues: 360 }),
+  ...cabeceraCliente,
+  marca('{#hay_resoluciones}'), p('RESOLUCIONES: {resoluciones}', { despues: 240 }), marca('{/hay_resoluciones}'),
+  p('TRABAJOS REALIZADOS:', { despues: 120 }),
+  marca('{#trabajos_parrafos}'), p('{.}', { despues: 240 }), marca('{/trabajos_parrafos}'),
+  p('Honorarios\t{honorarios}', { tabs: MARGEN_DCHO, jc: 'left', antes: 120, despues: 120 }),
+  p('IVA {iva_pct} %\t{cuota_iva}', { tabs: MARGEN_DCHO, jc: 'left', despues: 120 }),
+  marca('{#hay_irpf}'), p('Retención IRPF {irpf_pct} %\t-{cuota_irpf}', { tabs: MARGEN_DCHO, jc: 'left', despues: 120 }), marca('{/hay_irpf}'),
+  p('**TOTAL**\t**{total}**', { tabs: MARGEN_DCHO, jc: 'left', antes: 120, despues: 120 }),
+  marca('{#a_cuenta}'), p('A cuenta {fecha}\t-{importe}', { tabs: MARGEN_DCHO, jc: 'left', despues: 120 }), marca('{/a_cuenta}'),
+  marca('{#hay_a_cuenta}'), p('**A PAGAR**\t**{a_pagar}**', { tabs: MARGEN_DCHO, jc: 'left', despues: 120 }), marca('{/hay_a_cuenta}'),
+  ...ingreso,
   firma,
 ].join(''));
 
