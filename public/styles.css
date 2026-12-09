@@ -2212,3 +2212,29 @@ input.fecha-abierta { border-color: var(--primary); box-shadow: 0 0 0 3px var(--
 .dx-celda[contenteditable="true"]:focus { box-shadow: 0 0 0 2px #bfdbfe; }
 .dx-bloqueado { color: #475569; background-color: #f1f5f9; cursor: not-allowed; }
 ::highlight(venia-marcador) { background-color: #dbeafe; color: #1d4ed8; }
+
+/* Imprimir minuta: con membrete (el Word rellenado) o sencilla */
+[data-vista-minuta="membrete"] .factura-doc, [data-vista-minuta="membrete"] .solo-sencilla,
+[data-vista-minuta="sencilla"] .imp-membrete, [data-vista-minuta="sencilla"] .solo-membrete { display: none; }
+.solo-sencilla, .solo-membrete { display: contents; }
+.imp-membrete { position: relative; }
+.imp-membrete .marca-agua { z-index: 1; }
+.imp-marco .dx-cabecera, .imp-marco .dx-pie { opacity: 1; }
+@media print {
+  .imprimiendo-membrete .imp-marco { display: block; padding: 0; background: none; border: 0; border-radius: 0; overflow: visible; }
+  .imprimiendo-membrete .dx-hoja { zoom: 1 !important; box-shadow: none; width: 210mm !important; min-height: 296mm !important; margin: 0; }
+  .imprimiendo-membrete main, .imprimiendo-membrete #main { padding: 0 !important; margin: 0 !important; }
+}
+
+/* Mover imágenes en el editor de plantillas */
+.dx-hoja p.dx-p { position: relative; }
+.dx-hoja img.dx-img[data-libre] { position: absolute; z-index: 2; max-width: none; margin: 0; }
+.dx-hoja img.dx-img.dx-detras { z-index: 0; mix-blend-mode: multiply; }
+.dx-cuerpo[contenteditable="true"] .dx-img { cursor: grab; }
+.dx-cuerpo[contenteditable="true"] .dx-img.dx-sel { touch-action: none; }
+.dx-img.dx-arrastrando { opacity: .45; }
+.dx-img[data-libre].dx-arrastrando { opacity: .85; cursor: grabbing; }
+body.dx-moviendo, body.dx-moviendo * { cursor: grabbing !important; user-select: none !important; }
+.dx-fantasma { position: fixed; left: 0; top: 0; z-index: 100; pointer-events: none; opacity: .7; box-shadow: 0 6px 18px rgba(15, 23, 42, .25); }
+.dx-raya { position: fixed; z-index: 101; width: 2px; background: var(--primary); pointer-events: none; border-radius: 1px; }
+.dx-colocar .seg-opcion { padding: .5rem .6rem; }

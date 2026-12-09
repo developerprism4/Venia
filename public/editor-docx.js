@@ -39,6 +39,7 @@ const val = (el, a = 'val') => el?.getAttribute(`w:${a}`) ?? null;
 const activo = (el) => !!el && !['0', 'false', 'off'].includes(val(el) ?? '');
 const num = (v, d = 0) => { const n = Number(v); return v != null && Number.isFinite(n) ? n : d; };
 const px = (tw) => num(tw) / TW_PX;
+const r1 = (v) => Math.round(v * 10) / 10;
 
 function parsear(texto) {
   const d = new DOMParser().parseFromString(texto, 'application/xml');
@@ -394,9 +395,22 @@ export async function abrirDocx(bytes, opciones = {}) {
       const ancho = num(ext.getAttribute('cx')) / EMU_PX;
       const alto = num(ext.getAttribute('cy')) / EMU_PX;
       const id = blip.getAttribute('r:embed') || blip.getAttribute('r:link');
-      const k = objetos.push({ xml: clon, ancho, ratio: alto / (ancho || 1) }) - 1;
+      const anc = c.getElementsByTagName('wp:anchor')[0];
+      const k = objetos.push({ xml: clon, ancho, ratio: alto / (ancho || 1), libre: !!anc }) - 1;
       const img = pintarImagen(ctx.rels.mapa.get(id)?.ruta, ancho, alto, destino, k);
-      if (c.getElementsByTagName('wp:anchor')[0]) img.classList.add('dx-flotante');
+      if (anc) {
+        // Imagen flotante: se guarda cómo la coloca Word y se sitúa en la hoja al maquetar (situarLibres)
+        img.dataset.libre = '1';
+        img.dataset.pendiente = '1';
+        for (const [eje, d] of [['positionH', 'h'], ['positionV', 'v']]) {
+          const pos = hijo(anc, `wp:${eje}`);
+          img.dataset[`${d}rel`] = pos?.getAttribute('relativeFrom') || (d === 'h' ? 'column' : 'paragraph');
+          const off = hijo(pos, 'wp:posOffset');
+          if (off) img.dataset[`${d}off`] = String(num(off.textContent) / EMU_PX);
+          else img.dataset[`${d}align`] = hijo(pos, 'wp:align')?.textContent || (d === 'h' ? 'left' : 'top');
+        }
+        if (anc.getAttribute('behindDoc') === '1') img.classList.add('dx-detras');
+      }
       return;
     }
     const k = objetos.push({ xml: clon }) - 1;
@@ -450,7 +464,8 @@ export async function abrirDocx(bytes, opciones = {}) {
     return s;
   }
   const ultimoNodo = (el) => { let n = el.lastChild; while (n && n.nodeType === 1 && n.lastChild && !n.classList?.contains('dx-tab')) n = n.lastChild; return n; };
-  const tieneContenido = (el) => [...el.childNodes].some((n) => !(n.nodeType === 1 && n.classList.contains('dx-num')) && (n.textContent || (n.nodeType === 1 && n.querySelector?.('img,br,.dx-obj,.dx-salto')) || n.nodeName === 'IMG' || n.nodeName === 'BR'));
+  // ¿Ocupa sitio en la línea? (las imágenes libres no: un párrafo con solo una de ellas necesita su <br>)
+  const tieneContenido = (el) => [...el.childNodes].some((n) => !(n.nodeType === 1 && (n.classList.contains('dx-num') || n.dataset.libre)) && (n.textContent || (n.nodeType === 1 && n.querySelector?.('img:not([data-libre]),br,.dx-obj,.dx-salto')) || n.nodeName === 'IMG' || n.nodeName === 'BR'));
 
   function pintarParrafo(pXml, destino, ctx) {
     const pPr = hijo(pXml, 'w:pPr');
@@ -663,6 +678,7 @@ export async function abrirDocx(bytes, opciones = {}) {
   contenedor.replaceChildren(hoja);
   if (editable) for (const d of xd.getElementsByTagName('wp:docPr')) docPrSiguiente = Math.max(docPrSiguiente, num(d.getAttribute('id')));
 
+  situarLibres();
   // Huella de cada párrafo tal como se ha pintado: si no cambia, se guarda su XML original
   for (const el of cuerpo.querySelectorAll('p.dx-p[data-x]')) {
     const o = bloques[el.dataset.x];
@@ -693,7 +709,51 @@ export async function abrirDocx(bytes, opciones = {}) {
       if (parada && parada.relleno !== 'none') t.classList.add(`dx-relleno-${parada.relleno}`);
     });
   }
-  const colocarTodo = () => { for (const p of hoja.querySelectorAll('p.dx-p')) colocarTabs(p); };
+  const colocarTodo = () => { for (const p of hoja.querySelectorAll('p.dx-p')) colocarTabs(p); situarLibres(); };
+
+  // ---------- Imágenes libres (flotantes) ----------
+  // Cada una guarda su posición como en Word: x desde el borde izquierdo de la columna (data-px) e y desde
+  // el principio de su párrafo (data-py), en px sin zoom. Va dentro de ese párrafo, con posición absoluta.
+  function situarLibres() {
+    const hr = hoja.getBoundingClientRect();
+    for (const img of hoja.querySelectorAll('img.dx-img[data-libre]')) {
+      const p = img.closest('p.dx-p');
+      const col = img.closest('[data-columna]');
+      if (!p || !col) continue;
+      const pr = p.getBoundingClientRect();
+      const cr = col.getBoundingClientRect();
+      if (img.dataset.pendiente) {
+        const d = img.dataset;
+        const w = parseFloat(img.style.width) || 0;
+        const hgt = w * Number(d.ratio || 1);
+        const anchoCol = cr.width / escala;
+        const pagina = ['page', 'leftMargin', 'outsideMargin', 'insideMargin'].includes(d.hrel);
+        let x;
+        if (d.hoff != null) x = Number(d.hoff) - (pagina ? m.izq : 0);
+        else {
+          const ref = pagina ? ancho : anchoCol;
+          x = (pagina ? -m.izq : 0) + (d.halign === 'center' ? (ref - w) / 2 : d.halign === 'right' ? ref - w : 0);
+        }
+        const pTop = (pr.top - hr.top) / escala;
+        const desdePagina = d.vrel === 'page';
+        const desdeMargen = d.vrel === 'margin' || d.vrel === 'topMargin';
+        const base = desdePagina ? -pTop : desdeMargen ? m.arriba - pTop : 0;
+        let y;
+        if (d.voff != null) y = base + Number(d.voff);
+        else {
+          const ref = desdePagina ? alto : desdeMargen ? alto - m.arriba - m.abajo : 0;
+          y = base + (d.valign === 'center' ? (ref - hgt) / 2 : d.valign === 'bottom' ? ref - hgt : 0);
+        }
+        d.px = String(r1(x));
+        d.py = String(r1(y));
+        delete d.pendiente;
+        const ob = d.o != null ? objetos[d.o] : null;
+        if (ob) { ob.x = Number(d.px); ob.y = Number(d.py); }
+      }
+      img.style.left = `${Number(img.dataset.px) - (pr.left - cr.left) / escala}px`;
+      img.style.top = `${Number(img.dataset.py)}px`;
+    }
+  }
 
   // Zoom para que la hoja quepa en pantallas estrechas
   function ajustar() {
@@ -795,11 +855,160 @@ export async function abrirDocx(bytes, opciones = {}) {
     if (imgSel === img) return;
     imgSel?.classList.remove('dx-sel');
     imgSel = img;
-    if (img) {
-      img.classList.add('dx-sel');
-      const col = img.closest('[data-columna]') || cuerpo;
-      opciones.alImagen?.({ ancho: Math.round(parseFloat(img.style.width) || img.getBoundingClientRect().width / escala), max: Math.max(40, Math.round(col.getBoundingClientRect().width / escala)) });
-    } else opciones.alImagen?.(null);
+    if (img) img.classList.add('dx-sel');
+    avisarImagen();
+  }
+  function avisarImagen() {
+    const img = imgSel;
+    if (!img) return void opciones.alImagen?.(null);
+    const col = img.closest('[data-columna]') || cuerpo;
+    opciones.alImagen?.({
+      ancho: Math.round(parseFloat(img.style.width) || img.getBoundingClientRect().width / escala),
+      max: Math.max(40, Math.round(col.getBoundingClientRect().width / escala)),
+      libre: !!img.dataset.libre,
+      // Libre solo en el cuerpo del documento (no dentro de una tabla)
+      puedeLibre: !!img.closest('.dx-cuerpo') && !img.closest('.dx-celda'),
+    });
+  }
+  function seleccionarNodo(img) {
+    const r = document.createRange();
+    r.selectNode(img);
+    const sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+    ultimoRango = r.cloneRange();
+    seleccionarImagen(img);
+  }
+  // Un párrafo que se queda sin nada necesita su <br> para no desaparecer
+  const rellenar = (p) => { if (p?.isConnected && !tieneContenido(p) && ![...p.childNodes].some((n) => n.nodeName === 'BR')) p.append(h('br')); };
+
+  // Pasa la imagen a libre (sin moverla de donde se ve) o a en línea (en su sitio dentro del texto)
+  function modoImagen(libre) {
+    const img = imgSel;
+    if (!img || !!img.dataset.libre === libre) return;
+    const p = img.closest('p.dx-p');
+    if (libre) {
+      if (!img.closest('.dx-cuerpo') || img.closest('.dx-celda') || !p) return;
+      const r = img.getBoundingClientRect();
+      img.dataset.px = String(r1((r.left - cuerpo.getBoundingClientRect().left) / escala));
+      img.dataset.py = String(r1((r.top - p.getBoundingClientRect().top) / escala));
+      img.dataset.libre = '1';
+      rellenar(p);
+    } else {
+      for (const k of ['libre', 'px', 'py']) delete img.dataset[k];
+      img.style.left = '';
+      img.style.top = '';
+      img.classList.remove('dx-detras');
+    }
+    situarLibres();
+    marcarCambio();
+    avisarImagen();
+    seleccionarNodo(img);
+  }
+
+  // ---------- Arrastrar imágenes ----------
+  // En línea: se suelta en un punto del texto (se ve una raya donde caerá). Libre: se coloca donde se suelte.
+  // Con ratón se arrastra directamente; en pantallas táctiles, primero se toca para seleccionarla.
+  const posDesdePunto = (x, y) => {
+    if (document.caretRangeFromPoint) return document.caretRangeFromPoint(x, y);
+    const c = document.caretPositionFromPoint?.(x, y);
+    if (!c) return null;
+    const r = document.createRange();
+    r.setStart(c.offsetNode, c.offset);
+    r.collapse(true);
+    return r;
+  };
+  let arrastre = null;
+  function alPulsar(ev) {
+    const img = ev.target.closest?.('img.dx-img');
+    if (!img || ev.button !== 0 || !img.isContentEditable) return;
+    if (ev.pointerType !== 'mouse' && imgSel !== img) return; // táctil: el primer toque solo selecciona
+    ev.preventDefault();
+    seleccionarNodo(img);
+    const r = img.getBoundingClientRect();
+    arrastre = { img, id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, dx: ev.clientX - r.left, dy: ev.clientY - r.top, movido: false, libre: !!img.dataset.libre, left0: parseFloat(img.style.left) || 0, top0: parseFloat(img.style.top) || 0 };
+    addEventListener('pointermove', alMover);
+    addEventListener('pointerup', alSoltar);
+    addEventListener('pointercancel', cancelarArrastre);
+  }
+  function alMover(ev) {
+    const a = arrastre;
+    if (!a || ev.pointerId !== a.id) return;
+    if (!a.movido) {
+      if (Math.hypot(ev.clientX - a.x0, ev.clientY - a.y0) < 4) return;
+      a.movido = true;
+      a.img.classList.add('dx-arrastrando');
+      document.body.classList.add('dx-moviendo');
+      if (!a.libre) {
+        a.fantasma = a.img.cloneNode(false);
+        a.fantasma.className = 'dx-fantasma';
+        a.fantasma.removeAttribute('data-o');
+        a.fantasma.removeAttribute('data-nueva');
+        a.fantasma.style.width = `${a.img.getBoundingClientRect().width}px`;
+        a.fantasma.style.aspectRatio = a.img.style.aspectRatio;
+        a.raya = h('div', 'dx-raya');
+        document.body.append(a.fantasma, a.raya);
+      }
+    }
+    ev.preventDefault();
+    if (a.libre) {
+      a.img.style.left = `${a.left0 + (ev.clientX - a.x0) / escala}px`;
+      a.img.style.top = `${a.top0 + (ev.clientY - a.y0) / escala}px`;
+      return;
+    }
+    a.fantasma.style.transform = `translate(${ev.clientX - a.dx}px, ${ev.clientY - a.dy}px)`;
+    const pos = posDesdePunto(ev.clientX, ev.clientY);
+    const rect = pos && enEditor(pos.startContainer) && !a.img.contains(pos.startContainer) ? pos.getClientRects()[0] || pos.getBoundingClientRect() : null;
+    a.destino = rect && (rect.height || rect.top) ? pos : null;
+    a.raya.hidden = !a.destino;
+    if (a.destino) a.raya.style.cssText = `left:${rect.left - 1}px;top:${rect.top}px;height:${Math.max(rect.height, 14)}px`;
+  }
+  function cancelarArrastre() {
+    const a = arrastre;
+    arrastre = null;
+    removeEventListener('pointermove', alMover);
+    removeEventListener('pointerup', alSoltar);
+    removeEventListener('pointercancel', cancelarArrastre);
+    if (!a) return null;
+    a.img.classList.remove('dx-arrastrando');
+    document.body.classList.remove('dx-moviendo');
+    a.fantasma?.remove();
+    a.raya?.remove();
+    return a;
+  }
+  function alSoltar(ev) {
+    if (!arrastre || ev.pointerId !== arrastre.id) return;
+    const a = cancelarArrastre();
+    if (!a.movido) return;
+    const { img } = a;
+    const antes = img.closest('p.dx-p');
+    if (a.libre) soltarLibre(img);
+    else if (a.destino) {
+      a.destino.insertNode(img);
+      rellenar(antes);
+    } else return;
+    marcarCambio();
+    seleccionarNodo(img);
+    avisarImagen();
+  }
+  // La imagen libre se engancha al párrafo que tiene a su altura y guarda su posición respecto a él
+  function soltarLibre(img) {
+    const antes = img.closest('p.dx-p');
+    const r = img.getBoundingClientRect();
+    const cr = cuerpo.getBoundingClientRect();
+    const parrafos = [...cuerpo.children].filter((p) => p.matches('p.dx-p') && p.isContentEditable);
+    const destino = parrafos.filter((p) => p.getBoundingClientRect().top <= r.top + 1).at(-1) || parrafos[0] || antes;
+    if (destino !== antes) {
+      destino.prepend(img);
+      rellenar(antes);
+    }
+    // Que no se salga de la hoja
+    const w = r.width / escala;
+    const x = Math.min(Math.max((r.left - cr.left) / escala, -m.izq), cr.width / escala + m.dch - w);
+    img.dataset.px = String(r1(x));
+    img.dataset.py = String(r1((r.top - destino.getBoundingClientRect().top) / escala));
+    rellenar(destino);
+    situarLibres();
   }
 
   function guardarRango() {
@@ -817,6 +1026,16 @@ export async function abrirDocx(bytes, opciones = {}) {
     hoja.addEventListener('input', () => { guardarRango(); marcarCambio(); });
     for (const ev of ['keyup', 'mouseup', 'focusout']) hoja.addEventListener(ev, guardarRango);
     hoja.addEventListener('keydown', (ev) => {
+      const flecha = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key];
+      if (flecha && imgSel?.dataset.libre && !ev.ctrlKey && !ev.metaKey && !ev.altKey && getSelection().rangeCount && getSelection().getRangeAt(0).intersectsNode(imgSel)) {
+        ev.preventDefault();
+        const paso = ev.shiftKey ? 10 : 1;
+        imgSel.dataset.px = String(r1(Number(imgSel.dataset.px) + flecha[0] * paso));
+        imgSel.dataset.py = String(r1(Number(imgSel.dataset.py) + flecha[1] * paso));
+        situarLibres();
+        marcarCambio();
+        return;
+      }
       if (ev.key === 'Tab' && !ev.altKey && !ev.ctrlKey && !ev.metaKey && enEditor(ev.target)) {
         ev.preventDefault();
         insertarTab();
@@ -840,17 +1059,10 @@ export async function abrirDocx(bytes, opciones = {}) {
       if (pos && enEditor(pos.startContainer)) ultimoRango = pos;
       insertarImagen(f).catch((e) => opciones.alError?.(e));
     });
+    hoja.addEventListener('pointerdown', alPulsar);
     hoja.addEventListener('click', (ev) => {
       const img = ev.target.closest('img.dx-img');
-      if (img && img.parentElement?.isContentEditable) {
-        const r = document.createRange();
-        r.selectNode(img);
-        const sel = getSelection();
-        sel.removeAllRanges();
-        sel.addRange(r);
-        ultimoRango = r.cloneRange();
-        seleccionarImagen(img);
-      }
+      if (img && img.isContentEditable && imgSel !== img) seleccionarNodo(img);
     });
   }
 
@@ -937,8 +1149,9 @@ export async function abrirDocx(bytes, opciones = {}) {
         else if (n.dataset.salto) segs.push({ t: 'pag', ...f });
         else if (n.nodeName === 'BR') segs.push({ t: 'br', ...f });
         else if (n.nodeName === 'IMG') {
-          if (n.dataset.o != null) segs.push({ t: 'obj', o: Number(n.dataset.o), w: anchoImg(n) });
-          else if (n.dataset.nueva && nuevas.has(n.dataset.nueva)) segs.push({ t: 'img', id: n.dataset.nueva, w: anchoImg(n) });
+          const pos = n.dataset.libre ? { libre: true, x: Number(n.dataset.px) || 0, y: Number(n.dataset.py) || 0 } : { libre: false };
+          if (n.dataset.o != null) segs.push({ t: 'obj', o: Number(n.dataset.o), w: anchoImg(n), ...pos });
+          else if (n.dataset.nueva && nuevas.has(n.dataset.nueva)) segs.push({ t: 'img', id: n.dataset.nueva, w: anchoImg(n), ...pos });
         } else if (n.dataset.o != null) segs.push({ t: 'obj', o: Number(n.dataset.o) });
         else recorrer(n, banderasDe(n, f));
       }
@@ -1012,10 +1225,69 @@ export async function abrirDocx(bytes, opciones = {}) {
         for (const e of x.getElementsByTagName('wp:extent')) { e.setAttribute('cx', cx); e.setAttribute('cy', cy); }
         for (const e of x.getElementsByTagName('a:ext')) if (e.parentNode?.nodeName === 'a:xfrm') { e.setAttribute('cx', cx); e.setAttribute('cy', cy); }
       }
+      // Colocación: solo se toca si ha cambiado (así una imagen de Word que no se mueve queda igual)
+      if (ob.ancho) {
+        const anc = x.getElementsByTagName('wp:anchor')[0];
+        if (seg.libre && !anc) aAncla(x, seg);
+        else if (!seg.libre && anc) aLinea(x);
+        else if (seg.libre && anc && (Math.abs(seg.x - (ob.x ?? NaN)) > 0.5 || Math.abs(seg.y - (ob.y ?? NaN)) > 0.5 || ob.x == null)) posicionar(anc, seg);
+      }
       return [x];
     }
-    if (seg.t === 'img') return [dibujo(seg, extra)];
+    if (seg.t === 'img') {
+      const r = dibujo(seg, extra);
+      if (seg.libre) aAncla(r, seg);
+      return [r];
+    }
     return [];
+  }
+
+  // ---------- Imagen en línea ⇄ flotante (wp:inline ⇄ wp:anchor) ----------
+  const elWp = (n, attrs = {}) => { const e = xd.createElementNS(WP, n); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v)); return e; };
+  const emu = (v) => String(Math.round(v * EMU_PX));
+  function posiciones(seg) {
+    const ph = elWp('wp:positionH', { relativeFrom: 'column' });
+    const ox = elWp('wp:posOffset');
+    ox.textContent = emu(seg.x);
+    ph.append(ox);
+    const pv = elWp('wp:positionV', { relativeFrom: 'paragraph' });
+    const oy = elWp('wp:posOffset');
+    oy.textContent = emu(seg.y);
+    pv.append(oy);
+    return [ph, pv];
+  }
+  let alturaRelativa = 251659264;
+  // Delante del texto, sin ajuste: en Word se ve encima del texto, en la posición elegida
+  function aAncla(run, seg) {
+    const inl = run.getElementsByTagName('wp:inline')[0];
+    if (!inl) return;
+    const anc = elWp('wp:anchor', { distT: 0, distB: 0, distL: 0, distR: 0, simplePos: 0, relativeHeight: alturaRelativa++, behindDoc: 0, locked: 0, layoutInCell: 1, allowOverlap: 1 });
+    anc.append(elWp('wp:simplePos', { x: 0, y: 0 }), ...posiciones(seg));
+    const resto = [...inl.children];
+    const ext = resto.find((c) => c.nodeName === 'wp:extent');
+    const eff = resto.find((c) => c.nodeName === 'wp:effectExtent');
+    if (ext) anc.append(ext);
+    if (eff) anc.append(eff);
+    anc.append(elWp('wp:wrapNone'));
+    for (const c of resto) if (c !== ext && c !== eff) anc.append(c);
+    inl.replaceWith(anc);
+  }
+  function aLinea(run) {
+    const anc = run.getElementsByTagName('wp:anchor')[0];
+    if (!anc) return;
+    const inl = elWp('wp:inline', { distT: 0, distB: 0, distL: 0, distR: 0 });
+    for (const n of ['wp:extent', 'wp:effectExtent', 'wp:docPr', 'wp:cNvGraphicFramePr', 'a:graphic']) {
+      const c = [...anc.children].find((x) => x.nodeName === n);
+      if (c) inl.append(c);
+    }
+    anc.replaceWith(inl);
+  }
+  function posicionar(anc, seg) {
+    for (const c of [...anc.children]) if (c.nodeName === 'wp:positionH' || c.nodeName === 'wp:positionV') c.remove();
+    anc.setAttribute('simplePos', '0');
+    let sp = [...anc.children].find((c) => c.nodeName === 'wp:simplePos');
+    if (!sp) { sp = elWp('wp:simplePos', { x: 0, y: 0 }); anc.prepend(sp); }
+    sp.after(...posiciones(seg));
   }
   function construirParrafo(modelo, o, copia) {
     const p = nuevo('w:p');
@@ -1180,6 +1452,7 @@ export async function abrirDocx(bytes, opciones = {}) {
       marcarCambio();
     },
     insertarImagen,
+    modoImagen,
     anchoImagen(w) {
       if (!imgSel) return;
       imgSel.style.width = `${Math.max(16, Number(w) || 16)}px`;
@@ -1200,6 +1473,7 @@ export async function abrirDocx(bytes, opciones = {}) {
       marcarCambio();
     },
     destruir() {
+      cancelarArrastre();
       ro.disconnect();
       document.removeEventListener('selectionchange', alSeleccionar);
       if (window.CSS?.highlights) CSS.highlights.delete('venia-marcador');

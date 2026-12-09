@@ -5914,6 +5914,10 @@ async function vistaPlantillaDoc(el, id, editar) {
         <label class="dx-marcador">${ico('braces', 'sm')}<select id="dxMarcador" aria-label="Insertar un marcador"><option value="">Marcador…</option>${marcadores.map((m) => `<option value="${esc(m.tag)}">${esc(m.descripcion)} · {${esc(m.tag)}}</option>`).join('')}</select></label>
       </div>
       <div class="dx-grupo dx-img-ctrl" id="dxImgCtrl" hidden>
+        <div class="segmentado dx-colocar" role="group" aria-label="Colocación de la imagen">
+          <button type="button" class="seg-opcion" data-colocar="linea" aria-pressed="true" title="Va dentro del texto y se mueve con él. Arrástrala a otro punto del texto.">En línea</button>
+          <button type="button" class="seg-opcion" data-colocar="libre" aria-pressed="false" title="Arrástrala a cualquier sitio de la hoja (queda delante del texto). Con las flechas se ajusta.">Libre</button>
+        </div>
         <label class="dx-ancho">Ancho <input type="range" id="dxAncho" min="16" max="600" step="1"><output id="dxAnchoTxt"></output></label>
         <button type="button" class="dx-b dx-con-texto" id="dxQuitar" title="Quitar la imagen">${ico('trash-2')}<span>Quitar</span></button>
       </div>
@@ -5940,6 +5944,10 @@ async function vistaPlantillaDoc(el, id, editar) {
       r.max = String(info.max);
       r.value = String(Math.min(info.ancho, info.max));
       $('#dxAnchoTxt', el).textContent = cm(r.value);
+      for (const b of $$('[data-colocar]', el)) {
+        b.setAttribute('aria-pressed', String((b.dataset.colocar === 'libre') === info.libre));
+        b.disabled = b.dataset.colocar === 'libre' && !info.puedeLibre && !info.libre;
+      }
     },
   });
   if (!editar) { S.guardian = { sucio: () => false, destruir: () => ed.destruir() }; return; }
@@ -5981,6 +5989,7 @@ async function vistaPlantillaDoc(el, id, editar) {
   const ancho = $('#dxAncho', el);
   ancho.oninput = () => { ed.anchoImagen(ancho.value); $('#dxAnchoTxt', el).textContent = cm(ancho.value); };
   $('#dxQuitar', el).onclick = () => ed.quitarImagen();
+  for (const b of $$('[data-colocar]', el)) b.onclick = () => ed.modoImagen(b.dataset.colocar === 'libre');
 
   const bGuardar = $('#dxGuardar', el);
   async function guardar() {
@@ -7604,14 +7613,24 @@ async function vistaImprimir(el, id) {
   const faltan = !u.nif || !u.direccion;
   const br = (s) => (s ? `<br>${esc(s)}` : '');
 
+  // Con membrete: el Word de la minuta ya rellenado (logo, pie y datos), como sale al descargarlo.
+  // Sencilla: la versión de la app, la misma que el PDF que se adjunta en los emails.
+  let modo = (() => { try { return localStorage.getItem('venia-minuta-vista'); } catch { return null; } })() === 'sencilla' ? 'sencilla' : 'membrete';
+  const marca = f.estado === 'Borrador' ? '<div class="marca-agua">BORRADOR</div>' : f.estado === 'Anulada' ? '<div class="marca-agua">ANULADA</div>' : '';
   el.innerHTML = `
     <div class="barra-imp no-print">
       <a class="btn" href="#/e/facturas/${id}">${ico('arrow-left')}Volver</a>
+      <div class="segmentado" role="group" aria-label="Formato de la minuta">
+        <button type="button" class="seg-opcion" data-vista-minuta="membrete" aria-pressed="${modo === 'membrete'}">Con membrete</button>
+        <button type="button" class="seg-opcion" data-vista-minuta="sencilla" aria-pressed="${modo === 'sencilla'}">Sencilla</button>
+      </div>
       <button class="btn primary" id="bImprimir">${ico('printer')}Imprimir</button>
-      ${f.estado !== 'Borrador' ? `<a class="btn" href="/api/facturas/${id}/pdf?descargar">${ico('download')}Descargar PDF</a>
-      <button type="button" class="btn" id="bGuardarComoFactura">${ico('download')}Guardar como…</button>` : ''}
+      <span class="solo-membrete"><a class="btn" href="/api/facturas/${id}/docx" download>${ico('file-text')}Descargar Word</a></span>
+      ${f.estado !== 'Borrador' ? `<span class="solo-sencilla"><a class="btn" href="/api/facturas/${id}/pdf?descargar">${ico('download')}Descargar PDF</a>
+      <button type="button" class="btn" id="bGuardarComoFactura">${ico('download')}Guardar como…</button></span>` : ''}
       ${faltan ? `<span class="aviso">${ico('triangle-alert', 'sm')}<span>Faltan datos del despacho (NIF, dirección…). Complétalos en <a href="#/perfil">Perfil</a>.</span></span>` : ''}
     </div>
+    <div class="imp-membrete">${marca}<div class="dx-marco imp-marco" id="impHoja"><div class="cargando">Cargando…</div></div></div>
     <article class="factura-doc" translate="no" lang="es">
       ${f.estado === 'Borrador' ? '<div class="marca-agua">BORRADOR</div>' : f.estado === 'Anulada' ? '<div class="marca-agua">ANULADA</div>' : ''}
       <header class="fd-head">
@@ -7652,7 +7671,43 @@ async function vistaImprimir(el, id) {
         ${f.notas ? `<p>${esc(f.notas).replace(/\n/g, '<br>')}</p>` : ''}
       </div>
     </article>`;
-  $('#bImprimir', el).onclick = () => window.print();
+  let visor = null;
+  async function cargarMembrete() {
+    if (visor) return;
+    visor = 'cargando';
+    try {
+      const [bytes, { abrirDocx }] = await Promise.all([
+        api(`/facturas/${id}/docx`, { archivo: true }).then((b) => b.arrayBuffer()),
+        import('./editor-docx.js'),
+      ]);
+      if (!el.isConnected) return;
+      visor = await abrirDocx(bytes, { contenedor: $('#impHoja', el), editable: false });
+      S.guardian = { sucio: () => false, destruir: () => visor?.destruir?.() };
+    } catch (err) {
+      visor = null;
+      $('#impHoja', el).innerHTML = `<p class="nota">${ico('triangle-alert', 'sm')}<span>${esc(t('No se pudo preparar la minuta con membrete'))}: ${esc(err.message)}</span></p>`;
+    }
+  }
+  function ponerModo(m) {
+    modo = m;
+    try { localStorage.setItem('venia-minuta-vista', m); } catch { /* sin almacenamiento */ }
+    el.dataset.vistaMinuta = m;
+    for (const b of $$('[data-vista-minuta]', el)) b.setAttribute('aria-pressed', String(b.dataset.vistaMinuta === m));
+    if (m === 'membrete') cargarMembrete();
+  }
+  for (const b of $$('[data-vista-minuta]', el)) b.onclick = () => ponerModo(b.dataset.vistaMinuta);
+  ponerModo(modo);
+  // La hoja con membrete ya lleva sus márgenes: se imprime sin los de la página
+  $('#bImprimir', el).onclick = () => {
+    if (modo !== 'membrete') return window.print();
+    const st = document.createElement('style');
+    st.textContent = '@page { size: A4; margin: 0; }';
+    document.head.append(st);
+    document.body.classList.add('imprimiendo-membrete');
+    const fin = () => { st.remove(); document.body.classList.remove('imprimiendo-membrete'); removeEventListener('afterprint', fin); };
+    addEventListener('afterprint', fin);
+    window.print();
+  };
   const bGcF = $('#bGuardarComoFactura', el);
   if (bGcF) bGcF.onclick = () => guardarComo(`Minuta ${String(f.numero || f.id).replace(/[\\/:*?"<>|]/g, '-')}.pdf`, () => `/api/facturas/${id}/pdf`).catch((err) => toast(err.message, 'error'));
 }

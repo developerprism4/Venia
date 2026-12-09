@@ -319,6 +319,10 @@ export const EN = {
   'Las plantillas de serie son modelos orientativos: revísalas y adáptalas. Para personalizar una, pulsa «Editar»: se guarda como plantilla propia y la de serie se desactiva. También puedes descargarla, cambiarla en Word y subirla.':
     'The standard templates are guidance models: review and adapt them. To customise one, press «Edit»: it is saved as your own template and the standard one is turned off. You can also download it, change it in Word and upload it.',
   // ----- Visor y editor de plantillas -----
+  'En línea': 'In line', 'Libre': 'Free', 'Colocación de la imagen': 'Image placement',
+  'Va dentro del texto y se mueve con él. Arrástrala a otro punto del texto.': 'It sits in the text and moves with it. Drag it to another point in the text.',
+  'Arrástrala a cualquier sitio de la hoja (queda delante del texto). Con las flechas se ajusta.': 'Drag it anywhere on the page (it stays in front of the text). Fine-tune it with the arrow keys.',
+  'Imprimir': 'Print', 'Sencilla': 'Simple', 'Formato de la minuta': 'Invoice format', 'No se pudo preparar la minuta con membrete': 'The letterhead invoice could not be prepared',
   'Ver cómo es la plantilla': 'See what the template looks like', 'Cambiarla: se guarda como plantilla propia': 'Change it: it is saved as your own template',
   'Cambiar el texto o las imágenes': 'Change the text or the images', 'Volver sin guardar': 'Back without saving', 'Guardar como propia': 'Save as my own',
   'Formato del texto': 'Text formatting', 'Deshacer': 'Undo', 'Rehacer': 'Redo', 'Negrita': 'Bold', 'Cursiva': 'Italic', 'Subrayado': 'Underline',
