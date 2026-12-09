@@ -329,7 +329,7 @@ export const EN = {
   'Izquierda': 'Left', 'Centro': 'Centre', 'Derecha': 'Right', 'De borde a borde': 'Edge to edge', 'toda la página': 'full page',
   'Vista aproximada': 'Approximate preview', 'En qué plantillas': 'In which templates',
   'En todas, también en las que añadas después': 'In all of them, including the ones you add later', 'Solo en las que elija': 'Only in the ones I choose',
-  'Marcar todas': 'Select all', '· ya lleva tu logo arriba': '· already has your logo at the top', '· desactivada': '· turned off',
+  'Marcar todas': 'Select all', '· desactivada': '· turned off',
   'Guardar imágenes': 'Save images', 'en todas las plantillas': 'in all templates',
   'Pon una imagen arriba (tu logo o un membrete) y otra abajo, y elige en qué plantillas salen. Se añaden al generar cada documento: las plantillas no se cambian y, si cambias la imagen, sale la nueva en todas.':
     'Add an image at the top (your logo or a letterhead) and another at the bottom, and choose which templates use them. They are added when each document is generated: the templates are not changed and, if you change an image, the new one is used everywhere.',
@@ -344,9 +344,11 @@ export const EN = {
   'Imagen de arriba quitada': 'Top image removed',
   'Lleva su logo del despacho arriba en todas sus plantillas.': 'Their firm logo is at the top of all their templates.',
   'Lleva arriba una imagen que ha puesto en «Imágenes de cabecera y pie».': 'It has a top image they set in «Header and footer images».',
-  'Sus plantillas no llevan imagen arriba (las de membrete sí llevan su logo).': 'Their templates have no top image (the letterhead ones do carry their logo).',
-  'Sus plantillas no llevan imagen arriba (las de membrete sí llevan su logo). No tiene logo del despacho: tiene que subirlo en Configuración → Datos del despacho.':
-    'Their templates have no top image (the letterhead ones do carry their logo). They have no firm logo: they need to upload it in Settings → Firm details.',
+  'Sus plantillas no llevan imagen arriba.': 'Their templates have no top image.',
+  'Sus plantillas no llevan imagen arriba. No tiene logo del despacho: tiene que subirlo en Configuración → Datos del despacho.':
+    'Their templates have no top image. They have no firm logo: they need to upload it in Settings → Firm details.',
+  'Las plantillas con membrete llevan tu pie de página, que se cambia en': 'Letterhead templates carry your footer, which you change in',
+  '. Tu logo arriba se pone aquí debajo, en «Imágenes de cabecera y pie».': '. Your logo at the top is set below, in «Header and footer images».',
   'Imprimir': 'Print', 'Sencilla': 'Simple', 'Formato de la minuta': 'Invoice format', 'No se pudo preparar la minuta con membrete': 'The letterhead invoice could not be prepared',
   'Ver cómo es la plantilla': 'See what the template looks like', 'Cambiarla: se guarda como plantilla propia': 'Change it: it is saved as your own template',
   'Cambiar el texto o las imágenes': 'Change the text or the images', 'Volver sin guardar': 'Back without saving', 'Guardar como propia': 'Save as my own',

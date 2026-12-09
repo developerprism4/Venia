@@ -133,6 +133,18 @@ function deOrigen(origen) {
   return b?.membrete ? { membrete: true, extras: b.extras || [], tipo: b.id } : { membrete: false, extras: [] };
 }
 
+// Un Word propio con los marcadores de una plantilla con membrete (p. ej. la minuta descargada, cambiada y vuelta
+// a subir) funciona como ella: rellena sus datos, hace sus cálculos y pide lo que falta al generarlo.
+// Devuelve el tipo (base:minuta…) o '' si no es ninguna.
+export function tipoPorContenido(buffer) {
+  let t = '';
+  try { t = new PizZip(buffer).file('word/document.xml')?.asText().replace(/<[^>]+>/g, '') || ''; } catch { return ''; }
+  if (t.includes('{minuta_numero}') || t.includes('{#lineas}')) return 'base:minuta';
+  if (t.includes('{importe_letras}') || t.includes('{motivo_mayus}')) return 'base:provision-fondos';
+  if (t.includes('{#trabajos_parrafos}') || t.includes('{#hay_a_cuenta}')) return 'base:nota-honorarios';
+  return '';
+}
+
 // Contenido .docx de una plantilla
 async function contenidoPlantilla(p) {
   const buf = p.base ? readFileSync(p.ruta) : await leerArchivo(p.ruta);
@@ -293,7 +305,7 @@ function datosCabecera(perfil, logo) {
 
 // Pone el logo en la cabecera: cambia la imagen de relleno y ajusta su tamaño (máx. 8 × 2,4 cm)
 function ponerLogo(zip, logo) {
-  if (!logo) return;
+  if (!logo || !zip.file('word/media/logo.png')) return;
   const { w, h } = tamanoImagen(logo.tipo, logo.bytes);
   const MAX_W = 8 * 360000;
   const MAX_H = 2.4 * 360000;
@@ -315,8 +327,10 @@ async function rellenar(p, contenido, datos, logo, franjas, conFranjas = franjas
   try {
     const doc = new Docxtemplater(new PizZip(contenido), opcionesDocx());
     doc.render(datos);
+    // Las plantillas con membrete antiguas traen un hueco para el logo (word/media/logo.png); las de ahora no
+    const conLogoPropio = p.membrete && !!logo && !!doc.getZip().file('word/media/logo.png');
     if (p.membrete) ponerLogo(doc.getZip(), logo);
-    if (conFranjas) ponerFranjas(doc.getZip(), franjasPara(franjas, p));
+    if (conFranjas) ponerFranjas(doc.getZip(), franjasPara(franjas, conLogoPropio));
     return doc;
   } catch (e) {
     if (e instanceof HttpError) throw e;
@@ -431,7 +445,14 @@ plantillasRouter.get('/plantillas', async (req, res) => {
   const mias = new Set(prefs.plantillas_extra);
   const base = PLANTILLAS_BASE.filter((p) => existsSync(join(BASE_DIR, p.archivo)) && (!p.exclusiva || mias.has(p.id)))
     .map(({ id, nombre, descripcion, categoria, membrete, extras }) => ({ id, nombre, descripcion, categoria, base: true, membrete: !!membrete, extras: extras || [] }));
-  const propias = (await db.all('SELECT id, nombre, descripcion, categoria, origen FROM plantillas WHERE user_id = ? ORDER BY nombre COLLATE NOCASE', req.user.id))
+  const filas = await db.all('SELECT id, nombre, descripcion, categoria, origen, archivo FROM plantillas WHERE user_id = ? ORDER BY nombre COLLATE NOCASE', req.user.id);
+  for (const fila of filas.filter((x) => x.origen == null)) {
+    const buf = await leerArchivo(rutaUsuario(req.user.id, fila.archivo)).catch(() => null);
+    if (!buf) continue;
+    fila.origen = tipoPorContenido(buf);
+    await db.run('UPDATE plantillas SET origen = ? WHERE id = ? AND user_id = ? AND origen IS NULL', fila.origen, fila.id, req.user.id);
+  }
+  const propias = filas.map(({ archivo: _a, ...x }) => x)
     .map(({ origen, ...p }) => { const o = deOrigen(origen); return { ...p, id: String(p.id), base: false, membrete: o.membrete, extras: o.extras, origen: origen || null }; });
   res.json([...base, ...propias].map((p) => ({ ...p, activa: !off.has(p.id) })));
 });
@@ -481,7 +502,7 @@ plantillasRouter.post('/plantillas', subida(['.docx']), async (req, res) => {
     const descripcion = String(req.body.descripcion || '').trim() || null;
     const categoria = cleanValue(CATEGORIAS, req.body.categoria || 'Otro');
     // Copia editada de una plantilla de serie: se recuerda de cuál viene (solo si la cuenta la tiene)
-    let origen = null;
+    let origen = tipoPorContenido(req.file.buffer);
     if (String(req.body.origen || '').startsWith('base:')) origen = (await resolver(req.body.origen, req.user.id)).id;
     const r = await db.run('INSERT INTO plantillas (user_id, nombre, descripcion, categoria, archivo, origen) VALUES (?, ?, ?, ?, ?, ?)',
       req.user.id, nombre.slice(0, 200), descripcion, categoria, archivo, origen);
@@ -503,7 +524,9 @@ plantillasRouter.put('/plantillas/:id/archivo', subida(['.docx']), async (req, r
   const ruta = rutaUsuario(req.user.id, archivo);
   await guardarArchivo(ruta, req.file.buffer, TIPOS['.docx']);
   try {
-    await db.run('UPDATE plantillas SET archivo = ? WHERE id = ? AND user_id = ?', archivo, Number(p.id), req.user.id);
+    // Si no venía de una con membrete, se mira otra vez por si ahora lleva sus marcadores
+    const origen = p.origen && p.origen.startsWith('base:') ? p.origen : tipoPorContenido(req.file.buffer);
+    await db.run('UPDATE plantillas SET archivo = ?, origen = ? WHERE id = ? AND user_id = ?', archivo, origen, Number(p.id), req.user.id);
   } catch (e) {
     await borrarArchivos([ruta]);
     throw e;

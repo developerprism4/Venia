@@ -1,5 +1,6 @@
 // Crea las plantillas de serie con membrete (plantillas/minuta.docx, provision-fondos.docx, nota-honorarios.docx).
-// Formato de las cartas del despacho: logo arriba a la izquierda (el del abogado, se pone al generar), texto en
+// Formato de las cartas del despacho: arriba, un hueco para el logo (lo pone el abogado en «Imágenes de cabecera
+// y pie»; queda 2 cm metido en el margen izquierdo), texto en
 // Times New Roman justificado y, al pie, centradas, las direcciones, el teléfono y el email.
 // Los marcadores {asi} los rellena server/plantillas.js. Uso: node scripts/generar-membrete.js
 import PizZip from 'pizzip';
@@ -27,15 +28,12 @@ function p(texto, { jc = 'both', antes = 0, despues = 200, sangria = 0, primera 
 // Marcador de sección ({#x} / {/x}) solo en su párrafo: docxtemplater quita el párrafo entero
 const marca = (t) => `<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><w:t>${t}</w:t></w:r></w:p>`;
 
-// ----- Membrete: logo (si lo hay) o nombre del despacho; pie con las líneas de contacto -----
-const LOGO = `<w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:ind w:left="-1134"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="1111111" cy="2222222"/><wp:docPr id="1" name="Logo"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="logo"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdLogo"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1111111" cy="2222222"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+// ----- Membrete: la cabecera es solo un párrafo vacío, el hueco del logo (2 cm metido en el margen); el pie lleva
+// las líneas de contacto del abogado -----
 const CABECERA = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:hdr ${NS}>${marca('{#hay_logo}')}${LOGO}${marca('{/hay_logo}')}${marca('{^hay_logo}')}${p('{membrete_nombre}', { jc: 'left', despues: 0, sangria: -1134, sz: 36, espaciado: 40, color: '374151', font: 'Calibri' })}${p('{membrete_sub}', { jc: 'left', despues: 0, sangria: -1134, sz: 20, espaciado: 80, color: '6B7280', font: 'Calibri' })}${marca('{/hay_logo}')}</w:hdr>`;
+<w:hdr ${NS}><w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:ind w:left="-1134"/></w:pPr></w:p></w:hdr>`;
 const PIE = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:ftr ${NS}>${marca('{#pie_lineas}')}${p('{.}', { jc: 'center', despues: 0, sz: 16, font: 'Calibri' })}${marca('{/pie_lineas}')}</w:ftr>`;
-
-// Imagen de relleno (PNG de 1×1 transparente): se cambia por el logo del abogado al generar
-const PNG_VACIO = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
 function docx(cuerpo) {
   const z = new PizZip();
@@ -45,9 +43,6 @@ function docx(cuerpo) {
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);
   z.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/><Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>`);
-  z.file('word/_rels/header1.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdLogo" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/logo.png"/></Relationships>`);
-  z.file('word/media/logo.png', PNG_VACIO);
   z.file('word/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="es-ES"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="200" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style></w:styles>`);
   z.file('word/settings.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

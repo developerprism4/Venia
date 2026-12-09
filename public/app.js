@@ -5797,7 +5797,7 @@ async function vistaPlantillas(el) {
             ${p.base ? '' : `<button class="btn small danger" data-borrar="${esc(p.id)}">Borrar</button>`}
           </span>
         </div>`), 'No hay plantillas.')}
-      ${plantillas.some((p) => p.membrete) ? `<p class="nota" style="margin:1rem 0 0">${ico('image', 'sm')}<span>Las plantillas con membrete llevan tu logo y tu pie de página. Se cambian en <a href="#/perfil?seccion=despacho">Configuración → Datos del despacho</a>.</span></p>` : ''}
+      ${plantillas.some((p) => p.membrete) ? `<p class="nota" style="margin:1rem 0 0">${ico('image', 'sm')}<span>Las plantillas con membrete llevan tu pie de página, que se cambia en <a href="#/perfil?seccion=despacho">Configuración → Datos del despacho</a>. Tu logo arriba se pone aquí debajo, en «Imágenes de cabecera y pie».</span></p>` : ''}
       <p class="nota" style="margin:1rem 0 0">${ico('triangle-alert', 'sm')}<span>Las plantillas de serie son modelos orientativos: revísalas y adáptalas. Para personalizar una, pulsa «Editar»: se guarda como plantilla propia y la de serie se desactiva. También puedes descargarla, cambiarla en Word y subirla.</span></p>`)}
     ${plegable('pl-franjas', 'Imágenes de cabecera y pie', 'image', resumenFranjas(franjas, plantillas), htmlFranjas(plantillas))}
     ${plegable('pl-subir', 'Subir plantilla propia', 'upload', 'Un archivo Word (.docx) con marcadores', `
@@ -5919,7 +5919,7 @@ function htmlFranjas(plantillas) {
       <label class="check"><input type="radio" name="frDonde" value="elegir"> Solo en las que elija</label>
       <div class="franjas-lista" data-lista>
         <div class="franjas-lista-acciones"><button type="button" class="btn small" data-marcar="1">Marcar todas</button><button type="button" class="btn small" data-marcar="0">Ninguna</button></div>
-        ${plantillas.map((p) => `<label class="check"><input type="checkbox" value="${esc(p.id)}" data-plantilla> <span>${esc(p.nombre)}${p.membrete ? ` <span class="muted">· ya lleva tu logo arriba</span>` : ''}${p.activa ? '' : ` <span class="muted">· desactivada</span>`}</span></label>`).join('')}
+        ${plantillas.map((p) => `<label class="check"><input type="checkbox" value="${esc(p.id)}" data-plantilla> <span>${esc(p.nombre)}${p.activa ? '' : ` <span class="muted">· desactivada</span>`}</span></label>`).join('')}
       </div>
     </fieldset>
     <div class="form-acciones"><button type="button" class="btn primary" data-guardar>${ico('save', 'sm')}Guardar imágenes</button></div>`;
@@ -5928,12 +5928,12 @@ function htmlFranjas(plantillas) {
 function prepararFranjas(raiz, plantillas, inicial) {
   if (!raiz) return;
   const copia = (z) => z && { ...z };
-  // Sin nada guardado: «solo en las que elija», con las que no llevan ya el logo del membrete
+  // Sin nada guardado: «solo en las que elija», con todas marcadas
   const nuevo = !inicial.sup && !inicial.inf && inicial.todas && !inicial.plantillas.length;
   const est = {
     sup: copia(inicial.sup), inf: copia(inicial.inf),
     todas: nuevo ? false : inicial.todas,
-    plantillas: new Set(nuevo ? plantillas.filter((p) => !p.membrete).map((p) => p.id) : inicial.plantillas),
+    plantillas: new Set(nuevo ? plantillas.map((p) => p.id) : inicial.plantillas),
   };
   const cm = (v) => `${String(v).replace('.', ',')} cm`;
   const muestra = $('[data-hoja]', raiz);
@@ -6075,9 +6075,10 @@ async function vistaPlantillaDoc(el, id, editar) {
     import('./editor-docx.js'),
   ]);
   const ruta = `#/plantillas/${encodeURIComponent(id)}`;
-  // Imágenes de cabecera y pie que lleva (en las de membrete no se repite el logo del despacho arriba)
+  // Imágenes de cabecera y pie que lleva
   const vistaFranjas = franjasEnPlantilla(franjas, id) ? {
-    sup: franjas.sup && !(p.membrete && franjas.sup.logo) ? { ...franjas.sup, src: franjaSrc('sup', franjas.sup) } : null,
+    // Una copia antigua con membrete trae ya el logo del despacho: el editor no lo repite (omitirSiLogo)
+    sup: franjas.sup ? { ...franjas.sup, src: franjaSrc('sup', franjas.sup), omitirSiLogo: !!(p.membrete && franjas.sup.logo) } : null,
     inf: franjas.inf ? { ...franjas.inf, src: franjaSrc('inf', franjas.inf) } : null,
   } : null;
   const conFranjas = !!(vistaFranjas?.sup || vistaFranjas?.inf);
@@ -6633,7 +6634,7 @@ async function dialogoPlantillasUsuario(id, nombreU) {
   const pintarCab = (c) => {
     const caja = $('[data-cab]', dlg);
     const estado = c.arriba === 'logo' ? `Lleva su logo del despacho arriba en ${c.todas ? 'todas sus plantillas' : `${c.plantillas} plantillas`}.`
-      : c.arriba === 'imagen' ? 'Lleva arriba una imagen que ha puesto en «Imágenes de cabecera y pie».' : 'Sus plantillas no llevan imagen arriba (las de membrete sí llevan su logo).';
+      : c.arriba === 'imagen' ? 'Lleva arriba una imagen que ha puesto en «Imágenes de cabecera y pie».' : 'Sus plantillas no llevan imagen arriba.';
     caja.innerHTML = `
       ${c.tieneLogo ? `<img class="pl-cab-logo" src="/api/admin/usuarios/${id}/logo?v=${Date.now()}" alt="${esc(t('Logo del despacho'))}">` : ''}
       <p class="muted">${esc(estado)}${c.tieneLogo ? '' : ' No tiene logo del despacho: tiene que subirlo en Configuración → Datos del despacho.'}</p>

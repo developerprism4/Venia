@@ -642,6 +642,8 @@ export async function abrirDocx(bytes, opciones = {}) {
     for (const [zona, destino] of [['sup', cab], ['inf', pie]]) {
       const f = franjas[zona];
       if (!f?.src) continue;
+      // La plantilla ya trae el logo del despacho (copias antiguas con membrete): no se repite
+      if (f.omitirSiLogo && destino.querySelector('img[data-membrete]')) continue;
       const img = new Image();
       img.src = f.src;
       img.alt = '';
@@ -663,7 +665,13 @@ export async function abrirDocx(bytes, opciones = {}) {
       img.style.cssText = `width:${r1(w)}px;height:${r1(w * ratio)}px`;
       const p = h('div', 'dx-franja-p', `text-align:${{ izquierda: 'left', derecha: 'right' }[f.alinear] || 'center'}`);
       p.append(img);
-      if (zona === 'sup') destino.prepend(p); else destino.append(p);
+      // Arriba, si la cabecera empieza por un párrafo vacío, ese es el hueco de la imagen (con su sangría), como en Word
+      const hueco = zona === 'sup' ? destino.firstElementChild : null;
+      if (hueco?.matches('p.dx-p') && !hueco.textContent.trim() && !hueco.querySelector('img')) {
+        p.style.marginLeft = hueco.style.marginLeft;
+        hueco.replaceWith(p);
+      } else if (zona === 'sup') destino.prepend(p);
+      else destino.append(p);
     }
   }
 

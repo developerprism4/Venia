@@ -71,10 +71,10 @@ export function imagenFranja(c, zona) {
 
 export const franjasEn = (c, id) => !!(c && (c.sup || c.inf) && (c.todas || c.plantillas.includes(String(id))));
 
-// Lo que se pone en una plantilla: en las de membrete, que ya llevan el logo del despacho arriba,
-// no se repite si la imagen de arriba es ese mismo logo
-export function franjasPara(c, p) {
-  if (!c || !p?.membrete || !c.sup?.logo) return c;
+// Lo que se pone en una plantilla: si ya lleva el logo del despacho arriba (las copias antiguas de las plantillas
+// con membrete, que traen su hueco), no se repite cuando la imagen de arriba es ese mismo logo
+export function franjasPara(c, conLogoPropio) {
+  if (!c || !conLogoPropio || !c.sup?.logo) return c;
   return { ...c, sup: null };
 }
 
@@ -205,14 +205,17 @@ function dibujo({ rid, cx, cy, id, nombre, ancla }) {
 }
 
 // Párrafo con la imagen. El de una imagen de borde a borde mide 1 pt de alto para no mover el resto.
-function parrafo(z, d) {
+// «ind»: la sangría del hueco que deja la plantilla para la imagen (si lo hay)
+function parrafo(z, d, ind = '') {
   if (z.alinear === 'completa') {
     return '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr></w:pPr>'
       + `<w:r><w:rPr><w:sz w:val="2"/></w:rPr>${d}</w:r></w:p>`;
   }
   const jc = { izquierda: 'left', centro: 'center', derecha: 'right' }[z.alinear] || 'center';
-  return `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:left="0" w:right="0" w:firstLine="0"/><w:jc w:val="${jc}"/></w:pPr><w:r>${d}</w:r></w:p>`;
+  return `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>${ind || '<w:ind w:left="0" w:right="0" w:firstLine="0"/>'}<w:jc w:val="${jc}"/></w:pPr><w:r>${d}</w:r></w:p>`;
 }
+// Primer párrafo de la cabecera si está vacío (sin texto ni imágenes): es el hueco para la imagen de arriba
+const HUECO_CABECERA = /(<w:hdr\b[^>]*>\s*)(<w:p>(?:<w:pPr>((?:(?!<\/w:pPr>)[\s\S])*)<\/w:pPr>)?<\/w:p>|<w:p\/>)/;
 
 // Medidas de la sección (en twips): página y márgenes
 function medidas(sect) {
@@ -275,9 +278,17 @@ export function ponerFranjas(zip, c) {
     let cy = Math.round((cx * z.h) / z.w);
     if (z.alinear !== 'completa' && cy > ALTO_MAX_CM * EMU_CM) { cy = ALTO_MAX_CM * EMU_CM; cx = Math.round((cy * z.w) / z.h); }
     const ancla = z.alinear === 'completa' ? { y: zona === 'sup' ? 0 : Math.max(0, m.h * EMU_TWIP - cy) } : null;
-    const p = parrafo(z, dibujo({ rid, cx, cy, id: ++docPr, nombre: zona === 'sup' ? 'Imagen de cabecera' : 'Imagen de pie', ancla }));
-    // Arriba: antes de lo que ya tenga la cabecera. Abajo: después de lo que tenga el pie.
-    xml = zona === 'sup' ? xml.replace(/<w:hdr\b[^>]*>/, (t) => t + p) : xml.replace(/<\/w:ftr>\s*$/, `${p}</w:ftr>`);
+    const d = dibujo({ rid, cx, cy, id: ++docPr, nombre: zona === 'sup' ? 'Imagen de cabecera' : 'Imagen de pie', ancla });
+    // Arriba: si la cabecera empieza por un párrafo vacío, la imagen ocupa ese hueco (con su sangría); si no,
+    // va antes de lo que ya tenga. Abajo: después de lo que tenga el pie.
+    const hueco = zona === 'sup' && !ancla ? HUECO_CABECERA.exec(xml) : null;
+    if (hueco) {
+      const ind = /<w:ind\b[^>]*\/>/.exec(hueco[3] || '')?.[0] || '';
+      xml = xml.replace(HUECO_CABECERA, (_, ini) => ini + parrafo(z, d, ind));
+    } else {
+      const p = parrafo(z, d);
+      xml = zona === 'sup' ? xml.replace(/<w:hdr\b[^>]*>/, (t) => t + p) : xml.replace(/<\/w:ftr>\s*$/, `${p}</w:ftr>`);
+    }
     zip.file(ruta, xml);
   }
 
