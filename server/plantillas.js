@@ -127,6 +127,26 @@ async function resolver(id, userId) {
   return { ...row, ...deOrigen(row.origen), id: String(row.id), base: false, ruta: rutaUsuario(userId, row.archivo) };
 }
 
+// Tipo de documento con el que se guarda lo generado (Minuta, Provisión de fondos, Hoja de encargo…):
+// el que tenga la plantilla; si es «Otro», el de la plantilla de serie de la que viene; si no, por su nombre.
+const TIPO_POR_NOMBRE = [
+  [/minuta/i, 'Minuta'],
+  [/provisi[oó]n de fondos/i, 'Provisión de fondos'],
+  [/encargo/i, 'Hoja de encargo'],
+  [/nota informativa|nota de honorarios/i, 'Nota informativa'],
+  [/rgpd|protecci[oó]n de datos/i, 'Consentimiento RGPD'],
+  [/poder/i, 'Poder notarial'],
+  [/contrato/i, 'Contrato'],
+  [/escrito|demanda|recurso|solicitud al juzgado/i, 'Escrito'],
+  [/carta|correspondencia|comunicaci[oó]n/i, 'Correspondencia'],
+];
+export function categoriaDocumento(p) {
+  const valida = (c) => (c && c !== 'Otro' && CATEGORIAS.options.includes(c) ? c : null);
+  const deSerie = PLANTILLAS_BASE.find((x) => x.id === (p.tipo || p.origen || p.id));
+  return valida(p.categoria) || valida(deSerie?.categoria)
+    || TIPO_POR_NOMBRE.find(([re]) => re.test(String(p.nombre || '')))?.[1] || 'Otro';
+}
+
 // Una copia propia de una plantilla con membrete sigue teniendo su membrete, sus datos y sus cálculos
 function deOrigen(origen) {
   const b = origen && PLANTILLAS_BASE.find((x) => x.id === origen);
@@ -575,7 +595,7 @@ plantillasRouter.post('/plantillas/:id/generar', async (req, res) => {
   const propio = String(req.body?.nombre || '').replace(/\.(docx|pdf)$/i, '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').replace(/\s+/g, ' ').trim();
   // Con los datos tapados, el nombre por defecto tampoco lleva el del cliente
   const nombre = (propio || (sombrear ? `${p.nombre}${exp ? ` - ${exp.numero}` : ''} (datos tapados)` : `${p.nombre} - ${cliente.nombre}${exp ? ` - ${exp.numero}` : ''}`)).slice(0, 150);
-  const documento = await guardarDocumentoGenerado(req.user.id, cliente.id, buffer, nombre, pdf ? '.pdf' : '.docx', p.categoria || 'Otro', exp?.id ?? null);
+  const documento = await guardarDocumentoGenerado(req.user.id, cliente.id, buffer, nombre, pdf ? '.pdf' : '.docx', categoriaDocumento(p), exp?.id ?? null);
   // La nota informativa de un asunto marca ese paso de su barra de estado
   if (exp && (p.tipo || p.id) === 'base:nota-honorarios') await db.run('UPDATE expedientes SET nota_entregada = 1 WHERE id = ? AND user_id = ?', exp.id, req.user.id);
   res.status(201).json(documento);

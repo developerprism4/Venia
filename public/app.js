@@ -3283,7 +3283,7 @@ function vistaPorAsuntos(D, c, abierto) {
           ${barraEstadoAsunto(D, x)}
           <div class="asunto-cabecera">
             ${datos.length ? `<dl class="ficha">${datos.map((f) => `<div><dt>${esc(f.label)}</dt><dd>${fmtValor(f, x[f.name], D)}</dd></div>`).join('')}</dl>` : '<span class="muted">Sin datos del procedimiento todavía.</span>'}
-            <div class="acciones">${moduloVisible('plantillas') ? `<button type="button" class="btn small" data-enviar-docs data-asunto="${x.id}">${ico('file-pen-line', 'sm')}Enviar documentos</button>` : ''}<a class="btn small" href="#/e/expedientes/${x.id}">${ico('external-link', 'sm')}Abrir asunto</a><a class="btn small" href="#/e/expedientes/${x.id}/editar?volver=${encodeURIComponent(volver(x.id))}">${ico('pencil', 'sm')}Editar</a></div>
+            <div class="acciones">${moduloVisible('plantillas') ? `<button type="button" class="btn small" data-enviar-docs data-asunto="${x.id}">${ico('file-pen-line', 'sm')}Enviar documentos</button>` : ''}${funcion('emails') ? `<button type="button" class="btn small" data-email-cliente data-asunto="${x.id}">${ico('send', 'sm')}Enviar email</button>` : ''}<a class="btn small" href="#/e/expedientes/${x.id}">${ico('external-link', 'sm')}Abrir asunto</a><a class="btn small" href="#/e/expedientes/${x.id}/editar?volver=${encodeURIComponent(volver(x.id))}">${ico('pencil', 'sm')}Editar</a></div>
           </div>
           ${verDocs ? seccionRelacionada(D, 'expedientes', x, 'documentos', { volver: volver(x.id) }) : ''}
           ${resumenEconomico(D, 'expedientes', x)}
@@ -4725,11 +4725,18 @@ async function vistaFicha(el, e, id, q = {}) {
     if (funcion('emails')) acciones.push(`<button class="btn" data-email-cliente>${ico('send')}Enviar email</button>`);
     if (funcion('pedir-documentos', 'documentos')) acciones.push(`<button class="btn" data-pedir-docs>${ico('upload')}Pedir documentos</button>`);
   }
-  if (e === 'documentos' && r.cliente_id && funcion('emails')) acciones.push(`<button class="btn" data-email-doc>${ico('send')}Enviar por email</button>`);
+  // Documento: a la vista abrir, guardar como, editar y borrar; enviar, firmar, sombrear y convertir van en «Más acciones»
+  const mas = [];
+  const itemMas = (attrs, icono, texto, enlace) => (enlace
+    ? `<a class="menu-item" role="menuitem" href="${enlace}">${ico(icono)}${texto}</a>`
+    : `<button type="button" class="menu-item" role="menuitem" ${attrs}>${ico(icono)}${texto}</button>`);
+  if (e === 'documentos' && r.cliente_id && funcion('emails')) mas.push(itemMas('data-email-doc', 'send', 'Enviar por email'));
+  if (e === 'documentos' && r.cliente_id && !r.url) mas.push(itemMas('data-whatsapp-doc', 'message-circle', 'Enviar por WhatsApp'));
   const firmable = e === 'documentos' && !r.url && ['pdf', ...DE_WORD].includes(extDe(r)) && funcion('firma');
-  if (firmable) acciones.push(`<button class="btn" data-pedir-firma>${ico('signature')}Pedir firma</button>`);
+  if (firmable) mas.push(itemMas('data-pedir-firma', 'signature', 'Pedir firma'));
   if (e === 'expedientes') {
     const cliente = D.clientes.find((c) => c.id === r.cliente_id);
+    if (cliente && funcion('emails')) acciones.push(`<button class="btn" data-email-cliente data-asunto="${r.id}">${ico('send')}Enviar email</button>`);
     if (cliente && funcion('pedir-documentos', 'documentos')) acciones.push(`<button class="btn" data-pedir-docs>${ico('upload')}Pedir documentos</button>`);
     if (!['Cerrado', 'Archivado'].includes(r.estado)) acciones.push(`<button class="btn" data-cerrar-asunto>${ico('circle-check')}Cerrar asunto</button>`);
   }
@@ -4737,11 +4744,16 @@ async function vistaFicha(el, e, id, q = {}) {
     acciones.push(`<a class="btn primary" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">${ico('external-link')}Abrir en ${esc(servicioEnlace(r.url))}</a>`);
   } else if (e === 'documentos') {
     acciones.push(`<a class="btn" href="/api/documentos/${id}/archivo" target="_blank" rel="noopener">${ico('external-link')}Abrir</a>`);
-    acciones.push(`<a class="btn" href="/api/documentos/${id}/archivo?descargar">${ico('download')}Descargar</a>`);
     acciones.push(`<button type="button" class="btn" data-guardar-como>${ico('download')}Guardar como…</button>`);
-    if (puedeSombrear(r) && funcion('sombrear')) acciones.push(`<a class="btn" href="#/e/documentos/${id}/sombrear">${ico('file-pen-line')}Sombrear</a>`);
-    if (!funcion('convertir')) { /* PDF ↔ Word oculto */ } else if (extDe(r) === 'pdf') acciones.push(`<a class="btn" href="#/e/documentos/convertir?doc=${id}">${ico('arrow-left-right')}Convertir a Word</a>`);
-    else if (DE_WORD.includes(extDe(r))) acciones.push(`<a class="btn" href="#/e/documentos/convertir?doc=${id}">${ico('arrow-left-right')}Convertir a PDF</a>`);
+    if (puedeSombrear(r) && funcion('sombrear')) mas.push(itemMas('', 'file-pen-line', 'Sombrear', `#/e/documentos/${id}/sombrear`));
+    if (!funcion('convertir')) { /* PDF ↔ Word oculto */ } else if (extDe(r) === 'pdf') mas.push(itemMas('', 'arrow-left-right', 'Convertir a Word', `#/e/documentos/convertir?doc=${id}`));
+    else if (DE_WORD.includes(extDe(r))) mas.push(itemMas('', 'arrow-left-right', 'Convertir a PDF', `#/e/documentos/convertir?doc=${id}`));
+  }
+  if (mas.length) {
+    acciones.push(`<div class="menu-mas">
+      <button type="button" class="btn" data-mas aria-haspopup="menu" aria-expanded="false" aria-controls="menuMas">${ico('ellipsis-vertical')}Más acciones${ico('chevron-down', 'sm menu-mas-flecha')}</button>
+      <div class="menu-mas-lista" id="menuMas" role="menu" hidden>${mas.join('')}</div>
+    </div>`);
   }
   if (e === 'plazos' && !r.completado) acciones.push(`<button class="btn primary" data-completar>${ico('check')}Marcar como hecho</button>`);
   if (!(e === 'facturas' && r.estado === 'Anulada')) {
@@ -4865,11 +4877,42 @@ async function vistaFicha(el, e, id, q = {}) {
     const nombreArchivo = r.nombre_original || `${r.nombre}${ext}`;
     bGuardarComo.onclick = () => guardarComo(/\.[^.]+$/.test(nombreArchivo) ? nombreArchivo : `${nombreArchivo}${ext}`, () => `/api/documentos/${id}/archivo?descargar`).catch((err) => toast(err.message, 'error'));
   }
+  // «Más acciones» del documento: se abre y cierra con el botón, fuera, con Escape o al elegir; flechas para moverse
+  const bMas = $('[data-mas]', el);
+  if (bMas) {
+    const lista = $('#menuMas', el);
+    const items = () => $$('.menu-item', lista);
+    const cerrar = (foco) => { lista.hidden = true; bMas.setAttribute('aria-expanded', 'false'); if (foco) bMas.focus(); };
+    bMas.onclick = (ev) => {
+      ev.stopPropagation();
+      lista.hidden = !lista.hidden;
+      bMas.setAttribute('aria-expanded', String(!lista.hidden));
+      if (!lista.hidden) items()[0]?.focus();
+    };
+    lista.addEventListener('click', (ev) => { if (ev.target.closest('.menu-item')) cerrar(); });
+    lista.addEventListener('keydown', (ev) => {
+      const l = items();
+      const i = l.indexOf(document.activeElement);
+      if (ev.key === 'Escape') { ev.preventDefault(); cerrar(true); }
+      else if (ev.key === 'ArrowDown') { ev.preventDefault(); l[(i + 1) % l.length].focus(); }
+      else if (ev.key === 'ArrowUp') { ev.preventDefault(); l[(i - 1 + l.length) % l.length].focus(); }
+      else if (ev.key === 'Home' || ev.key === 'End') { ev.preventDefault(); l[ev.key === 'Home' ? 0 : l.length - 1].focus(); }
+      else if (ev.key === 'Tab') cerrar();
+    });
+    document.addEventListener('click', function fuera(ev) {
+      if (!document.contains(lista)) return document.removeEventListener('click', fuera);
+      if (!lista.hidden && !ev.target.closest('.menu-mas')) cerrar();
+    });
+  }
+  const bWhats = $('[data-whatsapp-doc]', el);
+  if (bWhats) bWhats.onclick = () => enviarPorWhatsApp(r, D.clientes.find((c) => c.id === r.cliente_id) || {}, bMas || bWhats);
   // Emails a clientes y enlace para que suban documentos
   const tras = () => { invalidar('contactos', 'facturas'); render({ mantenerScroll: true }); };
   for (const b of $$('[data-email-factura]', el)) b.onclick = () => dialogoEmail({ tipo: b.dataset.emailFactura, facturaId: r.id, alTerminar: tras });
-  const bEmailCli = $('[data-email-cliente]', el);
-  if (bEmailCli) bEmailCli.onclick = () => dialogoEmail({ tipo: 'documentos', clienteId: r.id, alTerminar: tras });
+  // Email al cliente; desde un asunto salen primero los documentos de ese asunto
+  for (const b of $$('[data-email-cliente]', el)) {
+    b.onclick = () => dialogoEmail({ tipo: 'documentos', clienteId: e === 'clientes' ? r.id : r.cliente_id, expedienteId: Number(b.dataset.asunto) || null, alTerminar: tras });
+  }
   for (const b of $$('[data-enviar-docs]', el)) {
     b.onclick = () => dialogoEnviarDocumentos({
       clienteId: e === 'clientes' ? r.id : r.cliente_id, expedienteId: Number(b.dataset.asunto) || null,
@@ -5098,7 +5141,7 @@ async function mostrarGenerado(caja, doc, clienteId, expedienteId = null) {
   const cliente = D.clientes.find((c) => c.id === clienteId) || {};
   caja.hidden = false;
   caja.innerHTML = `
-    <p class="nota ok">${ico('circle-check', 'sm')}<span>${t('Listo')}: <strong>${esc(doc.nombre)}</strong>. ${t('Está guardado en su documentación. ¿Qué quieres hacer con él?')}</span></p>
+    <p class="nota ok">${ico('circle-check', 'sm')}<span>${t('Listo')}: <strong>${esc(doc.nombre)}</strong>. ${t('Está guardado en su documentación, en')} <strong>${esc(t(doc.categoria || 'Otro'))}</strong>. ${t('¿Qué quieres hacer con él?')}</span></p>
     <div class="acciones g-acciones">
       <a class="btn" href="/api/documentos/${doc.id}/archivo?descargar" download>${ico('download')}Descargar</a>
       ${funcion('emails') ? `<button type="button" class="btn" data-g-email>${ico('send')}Enviar por email</button>` : ''}
@@ -7598,15 +7641,18 @@ async function dialogoEmail({ tipo, clienteId, expedienteId = null, facturaId, d
   }
   const cliente = D.clientes.find((c) => c.id === Number(b.cliente_id));
   const factura = facturaId ? D.facturas.find((f) => f.id === Number(facturaId)) : null;
+  // Desde un asunto se ven sus documentos (y se puede pasar a todos los del cliente)
+  const exp = tipo === 'documentos' && expedienteId ? D.expedientes.find((x) => x.id === Number(expedienteId) && x.cliente_id === cliente?.id) : null;
+  const elegidos = new Set(documentos.map(Number));
   const docs = tipo === 'documentos'
-    ? D.documentos.filter((d) => (cliente && d.cliente_id === cliente.id) || documentos.includes(d.id)).sort((a, x) => String(x.created_at || '').localeCompare(String(a.created_at || '')))
+    ? D.documentos.filter((d) => (cliente && d.cliente_id === cliente.id) || elegidos.has(d.id)).sort((a, x) => String(x.created_at || '').localeCompare(String(a.created_at || '')))
     : [];
   const limite = LIMITE_ADJUNTOS[correo.proveedor] || 18;
   const titulo = tipo === 'factura' ? `Enviar minuta ${factura?.numero || ''}` : tipo === 'recordatorio' ? `Reclamar pago de la minuta ${factura?.numero || ''}` : `Enviar email a ${cliente?.nombre || 'cliente'}`;
   const filaDoc = (d) => {
     const asunto = d.expediente_id ? D.expedientes.find((x) => x.id === d.expediente_id)?.numero : '';
-    return `<label class="em-doc" data-nombre="${esc(norm(d.nombre))}">
-      <input type="checkbox" value="${d.id}" data-tam="${d.url && !d.archivo ? 0 : Number(d.tamano) || 0}" ${documentos.includes(d.id) ? 'checked' : ''}>
+    return `<label class="em-doc" data-nombre="${esc(norm(d.nombre))}" data-asunto="${d.expediente_id || ''}">
+      <input type="checkbox" value="${d.id}" data-tam="${d.url && !d.archivo ? 0 : Number(d.tamano) || 0}" ${elegidos.has(d.id) ? 'checked' : ''}>
       <span class="em-doc-nombre">${esc(d.nombre)}</span>
       <span class="em-doc-meta">${asunto ? `<span class="badge">${esc(asunto)}</span>` : ''}${d.url && !d.archivo ? `<span class="muted">${t('enlace')}</span>` : `<span class="muted">${esc(fTam(d.tamano))}</span>`}</span>
     </label>`;
@@ -7629,9 +7675,18 @@ async function dialogoEmail({ tipo, clienteId, expedienteId = null, facturaId, d
       ${tipo === 'documentos' ? `
       <fieldset class="em-docs">
         <legend>${t('Adjuntar documentos')}</legend>
+        ${exp ? `<div class="segmentado em-ambito" role="group" aria-label="${t('Qué documentos ver')}">
+          <button type="button" class="seg-opcion" data-ambito="asunto" aria-pressed="true">${ico('folder-open', 'sm')}${t('Del asunto')} ${esc(exp.numero || '')}</button>
+          <button type="button" class="seg-opcion" data-ambito="cliente" aria-pressed="false">${ico('user', 'sm')}${t('Todos del cliente')}</button>
+        </div>` : ''}
         ${docs.length > 8 ? `<input type="search" class="em-filtro" placeholder="${t('Buscar documento…')}" aria-label="${t('Buscar documento')}">` : ''}
-        <div class="em-lista">${docs.length ? docs.map(filaDoc).join('') : `<p class="muted">${t('Este cliente todavía no tiene documentos.')}</p>`}</div>
-        <small class="em-total" aria-live="polite"></small>
+        <div class="em-lista">${docs.map(filaDoc).join('')}</div>
+        <p class="muted em-vacio" hidden></p>
+        <div class="em-docs-pie">
+          ${cliente ? `<label class="btn small em-subir">${ico('upload', 'sm')}<span>${t('Añadir desde el ordenador')}</span><input type="file" multiple accept="${ACCEPT}" hidden data-em-subir></label>` : ''}
+          <small class="em-total" aria-live="polite"></small>
+        </div>
+        ${cliente ? `<small class="muted">${exp ? t('Lo que añadas se guarda también en la documentación del cliente y de este asunto.') : t('Lo que añadas se guarda también en la documentación del cliente.')}</small>` : ''}
       </fieldset>` : ''}
       <label class="check"><input type="checkbox" id="emCopia"> ${t('Enviarme una copia')}</label>
       <div class="dialogo-acciones">
@@ -7652,10 +7707,77 @@ async function dialogoEmail({ tipo, clienteId, expedienteId = null, facturaId, d
   };
   dlg.addEventListener('change', total);
   total();
+  // Qué documentos se ven: los del asunto o todos los del cliente, y la búsqueda. Los marcados se ven siempre.
+  let ambito = exp ? 'asunto' : 'cliente';
+  const filtrar = () => {
+    const filtro = $('.em-filtro', dlg);
+    const q = norm(filtro?.value || '');
+    let visibles = 0;
+    for (const l of $$('.em-doc', dlg)) {
+      const enAmbito = ambito === 'cliente' || l.dataset.asunto === String(exp.id);
+      l.hidden = !$('input', l).checked && (!enAmbito || (!!q && !l.dataset.nombre.includes(q)));
+      if (!l.hidden) visibles++;
+    }
+    const vacio = $('.em-vacio', dlg);
+    if (!vacio) return;
+    vacio.hidden = visibles > 0;
+    vacio.textContent = q ? t('Ningún documento coincide con la búsqueda.') : ambito === 'asunto' ? t('Este asunto todavía no tiene documentos.') : t('Este cliente todavía no tiene documentos.');
+  };
+  filtrar();
   const filtro = $('.em-filtro', dlg);
-  if (filtro) filtro.oninput = () => { const q = norm(filtro.value); for (const l of $$('.em-doc', dlg)) l.hidden = !!q && !l.dataset.nombre.includes(q); };
+  if (filtro) filtro.oninput = filtrar;
+  for (const bA of $$('[data-ambito]', dlg)) {
+    bA.onclick = () => {
+      ambito = bA.dataset.ambito;
+      for (const x of $$('[data-ambito]', dlg)) x.setAttribute('aria-pressed', String(x === bA));
+      filtrar();
+    };
+  }
+  // Añadir archivos del ordenador: se guardan en su documentación (y en el asunto) y quedan marcados
+  let subidos = 0;
+  const subir = $('[data-em-subir]', dlg);
+  if (subir) {
+    subir.onchange = async () => {
+      const archivos = [...subir.files];
+      subir.value = '';
+      if (!archivos.length) return;
+      const etiqueta = subir.closest('label');
+      const texto = $('span', etiqueta);
+      const enviar = $('button[type=submit]', dlg);
+      etiqueta.classList.add('ocupado');
+      enviar.disabled = true;
+      for (const [i, a] of archivos.entries()) {
+        texto.textContent = archivos.length > 1 ? `${t('Subiendo')} ${i + 1}/${archivos.length}…` : t('Subiendo…');
+        const fd = new FormData();
+        fd.append('nombre_original', a.name);
+        fd.append('nombre', a.name.replace(/\.[^.]+$/, '') || a.name);
+        fd.append('cliente_id', String(cliente.id));
+        if (exp) fd.append('expediente_id', String(exp.id));
+        try {
+          const archivo = await comprimirImagen(a);
+          fd.append('archivo', archivo, a.name);
+          const d = await api('/documentos', { method: 'POST', form: fd });
+          elegidos.add(d.id);
+          $('.em-lista', dlg).insertAdjacentHTML('afterbegin', filaDoc(d));
+          subidos++;
+        } catch (err) {
+          toast(`${a.name}: ${err.message}`, 'error');
+        }
+      }
+      invalidar('documentos');
+      etiqueta.classList.remove('ocupado');
+      texto.textContent = t('Añadir desde el ordenador');
+      enviar.disabled = false;
+      total();
+      filtrar();
+    };
+  }
   $('[data-cancelar]', dlg).onclick = () => dlg.close();
-  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('close', () => {
+    dlg.remove();
+    // Lo subido ya está en su documentación: la ficha lo muestra (se envíe o no el email)
+    if (subidos) render({ mantenerScroll: true });
+  });
   dlg.addEventListener('click', (ev) => { if (ev.target === dlg) dlg.close(); });
   form.onsubmit = async (ev) => {
     ev.preventDefault();
