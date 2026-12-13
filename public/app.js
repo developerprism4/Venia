@@ -4303,6 +4303,7 @@ function editorSombreado(el, { info, cabecera, original }) {
       <li><span class="sb-num">1</span><span><strong>Toca una palabra</strong> para taparla. Tócala otra vez para destaparla.</span></li>
       <li><span class="sb-num">2</span><span><strong>¿Un trozo más largo?</strong> <span class="solo-tactil">Mantén el dedo pulsado sobre el texto, ajusta la selección y pulsa «Tapar» abajo.</span><span class="solo-raton">Selecciónalo arrastrando el ratón y pulsa «Tapar».</span></span></li>
       <li><span class="sb-num">3</span><span><strong>¿Un nombre o DNI que se repite?</strong> Escríbelo en el buscador y pulsa «Tapar todas».</span></li>
+      ${info.tipo === 'pdf' ? `<li><span class="sb-num">4</span><span><strong>¿Una imagen o un texto que no se deja seleccionar?</strong> Pulsa «Recuadro» y arrastra de una esquina a otra: se tapa esa zona entera.</span></li>` : ''}
     </ol>
     <div class="sb-herramientas" id="sbHerr">
       <form class="sb-buscar" id="sbBuscar" role="search">
@@ -4311,6 +4312,7 @@ function editorSombreado(el, { info, cabecera, original }) {
       </form>
       <div class="sb-herr-fin">
         <span class="sb-estado muted" id="sbEstado" aria-live="polite"></span>
+        ${info.tipo === 'pdf' ? `<button type="button" class="btn small sb-recuadro" id="sbRecuadro" aria-pressed="false" title="Arrastra de una esquina a otra para tapar una zona (imágenes, sellos, firmas…)">${ico('square-dashed', 'sm')}Recuadro</button>` : ''}
         <button type="button" class="btn small" id="sbDeshacer" disabled>${ico('undo-2', 'sm')}Deshacer</button>
       </div>
     </div>
@@ -4618,9 +4620,75 @@ function editorSombreado(el, { info, cabecera, original }) {
   let habiaSeleccion = false;
   hoja.addEventListener('pointerdown', () => { habiaSeleccion = !!seleccionEnHoja(); });
   hoja.addEventListener('click', (ev) => {
-    if (habiaSeleccion || ev.detail > 1 || seleccionEnHoja()) return;
+    if (modoRecuadro || habiaSeleccion || ev.detail > 1 || seleccionEnHoja()) return;
     tocar(ev);
   });
+
+  // ---------- PDF: recuadro a mano (imágenes, sellos o texto escaneado que el OCR no reconoce) ----------
+  // Con «Recuadro» activo se arrastra de una esquina a otra; un toque sobre un recuadro lo quita.
+  let modoRecuadro = false;
+  const bRecuadro = $('#sbRecuadro', el);
+  const ponerModo = (si) => {
+    modoRecuadro = si;
+    bRecuadro?.setAttribute('aria-pressed', String(si));
+    hoja.classList.toggle('sb-dibujando', si);
+    if (si) { getSelection().removeAllRanges(); barra.hidden = true; }
+  };
+  if (bRecuadro) bRecuadro.onclick = () => ponerModo(!modoRecuadro);
+  let trazo = null;
+  const zonaDe = (tz, ev) => {
+    const b = tz.pg.div.getBoundingClientRect();
+    const dentro = (v, a, z) => Math.max(a, Math.min(z, v));
+    const x1 = dentro(tz.x0, b.left, b.right);
+    const x2 = dentro(ev.clientX, b.left, b.right);
+    const y1 = dentro(tz.y0, b.top, b.bottom);
+    const y2 = dentro(ev.clientY, b.top, b.bottom);
+    return {
+      x: (Math.min(x1, x2) - b.left) / b.width, y: (Math.min(y1, y2) - b.top) / b.height,
+      w: Math.abs(x2 - x1) / b.width, h: Math.abs(y2 - y1) / b.height, px: Math.abs(x2 - x1), py: Math.abs(y2 - y1), b,
+    };
+  };
+  const moverTrazo = (ev) => {
+    if (!trazo || ev.pointerId !== trazo.id) return;
+    const z = zonaDe(trazo, ev);
+    Object.assign(trazo.div.style, { left: `${z.x * 100}%`, top: `${z.y * 100}%`, width: `${z.w * 100}%`, height: `${z.h * 100}%` });
+  };
+  hoja.addEventListener('pointerdown', (ev) => {
+    if (!modoRecuadro || ev.button > 0) return;
+    const pg = paginas.find((pp) => pp.div.contains(ev.target));
+    if (!pg) return;
+    ev.preventDefault();
+    const div = document.createElement('div');
+    div.className = 'sb-caja sb-caja-nueva';
+    pg.capa.append(div);
+    trazo = { pg, x0: ev.clientX, y0: ev.clientY, div, id: ev.pointerId };
+    pg.div.setPointerCapture?.(ev.pointerId);
+    moverTrazo(ev);
+  });
+  hoja.addEventListener('pointermove', moverTrazo);
+  const terminarTrazo = (ev) => {
+    if (!trazo || ev.pointerId !== trazo.id) return;
+    const tz = trazo;
+    trazo = null;
+    tz.div.remove();
+    if (ev.type === 'pointercancel') return;
+    const z = zonaDe(tz, ev);
+    if (z.px < 6 || z.py < 6) {
+      // Un toque sin arrastrar: quita el recuadro que haya debajo
+      const fx = (ev.clientX - z.b.left) / z.b.width;
+      const fy = (ev.clientY - z.b.top) / z.b.height;
+      const tocadas = marcas.filter((m) => m.pagina === tz.pg.n && fx >= m.x && fx <= m.x + m.w && fy >= m.y && fy <= m.y + m.h);
+      if (!tocadas.length) return;
+      apuntar();
+      marcas = marcas.filter((m) => !tocadas.includes(m));
+      return repintar();
+    }
+    apuntar();
+    marcas.push({ pagina: tz.pg.n, x: z.x, y: z.y, w: z.w, h: z.h, texto: 'Zona tapada a mano' });
+    repintar();
+  };
+  hoja.addEventListener('pointerup', terminarTrazo);
+  hoja.addEventListener('pointercancel', terminarTrazo);
 
   barra.addEventListener('mousedown', (ev) => ev.preventDefault()); // que no se pierda la selección
   barra.onclick = (ev) => {

@@ -1629,6 +1629,13 @@ select.select-abierto { border-color: var(--primary); box-shadow: 0 0 0 3px var(
 .sb-caja { position: absolute; background: rgba(0, 0, 0, .82); border-radius: 1px; }
 .sb-pagina .textLayer { z-index: 2; }
 .sb-pagina .textLayer ::selection { background: rgba(37, 99, 235, .35); }
+/* «Recuadro»: se dibuja arrastrando sobre la página (el texto no se selecciona y el dedo no desplaza) */
+.sb-hoja.sb-dibujando .sb-pagina { cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
+.sb-hoja.sb-dibujando .textLayer { pointer-events: none; }
+.sb-hoja.sb-dibujando .sb-pagina { outline: 2px dashed color-mix(in srgb, var(--primary) 45%, transparent); outline-offset: 3px; }
+.sb-caja.sb-caja-nueva { background: rgba(0, 0, 0, .45) !important; outline: 2px dashed var(--primary); outline-offset: -1px; }
+.sb-recuadro[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #fff; }
+.sb-recuadro[aria-pressed="true"] .ico { color: #fff; }
 /* Barra flotante junto a la selección */
 .sb-barra { position: fixed; z-index: 150; display: flex; gap: .35rem; padding: .35rem; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); animation: menu-entra 120ms var(--ease-out); }
 .sb-barra[hidden] { display: none; }
