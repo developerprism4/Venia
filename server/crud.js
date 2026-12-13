@@ -492,6 +492,23 @@ crudRouter.delete('/clientes/:id/todo', async (req, res) => {
   res.json(await borrarClienteCompleto(req.params.id, req.user.id));
 });
 
+// Barra de estado del asunto: marcar o desmarcar a mano un paso (aunque no haya documentos que lo respalden)
+const PASOS_ASUNTO = { provision: 'Provisión', nota: 'Nota informativa', minuta: 'Minuta', cobrado: 'Todo cobrado' };
+crudRouter.put('/expedientes/:id/pasos', async (req, res) => {
+  const row = await getOwned('expedientes', req.params.id, req.user.id);
+  const paso = String(req.body?.paso || '');
+  if (!Object.hasOwn(PASOS_ASUNTO, paso)) throw new HttpError(400, 'Paso no válido');
+  let pasos = {};
+  try { pasos = JSON.parse(row.pasos || '{}') || {}; } catch { pasos = {}; }
+  // La nota marcada a mano antes de existir «pasos» cuenta como marcada
+  if (!('nota' in pasos) && row.nota_entregada) pasos.nota = true;
+  const hecho = req.body?.hecho === true;
+  pasos[paso] = hecho;
+  await db.run(`UPDATE expedientes SET pasos = ?, updated_at = ${AHORA_SQL} WHERE id = ? AND user_id = ?`, JSON.stringify(pasos), row.id, req.user.id);
+  await auditar('editar', 'expedientes', row.id, `${hecho ? 'Marcó' : 'Desmarcó'} «${PASOS_ASUNTO[paso]}» en ${rotulo('expedientes', row)}`);
+  res.json(serialize('expedientes', await getOwned('expedientes', row.id, req.user.id)));
+});
+
 // Convertir una cita, un plazo o un juicio en otro de esos tipos: se crea el nuevo y se borra el anterior a la vez
 const CONVERTIBLES = new Set(['citas', 'plazos', 'juicios']);
 // «externo»: una cita importada de Outlook o Google (se identifica por su uid y su inicio). Al pasarla a cita,

@@ -64,7 +64,7 @@ const logoPrism4 = (color) => (color === 'auto'
   </span>`);
 // Apartados visibles (Configuración): cada abogado oculta los módulos, bloques y secciones que no usa.
 // Un módulo oculto desaparece de todo el programa; los datos se conservan.
-const MODULOS = new Set(['agenda', 'citas', 'juicios', 'plazos', 'documentos', 'contactos', 'facturas', 'provisiones', 'gastos', 'horas', 'plantillas']);
+const MODULOS = new Set(['agenda', 'citas', 'juicios', 'plazos', 'documentos', 'contactos', 'facturas', 'provisiones', 'notas_informativas', 'gastos', 'horas', 'plantillas']);
 const ocultos = () => new Set(S.user?.preferencias?.ocultos || []);
 const visible = (clave) => !ocultos().has(clave);
 // Clientes y Asuntos siempre se ven; las plantillas dependen de los documentos
@@ -87,7 +87,7 @@ const botonVolver = (destino) => `<a class="btn-volver" href="${destino}" aria-l
 
 // Registros sencillos sin ficha propia: al abrirlos se va directamente a editarlos
 const SIN_FICHA = new Set(['plazos', 'citas', 'juicios']);
-const FEMENINOS = new Set(['Cita', 'Provisión', 'Factura', 'Minuta']);
+const FEMENINOS = new Set(['Cita', 'Provisión', 'Factura', 'Minuta', 'Nota informativa']);
 const nuevoTxt = (d) => `${FEMENINOS.has(d.singular) ? 'Nueva' : 'Nuevo'} ${d.singular.toLowerCase()}`;
 const iniciales = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
 // Días que faltan hasta una fecha (0 = hoy, negativo = pasada)
@@ -189,6 +189,12 @@ function descargarBlob(blob, nombre) {
 // permite (Safari, Firefox, móviles) se descarga como siempre y se avisa.
 // `obtener` da el Blob (o una URL de la API): se pide DESPUÉS de elegir dónde, porque el navegador solo
 // abre la ventana justo tras el clic.
+// Nombre con el que se propone guardar un documento de la documentación (con su extensión)
+function nombreDescarga(doc) {
+  const ext = (String(doc.archivo || doc.nombre_original || '').match(/\.[^.]+$/) || [''])[0];
+  const nombre = doc.nombre_original || `${doc.nombre}${ext}`;
+  return (/\.[^.]+$/.test(nombre) ? nombre : `${nombre}${ext}`).replace(/[\\/:*?"<>|]/g, '-');
+}
 async function guardarComo(nombre, obtener) {
   const leer = async () => {
     const x = await obtener();
@@ -308,7 +314,7 @@ function nombre(e, r, conFecha = true) {
   if (!r) return '';
   const d = def(e);
   if (e === 'facturas') return r.numero || `Borrador #${r.id}`;
-  let s = e === 'provisiones' ? fDinero(r.importe) : String(r[d.display] ?? '');
+  let s = e === 'provisiones' ? fDinero(r.importe) : e === 'notas_informativas' ? (r.total != null ? `${t('Nota informativa')} · ${fDinero(r.total)}` : t('Nota informativa')) : String(r[d.display] ?? '');
   if (d.displayPrefix && r[d.displayPrefix]) s = `${r[d.displayPrefix]} · ${s}`;
   if (conFecha && d.displayDate && r[d.displayDate]) {
     const v = r[d.displayDate];
@@ -460,7 +466,7 @@ function htmlNav() {
     ${S.user?.equipo?.rol === 'jefe' ? link('#/despacho', 'building-2', 'Mi despacho') : ''}
     ${moduloVisible('agenda') ? link('#/agenda', 'calendar-days', 'Agenda') : ''}
     ${grupo('Despacho', ['clientes', 'expedientes', 'citas', 'juicios', 'plazos', 'documentos', 'contactos'].filter(moduloVisible).map(ent))}
-    ${grupo('Economía', [...['facturas', 'pagos', 'provisiones', 'gastos'].filter(moduloVisible).map(ent), `<a href="#/proximamente/horas" data-nav="#/proximamente/horas" class="nav-proximamente">${ico('timer')}<span>Horas</span><em>Próximamente</em></a>`])}
+    ${grupo('Economía', [...['facturas', 'pagos', 'provisiones', 'notas_informativas', 'gastos'].filter(moduloVisible).map(ent), `<a href="#/proximamente/horas" data-nav="#/proximamente/horas" class="nav-proximamente">${ico('timer')}<span>Horas</span><em>Próximamente</em></a>`])}
     ${grupo('Herramientas', [hayHerramientasDoc() && link('#/e/documentos/herramientas', 'toolbox', 'Herramientas de documentos'), moduloVisible('plantillas') && link('#/plantillas', 'file-pen-line', 'Plantillas'), link('#/perfil', 'settings', 'Configuración')])}`;
 }
 
@@ -3044,22 +3050,35 @@ const pagadoFactura = (D, f) => sum((D.pagos || []).filter((x) => x.factura_id =
 const pendienteFactura = (D, f) => Math.max(0, red((Number(f.a_pagar) || 0) - pagadoFactura(D, f)));
 
 // ----- Barra de estado de un asunto: provisión → nota informativa → minuta → todo cobrado -----
-// Cada paso se marca solo con lo que hay en Venia (cartas y notas generadas, provisiones recibidas, minutas
-// emitidas y sus cobros). La nota informativa también se puede marcar a mano.
+// Cada paso se marca solo con lo que hay en Venia (cartas, notas y minutas generadas, provisiones, notas
+// informativas, minutas emitidas y sus cobros). Además, cualquier paso se puede marcar a mano.
+const pasosManuales = (x) => {
+  let p = {};
+  try { p = JSON.parse(x.pasos || '{}') || {}; } catch { p = {}; }
+  // De antes: la nota informativa marcada a mano
+  if (!('nota' in p) && x.nota_entregada) p.nota = true;
+  return p;
+};
+const MARCAR_PASO = { provision: 'Marcar como pedida', nota: 'Marcar como entregada', minuta: 'Marcar como emitida', cobrado: 'Marcar como cobrado' };
 function pasosAsunto(D, x) {
   const deAqui = (re) => (D[re] || []).filter((y) => y.expediente_id === x.id);
   const docs = deAqui('documentos');
   const recibido = deAqui('provisiones').filter(provRecibida).reduce((a, y) => a + (Number(y.importe) || 0), 0);
   const pedida = docs.some((d) => d.categoria === 'Provisión de fondos') || deAqui('provisiones').some((y) => !provRecibida(y));
-  const notaDoc = docs.some((d) => d.categoria === 'Nota informativa');
+  const notas = deAqui('notas_informativas').length;
+  const notaDoc = notas > 0 || docs.some((d) => d.categoria === 'Nota informativa');
   const emitidas = deAqui('facturas').filter((f) => ['Emitida', 'Pagada'].includes(f.estado));
+  const minutaDoc = docs.some((d) => d.categoria === 'Minuta');
   const pendiente = emitidas.reduce((a, f) => a + (f.estado === 'Emitida' ? pendienteFactura(D, f) : 0), 0);
-  return [
+  const auto = [
     { clave: 'provision', titulo: 'Provisión', hecho: recibido > 0 || pedida, detalle: recibido > 0 ? `Recibida · ${fDinero(recibido)}` : pedida ? 'Pedida' : 'Sin pedir' },
-    { clave: 'nota', titulo: 'Nota informativa', hecho: !!x.nota_entregada || notaDoc, detalle: x.nota_entregada || notaDoc ? 'Entregada' : 'Pendiente', manual: !notaDoc },
-    { clave: 'minuta', titulo: 'Minuta', hecho: emitidas.length > 0, detalle: emitidas.length ? (emitidas.length === 1 ? '1 emitida' : `${emitidas.length} emitidas`) : 'Sin emitir' },
+    { clave: 'nota', titulo: 'Nota informativa', hecho: notaDoc, detalle: notaDoc ? (notas > 1 ? `${notas} entregadas` : 'Entregada') : 'Pendiente' },
+    { clave: 'minuta', titulo: 'Minuta', hecho: emitidas.length > 0 || minutaDoc, detalle: emitidas.length ? (emitidas.length === 1 ? '1 emitida' : `${emitidas.length} emitidas`) : minutaDoc ? 'Generada' : 'Sin emitir' },
     { clave: 'cobrado', titulo: 'Todo cobrado', hecho: emitidas.length > 0 && pendiente <= 0, detalle: !emitidas.length ? 'Pendiente' : pendiente > 0 ? `Faltan ${fDinero(pendiente)}` : 'Cobrado' },
   ];
+  // Lo marcado a mano completa lo que dicen los documentos (lo respaldado por ellos no se desmarca a mano)
+  const manual = pasosManuales(x);
+  return auto.map((y) => (y.hecho ? y : { ...y, hecho: !!manual[y.clave], detalle: manual[y.clave] ? 'Marcado a mano' : y.detalle, manual: true }));
 }
 function barraEstadoAsunto(D, x, { compacta = false, editable = false } = {}) {
   const pasos = pasosAsunto(D, x);
@@ -3071,10 +3090,28 @@ function barraEstadoAsunto(D, x, { compacta = false, editable = false } = {}) {
   return `<ol class="pasos-asunto" aria-label="${esc(t('Estado del asunto'))}: ${hechos} ${t('de')} 4" style="--hechos:${hechos}">
     ${pasos.map((y, i) => `<li class="${y.hecho ? 'hecho' : ''}${pasos[i + 1]?.hecho && y.hecho ? ' sigue' : ''}">
       <span class="pa-punto" aria-hidden="true">${y.hecho ? ico('check', 'sm') : i + 1}</span>
-      <span class="pa-txt"><strong>${esc(y.titulo)}</strong><small>${esc(y.detalle)}</small>
-        ${editable && y.clave === 'nota' && y.manual ? `<button type="button" class="pa-marcar" data-nota-entregada="${y.hecho ? '0' : '1'}">${y.hecho ? 'Desmarcar' : 'Marcar como entregada'}</button>` : ''}</span>
+      <span class="pa-txt"><strong>${esc(t(y.titulo))}</strong><small>${esc(t(y.detalle))}</small>
+        ${editable && y.manual ? `<button type="button" class="pa-marcar" data-paso="${y.clave}" data-paso-asunto="${x.id}" data-paso-hecho="${y.hecho ? '0' : '1'}" aria-label="${esc(`${t(y.hecho ? 'Desmarcar' : MARCAR_PASO[y.clave])}: ${t(y.titulo)}`)}">${esc(t(y.hecho ? 'Desmarcar' : MARCAR_PASO[y.clave]))}</button>` : ''}</span>
     </li>`).join('')}
   </ol>`;
+}
+// Botones «Marcar como…» / «Desmarcar» de la barra de estado (en la ficha del asunto y en «Por asuntos»)
+function enlazarPasos(el) {
+  for (const b of $$('[data-paso]', el)) {
+    b.onclick = async () => {
+      const hecho = b.dataset.pasoHecho === '1';
+      b.disabled = true;
+      try {
+        await api(`/expedientes/${b.dataset.pasoAsunto}/pasos`, { method: 'PUT', body: { paso: b.dataset.paso, hecho } });
+        invalidar('expedientes');
+        toast(hecho ? 'Paso marcado' : 'Paso desmarcado');
+        render({ mantenerScroll: true });
+      } catch (err) {
+        toast(err.message, 'error');
+        b.disabled = false;
+      }
+    };
+  }
 }
 
 function itemRelacionado(D, re, x) {
@@ -3088,6 +3125,7 @@ function itemRelacionado(D, re, x) {
     const nJust = (D.documentos || []).filter((doc) => doc.gasto_id === x.id).length;
     extra = `${nJust ? `<span class="j-clip" title="${nJust} ${nJust === 1 ? 'justificante' : 'justificantes'}">${ico('paperclip', 'sm')}${nJust}</span>` : ''}${esc(fDinero(x.importe))}`; sub = esc([x.tipo, x.factura_id ? `Facturado en ${refTxt(D, 'facturas', x.factura_id)}` : x.repercutible ? 'Por facturar' : ''].filter(Boolean).join(' · ')); }
   else if (re === 'provisiones') extra = `${esc(fDinero(x.importe))}${provRecibida(x) ? '' : ` ${badgeEstado('Solicitada')}`}`;
+  else if (re === 'notas_informativas') { extra = x.total != null ? esc(fDinero(x.total)) : ''; sub = x.honorarios != null ? esc(`${t('Honorarios')} ${fDinero(x.honorarios)}`) : ''; }
   else if (re === 'horas') { extra = esc(`${fNum(x.horas)} h${x.importe != null ? ` · ${fDinero(x.importe)}` : ''}`); sub = esc(x.factura_id ? `Facturado en ${refTxt(D, 'facturas', x.factura_id)}` : x.facturable ? 'Por facturar' : 'No se factura'); }
   else if (re === 'pagos') { extra = esc(fDinero(x.importe)); sub = x.factura_id ? esc(`Minuta ${refTxt(D, 'facturas', x.factura_id)}`) : 'A cuenta'; }
   else if (re === 'expedientes') { extra = `${barraEstadoAsunto(D, x, { compacta: true })}${badgeEstado(x.estado)}`; sub = esc(x.materia || ''); }
@@ -3098,6 +3136,7 @@ function itemRelacionado(D, re, x) {
     href: `#/e/${re}/${x.id}`,
     fecha: fv ? fRel(fv) : '',
     texto: re === 'provisiones' && !provRecibida(x) ? esc(t('Provisión solicitada'))
+      : re === 'notas_informativas' ? esc(t('Nota informativa'))
       : re === 'provisiones' || re === 'pagos' ? esc(x.forma_pago || (re === 'pagos' ? 'Pago' : 'Provisión')) : esc(nombre(re, x, false)),
     sub,
     extra,
@@ -3307,7 +3346,7 @@ function vistaPorAsuntos(D, c, abierto) {
   const volver = (expId) => `#/e/clientes/${c.id}?vista=asuntos${expId ? `&asunto=${expId}` : ''}`;
   const asuntos = D.expedientes.filter((x) => x.cliente_id === c.id);
   // Secciones de cada asunto visibles según Configuración
-  const RELACIONADAS = ['plazos', 'juicios', 'citas', 'contactos', 'facturas', 'horas', 'gastos', 'provisiones'].filter((re) => seccionVisible('asunto', re));
+  const RELACIONADAS = ['plazos', 'juicios', 'citas', 'contactos', 'notas_informativas', 'facturas', 'horas', 'gastos', 'provisiones'].filter((re) => seccionVisible('asunto', re));
   const verDocs = seccionVisible('asunto', 'documentos');
   const bloques = asuntos.map((x, i) => {
     const cuenta = (re) => D[re].filter((y) => y.expediente_id === x.id).length;
@@ -3325,7 +3364,7 @@ function vistaPorAsuntos(D, c, abierto) {
           <span class="asunto-meta">${barraEstadoAsunto(D, x, { compacta: true })}${badgeEstado(x.estado)}${verDocs ? `<span>${nDocs} doc${nDocs === 1 ? '' : 's'}</span>` : ''}${pendientes ? `<span class="badge warn">${pendientes} plazo${pendientes === 1 ? '' : 's'}</span>` : ''}${ico('chevron-right', 'sm')}</span>
         </summary>
         <div class="asunto-cuerpo">
-          ${barraEstadoAsunto(D, x)}
+          ${barraEstadoAsunto(D, x, { editable: true })}
           <div class="asunto-cabecera">
             ${datos.length ? `<dl class="ficha">${datos.map((f) => `<div><dt>${esc(f.label)}</dt><dd>${fmtValor(f, x[f.name], D)}</dd></div>`).join('')}</dl>` : '<span class="muted">Sin datos del procedimiento todavía.</span>'}
             <div class="acciones">${moduloVisible('plantillas') ? `<button type="button" class="btn small" data-enviar-docs data-asunto="${x.id}">${ico('file-pen-line', 'sm')}Enviar documentos</button>` : ''}${funcion('emails') ? `<button type="button" class="btn small" data-email-cliente data-asunto="${x.id}">${ico('send', 'sm')}Enviar email</button>` : ''}<a class="btn small" href="#/e/expedientes/${x.id}">${ico('external-link', 'sm')}Abrir asunto</a><a class="btn small" href="#/e/expedientes/${x.id}/editar?volver=${encodeURIComponent(volver(x.id))}">${ico('pencil', 'sm')}Editar</a></div>
@@ -3339,7 +3378,7 @@ function vistaPorAsuntos(D, c, abierto) {
   });
 
   // Lo que pertenece al cliente pero a ningún asunto concreto
-  const SUELTOS = ['documentos', 'citas', 'contactos', 'facturas', 'gastos', 'provisiones'].filter((re) => seccionVisible('cliente', re));
+  const SUELTOS = ['documentos', 'citas', 'contactos', 'notas_informativas', 'facturas', 'gastos', 'provisiones'].filter((re) => seccionVisible('cliente', re));
   const sueltos = SUELTOS.map((re) => [re, D[re].filter((y) => y.cliente_id === c.id && !y.expediente_id)]).filter(([, filas]) => filas.length);
   const total = sueltos.reduce((n, [, filas]) => n + filas.length, 0);
   if (total) {
@@ -3580,32 +3619,56 @@ async function vistaSombrear(el, id) {
       <div class="acciones">
         <button type="button" class="btn" id="sbQuitarTodo">${ico('rotate-ccw')}Quitar todo el sombreado</button>
         <a class="btn" href="${volver}">Cancelar</a>
+        <button type="button" class="btn" id="sbGuardarComo">${ico('download')}${t('Guardar como…')}</button>
         <button type="button" class="btn primary" id="sbGuardar">${ico('check')}Guardar</button>
       </div>
     </div>`,
   });
 
+  // Guarda el sombreado en el documento (el original se conserva y se puede destapar luego)
+  const guardarSombreado = async () => {
+    const marcas = ed.marcas();
+    if (info.tipo === 'docx') {
+      await api(`/documentos/${id}/sombreado`, { method: 'PUT', body: { marcas } });
+    } else {
+      const form = new FormData();
+      form.append('marcas', JSON.stringify(marcas));
+      if (marcas.length) form.append('archivo', await ed.pdfTapado(), 'tapado.pdf');
+      await api(`/documentos/${id}/sombreado-pdf`, { method: 'POST', form });
+    }
+    invalidar('documentos');
+    return marcas.length;
+  };
+  const botones = $$('#sbGuardar, #sbGuardarComo', el);
+  const ocupado = (si) => { for (const x of botones) x.disabled = si; };
   $('#sbGuardar', el).onclick = async () => {
     const b = $('#sbGuardar', el);
-    const marcas = ed.marcas();
-    b.disabled = true;
+    ocupado(true);
     b.innerHTML = `${ico('check')}Guardando…`;
     try {
-      if (info.tipo === 'docx') {
-        await api(`/documentos/${id}/sombreado`, { method: 'PUT', body: { marcas } });
-      } else {
-        const form = new FormData();
-        form.append('marcas', JSON.stringify(marcas));
-        if (marcas.length) form.append('archivo', await ed.pdfTapado(), 'tapado.pdf');
-        await api(`/documentos/${id}/sombreado-pdf`, { method: 'POST', form });
-      }
-      invalidar('documentos');
-      toast(marcas.length ? 'Sombreado guardado' : 'Sombreado quitado: el documento vuelve a ser el original');
+      const n = await guardarSombreado();
+      toast(n ? 'Sombreado guardado' : 'Sombreado quitado: el documento vuelve a ser el original');
       go(volver);
     } catch (err) {
       toast(err.message, 'error');
-      b.disabled = false;
+      ocupado(false);
       b.innerHTML = `${ico('check')}Guardar`;
+    }
+  };
+  // «Guardar como…»: guarda el sombreado en el documento y además una copia donde se elija
+  $('#sbGuardarComo', el).onclick = async () => {
+    ocupado(true);
+    try {
+      // Tapado en PDF o Word, como quede el documento
+      const ext = info.tipo === 'pdf' ? '.pdf' : (String(doc.archivo || '').match(/\.[^.]+$/) || ['.docx'])[0];
+      const nombre = `${doc.nombre} (sombreado)${ext}`.replace(/[\\/:*?"<>|]/g, '-');
+      let guardado = false;
+      const hecho = await guardarComo(nombre, async () => { await guardarSombreado(); guardado = true; return `/api/documentos/${id}/archivo?descargar`; });
+      if (hecho && guardado) go(volver);
+      else ocupado(false);
+    } catch (err) {
+      toast(err.message, 'error');
+      ocupado(false);
     }
   };
 }
@@ -4222,18 +4285,19 @@ async function dialogoResultadoSombreado(archivo, info, ed) {
         ? 'El PDF se crea a partir del Word, con lo tapado en negro.'
         : destino === 'guardar' && n ? 'Podrás seguir cambiando lo tapado desde la ficha del documento.' : '');
     $('#sbHacer', dlg).innerHTML = destino === 'guardar' ? `${ico('paperclip')}${t('Guardar en el cliente')}` : `${ico('download')}${t(formato === 'pdf' ? 'Descargar PDF' : 'Descargar Word')}`;
-    $('#sbGuardarComo', dlg).hidden = destino === 'guardar';
   };
   const nombreArchivo = () => $('#sbNombre', dlg).value.trim() || `${base} (sombreado)`;
   // Lo que se envía al servidor para hacer el documento tapado
-  const prepararEnvio = async () => {
+  // `soloArchivo`: para «Guardar como…», que devuelve el archivo aunque esté elegido «Guardar en un cliente»
+  const prepararEnvio = async (soloArchivo = false) => {
+    const dest = soloArchivo ? 'descargar' : destino;
     const fd = new FormData();
     fd.append('tipo', info.tipo);
     fd.append('formato', formato);
-    fd.append('destino', destino);
+    fd.append('destino', dest);
     fd.append('nombre', nombreArchivo());
     fd.append('marcas', JSON.stringify(marcas));
-    if (destino === 'guardar') {
+    if (dest === 'guardar') {
       for (const k of ['cliente_id', 'expediente_id', 'categoria']) fd.append(k, form.elements.namedItem(k).value);
     }
     fd.append('original', archivo, archivo.name);
@@ -4252,7 +4316,7 @@ async function dialogoResultadoSombreado(archivo, info, ed) {
     b.disabled = true;
     try {
       const nombre = `${nombreArchivo().replace(/[\\/:*?"<>|]/g, '-')}.${formato}`;
-      if (await guardarComo(nombre, async () => api('/sombrear/resultado', { method: 'POST', form: await prepararEnvio(), archivo: true }))) dlg.close();
+      if (await guardarComo(nombre, async () => api('/sombrear/resultado', { method: 'POST', form: await prepararEnvio(true), archivo: true })) && destino !== 'guardar') dlg.close(); // con «Guardar en un cliente» elegido, el diálogo sigue abierto para guardarlo también allí
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -5035,11 +5099,7 @@ async function vistaFicha(el, e, id, q = {}) {
 
   // Documento: «Guardar como…» (elegir carpeta y nombre)
   const bGuardarComo = $('[data-guardar-como]', el);
-  if (bGuardarComo) {
-    const ext = (String(r.archivo || '').match(/\.[^.]+$/) || [''])[0];
-    const nombreArchivo = r.nombre_original || `${r.nombre}${ext}`;
-    bGuardarComo.onclick = () => guardarComo(/\.[^.]+$/.test(nombreArchivo) ? nombreArchivo : `${nombreArchivo}${ext}`, () => `/api/documentos/${id}/archivo?descargar`).catch((err) => toast(err.message, 'error'));
-  }
+  if (bGuardarComo) bGuardarComo.onclick = () => guardarComo(nombreDescarga(r), () => `/api/documentos/${id}/archivo?descargar`).catch((err) => toast(err.message, 'error'));
   // «Más acciones» del documento: se abre y cierra con el botón, fuera, con Escape o al elegir; flechas para moverse
   const bMas = $('[data-mas]', el);
   if (bMas) {
@@ -5084,15 +5144,7 @@ async function vistaFicha(el, e, id, q = {}) {
   }
   const bEmailDoc = $('[data-email-doc]', el);
   if (bEmailDoc) bEmailDoc.onclick = () => dialogoEmail({ tipo: 'documentos', clienteId: r.cliente_id, documentos: [r.id], alTerminar: tras });
-  const bNota = $('[data-nota-entregada]', el);
-  if (bNota) bNota.onclick = async () => {
-    try {
-      await api(`/expedientes/${r.id}`, { method: 'PUT', body: { nota_entregada: bNota.dataset.notaEntregada === '1' } });
-      invalidar('expedientes');
-      toast(bNota.dataset.notaEntregada === '1' ? 'Nota informativa marcada como entregada' : 'Nota informativa desmarcada');
-      render({ mantenerScroll: true });
-    } catch (err) { toast(err.message, 'error'); }
-  };
+  enlazarPasos(el);
   const bCerrar = $('[data-cerrar-asunto]', el);
   if (bCerrar) bCerrar.onclick = () => cerrarAsuntos([r], () => render({ mantenerScroll: true }));
   const bFirma = $('[data-pedir-firma]', el);
@@ -5254,7 +5306,7 @@ function prepararGenerar(el, todas, { alGenerar } = {}) {
           method: 'POST',
           body: { cliente_id: clienteId, expediente_id: expedienteId, sombrear: tapar.checked, formato, nombre: campoNombre.value.trim() || propuesto(), extras },
         });
-        invalidar('documentos', 'expedientes', ...(doc.factura ? ['facturas'] : []), ...(doc.provision ? ['provisiones'] : []));
+        invalidar('documentos', 'expedientes', ...(doc.factura ? ['facturas'] : []), ...(doc.provision ? ['provisiones'] : []), ...(doc.nota ? ['notas_informativas'] : []));
         alGenerar?.(doc);
         await mostrarGenerado(hecho, doc, clienteId, expedienteId);
       } catch (err) {
@@ -5320,15 +5372,17 @@ async function mostrarGenerado(caja, doc, clienteId, expedienteId = null) {
   const cliente = D.clientes.find((c) => c.id === clienteId) || {};
   caja.hidden = false;
   caja.innerHTML = `
-    <p class="nota ok">${ico('circle-check', 'sm')}<span>${t('Listo')}: <strong>${esc(doc.nombre)}</strong>. ${t('Está guardado en su documentación, en')} <strong>${esc(t(doc.categoria || 'Otro'))}</strong>.${doc.factura ? ` ${t('Y la minuta')} <strong>${esc(doc.factura.numero)}</strong> ${t('ya está emitida en «Minutas»')}.` : ''}${doc.provision ? ` ${t('Y la provisión de')} <strong>${esc(fDinero(doc.provision.importe))}</strong> ${t('queda solicitada en «Provisiones»; cuando te paguen, márcala como recibida')}.` : ''} ${t('¿Qué quieres hacer con él?')}</span></p>
+    <p class="nota ok">${ico('circle-check', 'sm')}<span>${t('Listo')}: <strong>${esc(doc.nombre)}</strong>. ${t('Está guardado en su documentación, en')} <strong>${esc(t(doc.categoria || 'Otro'))}</strong>.${doc.factura ? ` ${t('Y la minuta')} <strong>${esc(doc.factura.numero)}</strong> ${t('ya está emitida en «Minutas»')}.` : ''}${doc.provision ? ` ${t('Y la provisión de')} <strong>${esc(fDinero(doc.provision.importe))}</strong> ${t('queda solicitada en «Provisiones»; cuando te paguen, márcala como recibida')}.` : ''}${doc.nota ? ` ${t('Y queda apuntada en «Notas informativas»')}${expedienteId ? ` ${t('y marcada en el progreso del asunto')}` : ''}.` : ''} ${t('¿Qué quieres hacer con él?')}</span></p>
     <div class="acciones g-acciones">
-      <a class="btn" href="/api/documentos/${doc.id}/archivo?descargar" download>${ico('download')}Descargar</a>
+      <button type="button" class="btn" data-g-guardar-como>${ico('download')}${t('Guardar como…')}</button>
       ${funcion('emails') ? `<button type="button" class="btn" data-g-email>${ico('send')}Enviar por email</button>` : ''}
       <button type="button" class="btn" data-g-whatsapp>${ico('message-circle')}Enviar por WhatsApp</button>
       <a class="btn ghost" href="#/e/documentos/${doc.id}">${ico('external-link')}Ver el documento</a>
       ${doc.factura ? `<a class="btn ghost" href="#/e/facturas/${doc.factura.id}">${ico('receipt')}${t('Ver la minuta')}</a>` : ''}
+      ${doc.nota ? `<a class="btn ghost" href="#/e/notas_informativas/${doc.nota.id}">${ico('file-text')}${t('Ver la nota informativa')}</a>` : ''}
       ${doc.provision ? `<a class="btn ghost" href="#/e/provisiones/${doc.provision.id}">${ico('piggy-bank')}${t('Ver la provisión')}</a>` : ''}
     </div>`;
+  $('[data-g-guardar-como]', caja).onclick = () => guardarComo(nombreDescarga(doc), () => `/api/documentos/${doc.id}/archivo?descargar`).catch((err) => toast(err.message, 'error'));
   const bEmail = $('[data-g-email]', caja);
   if (bEmail) bEmail.onclick = () => dialogoEmail({ tipo: 'documentos', clienteId, expedienteId, documentos: [doc.id], alTerminar: () => toast('Documento enviado') });
   $('[data-g-whatsapp]', caja).onclick = (ev) => enviarPorWhatsApp(doc, cliente, ev.currentTarget);
@@ -7200,7 +7254,7 @@ function descargarCsvConsulta(res) {
 }
 
 // Ficha de un abogado del despacho: todos sus datos, en solo lectura
-const PESTANAS_MIEMBRO = ['clientes', 'expedientes', 'plazos', 'juicios', 'citas', ...(PROXIMAMENTE.has('horas') ? [] : ['horas']), 'facturas', 'pagos', 'provisiones', 'gastos', 'documentos', 'contactos'];
+const PESTANAS_MIEMBRO = ['clientes', 'expedientes', 'plazos', 'juicios', 'citas', ...(PROXIMAMENTE.has('horas') ? [] : ['horas']), 'facturas', 'pagos', 'provisiones', 'notas_informativas', 'gastos', 'documentos', 'contactos'];
 async function vistaMiembroDespacho(el, id, q) {
   if (S.user?.equipo?.rol !== 'jefe') throw new Error('Solo el jefe del despacho puede ver esta página');
   const { usuario: u, datos: D } = await api(`/despacho/miembros/${id}`);
@@ -8705,7 +8759,7 @@ async function abrirAvisos(boton) {
 
 // ===================== Buscador global (Ctrl+K o «/») =====================
 // Busca en todo lo del abogado a la vez (con los datos que la app ya tiene cargados), sin tildes ni mayúsculas.
-const ORDEN_BUSQUEDA = ['clientes', 'expedientes', 'documentos', 'facturas', 'citas', 'juicios', 'plazos', 'contactos', 'gastos', 'horas', 'pagos', 'provisiones'];
+const ORDEN_BUSQUEDA = ['clientes', 'expedientes', 'documentos', 'facturas', 'citas', 'juicios', 'plazos', 'contactos', 'gastos', 'horas', 'pagos', 'provisiones', 'notas_informativas'];
 let buscadorAbierto = false;
 async function dialogoBuscar() {
   if (buscadorAbierto || !funcion('buscador')) return;

@@ -6,7 +6,7 @@ import { guardar, trasBorrar } from './crud.js';
 import { ZONA } from './util.js';
 
 export const AUTOR_EJEMPLO = 'Datos de ejemplo';
-const ORDEN_BORRADO = ['pagos', 'provisiones', 'horas', 'gastos', 'contactos', 'plazos', 'juicios', 'citas', 'documentos', 'facturas', 'expedientes', 'clientes'];
+const ORDEN_BORRADO = ['pagos', 'provisiones', 'notas_informativas', 'horas', 'gastos', 'contactos', 'plazos', 'juicios', 'citas', 'documentos', 'facturas', 'expedientes', 'clientes'];
 
 // Fecha «AAAA-MM-DD» a tantos días de hoy (en la zona horaria del despacho)
 function dia(desplazamiento) {

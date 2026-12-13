@@ -15,7 +15,7 @@ export const ENTITIES = {
     display: 'nombre',
     order: 'nombre COLLATE NOCASE',
     list: ['nombre', 'tipo', 'nif', 'telefono', 'email', 'activo'],
-    related: ['documentos', 'expedientes', 'contactos', 'citas', 'facturas', 'pagos', 'provisiones', 'gastos', 'horas'],
+    related: ['documentos', 'expedientes', 'contactos', 'citas', 'notas_informativas', 'facturas', 'pagos', 'provisiones', 'gastos', 'horas'],
     fields: [
       { name: 'tipo', label: 'Tipo', type: 'select', options: ['Particular', 'Empresa'], default: 'Particular' },
       { name: 'nombre', label: 'Nombre / Razón social', type: 'text', required: true },
@@ -40,7 +40,7 @@ export const ENTITIES = {
     order: 'fecha_apertura DESC, id DESC',
     list: ['numero', 'titulo', 'cliente_id', 'materia', 'estado'],
     filter: 'estado',
-    related: ['documentos', 'juicios', 'plazos', 'citas', 'horas', 'gastos', 'provisiones', 'facturas', 'pagos', 'contactos'],
+    related: ['documentos', 'juicios', 'plazos', 'citas', 'horas', 'gastos', 'provisiones', 'notas_informativas', 'facturas', 'pagos', 'contactos'],
     fields: [
       { name: 'numero', label: 'Nº de asunto', type: 'text', placeholder: 'Se genera automáticamente' },
       { name: 'titulo', label: 'Título', type: 'text', required: true, placeholder: 'Reclamación de cantidad, divorcio…' },
@@ -53,8 +53,13 @@ export const ENTITIES = {
       { name: 'letrado_contrario', label: 'Letrado contrario', type: 'text' },
       { name: 'fecha_apertura', label: 'Fecha de apertura', type: 'date', default: '@today' },
       { name: 'honorarios', label: 'Honorarios pactados', type: 'money' },
-      { name: 'nota_entregada', label: 'Nota informativa de honorarios entregada', type: 'checkbox', help: 'Se marca sola al generar la nota informativa desde las plantillas' },
       { name: 'notas', label: 'Notas', type: 'textarea' },
+    ],
+    extraColumns: [
+      // Pasos de la barra de estado marcados a mano (JSON: {provision, nota, minuta, cobrado})
+      { name: 'pasos', type: 'text' },
+      // De antes de «pasos»: la nota informativa marcada a mano
+      { name: 'nota_entregada', type: 'checkbox' },
     ],
   },
 
@@ -232,6 +237,26 @@ export const ENTITIES = {
     ],
   },
 
+  // Notas informativas de honorarios: las crea la plantilla al generarla (o se apuntan a mano)
+  notas_informativas: {
+    label: 'Notas informativas',
+    singular: 'Nota informativa',
+    icon: 'file-text',
+    display: 'total',
+    displayDate: 'fecha',
+    order: 'fecha DESC, id DESC',
+    list: ['fecha', 'cliente_id', 'expediente_id', 'honorarios', 'total'],
+    fields: [
+      { name: 'fecha', label: 'Fecha', type: 'date', required: true, default: '@today' },
+      { name: 'cliente_id', label: 'Cliente', type: 'ref', ref: 'clientes', required: true },
+      { name: 'expediente_id', label: 'Asunto', type: 'ref', ref: 'expedientes' },
+      { name: 'honorarios', label: 'Honorarios (sin IVA)', type: 'money' },
+      { name: 'total', label: 'Total con IVA', type: 'money' },
+      { name: 'documento_id', label: 'Documento', type: 'ref', ref: 'documentos', readonly: true },
+      { name: 'notas', label: 'Notas', type: 'textarea' },
+    ],
+  },
+
   facturas: {
     label: 'Minutas',
     singular: 'Minuta',
@@ -348,6 +373,7 @@ export const APARTADOS = [
       { clave: 'facturas', label: 'Minutas', icon: 'receipt' },
       { clave: 'pagos', label: 'Pagos', icon: 'wallet' },
       { clave: 'provisiones', label: 'Provisiones de fondos', icon: 'piggy-bank' },
+      { clave: 'notas_informativas', label: 'Notas informativas', icon: 'file-text' },
       { clave: 'gastos', label: 'Gastos', icon: 'banknote' },
       { clave: 'plantillas', label: 'Plantillas', icon: 'file-pen-line', modulo: 'documentos' },
     ],
@@ -400,6 +426,7 @@ export const APARTADOS = [
       { clave: 'cliente:facturas', label: 'Minutas', modulo: 'facturas' },
       { clave: 'cliente:pagos', label: 'Pagos', modulo: 'pagos' },
       { clave: 'cliente:provisiones', label: 'Provisiones de fondos', modulo: 'provisiones' },
+      { clave: 'cliente:notas_informativas', label: 'Notas informativas', modulo: 'notas_informativas' },
       { clave: 'cliente:gastos', label: 'Gastos', modulo: 'gastos' },
     ],
   },
@@ -416,6 +443,7 @@ export const APARTADOS = [
       { clave: 'asunto:citas', label: 'Citas', modulo: 'citas' },
       { clave: 'asunto:gastos', label: 'Gastos', modulo: 'gastos' },
       { clave: 'asunto:provisiones', label: 'Provisiones de fondos', modulo: 'provisiones' },
+      { clave: 'asunto:notas_informativas', label: 'Notas informativas', modulo: 'notas_informativas' },
       { clave: 'asunto:facturas', label: 'Minutas', modulo: 'facturas' },
       { clave: 'asunto:pagos', label: 'Pagos', modulo: 'pagos' },
       { clave: 'asunto:contactos', label: 'Historial de contactos', modulo: 'contactos' },

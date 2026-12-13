@@ -2187,7 +2187,8 @@ input.fecha-abierta { border-color: var(--primary); box-shadow: 0 0 0 3px var(--
 .pa-punto { position: relative; z-index: 1; flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: .78rem; font-weight: 700; background: var(--surface); color: var(--muted); border: 2px solid var(--border-strong); box-shadow: 0 0 0 4px var(--pasos-fondo); }
 .pasos-asunto li.hecho .pa-punto { background: var(--ok); border-color: var(--ok); color: #fff; }
 .pa-punto .ico { width: 15px; height: 15px; }
-.pa-txt { position: relative; z-index: 1; display: flex; flex-direction: column; min-width: 0; padding-top: .2rem; background: var(--pasos-fondo); padding-right: .35rem; }
+/* El fondo tapa también el hueco entre el punto y el texto: la línea sale después del texto, sin asomar a su izquierda */
+.pa-txt { position: relative; z-index: 1; display: flex; flex-direction: column; min-width: 0; padding-top: .2rem; background: var(--pasos-fondo); padding-right: .35rem; box-shadow: -.6rem 0 0 var(--pasos-fondo); }
 .pa-txt strong { font-size: .86rem; line-height: 1.25; }
 .pa-txt small { font-size: .76rem; color: var(--muted); }
 .pasos-asunto li.hecho .pa-txt small { color: var(--ok-text); }

@@ -624,11 +624,19 @@ plantillasRouter.post('/plantillas/:id/generar', async (req, res) => {
     })
     : null;
   const documento = await guardarDocumentoGenerado(req.user.id, cliente.id, buffer, nombre, pdf ? '.pdf' : '.docx', categoriaDocumento(p), exp?.id ?? null);
-  // La nota informativa de un asunto marca ese paso de su barra de estado
-  if (exp && (p.tipo || p.id) === 'base:nota-honorarios') await db.run('UPDATE expedientes SET nota_entregada = 1 WHERE id = ? AND user_id = ?', exp.id, req.user.id);
+  // La nota informativa queda en «Notas informativas» (y marca ese paso en la barra de estado del asunto)
+  let nota = null;
+  if ((p.tipo || p.id) === 'base:nota-honorarios' && !sombrear) {
+    const base = redondear(num(extras.importe, exp?.honorarios ?? 0));
+    const t = importes({ base, iva: num(extras.iva, 21), irpf: num(extras.irpf, 0) });
+    nota = await guardar('notas_informativas', req.user.id, {
+      cliente_id: cliente.id, expediente_id: exp?.id ?? null, fecha: hoyISO(), honorarios: base, total: redondear(t.total),
+    }, null, { documento_id: documento.id }); // el documento es de solo lectura: va aparte
+  }
   res.status(201).json({
     ...documento,
     ...(factura ? { factura: { id: factura.id, numero: factura.numero, a_pagar: factura.a_pagar } } : {}),
     ...(provision ? { provision: { id: provision.id, importe: provision.importe } } : {}),
+    ...(nota ? { nota: { id: nota.id, total: nota.total } } : {}),
   });
 });
