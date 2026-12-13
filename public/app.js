@@ -4441,10 +4441,26 @@ function editorSombreado(el, { info, cabecera, original }) {
     }
     pintarMarcasPdf();
   };
-  // Recuadros (en fracciones de la página) de la selección, uno por línea
+  // Recuadros (en fracciones de la página) de la selección, uno por trozo de texto.
+  // Solo cuenta el texto: si la selección cruza de una página a otra, el rango abarca
+  // también elementos enteros (la capa de pdf.js que ocupa toda la página) y se taparía todo.
+  const rectsTexto = (r) => {
+    const rects = [];
+    const w = document.createTreeWalker(hoja, NodeFilter.SHOW_TEXT);
+    for (let t = w.nextNode(); t; t = w.nextNode()) {
+      if (!t.data.trim() || !r.intersectsNode(t) || !t.parentElement.closest('.textLayer')) continue;
+      const sub = document.createRange();
+      sub.selectNodeContents(t);
+      if (t === r.startContainer) sub.setStart(t, r.startOffset);
+      if (t === r.endContainer) sub.setEnd(t, r.endOffset);
+      if (sub.collapsed) continue;
+      rects.push(...sub.getClientRects());
+    }
+    return rects;
+  };
   const cajasSeleccion = (r) => {
     const out = [];
-    for (const rc of r.getClientRects()) {
+    for (const rc of rectsTexto(r)) {
       if (rc.width < 1 || rc.height < 1) continue;
       for (const pg of paginas) {
         const b = pg.div.getBoundingClientRect();
@@ -4587,20 +4603,50 @@ function editorSombreado(el, { info, cabecera, original }) {
     const s = getSelection();
     if (!s || s.isCollapsed || !s.rangeCount) return null;
     const r = s.getRangeAt(0);
-    return hoja.contains(r.commonAncestorContainer) ? r : null;
+    if (hoja.contains(r.commonAncestorContainer)) return r;
+    // Se soltó el ratón fuera del documento (entre páginas, en el margen…): vale la parte que cae dentro
+    const ini = hoja.contains(r.startContainer);
+    const fin = hoja.contains(r.endContainer);
+    if (!ini && !fin) return null;
+    const c = r.cloneRange();
+    if (!ini) c.setStart(hoja, 0);
+    if (!fin) c.setEnd(hoja, hoja.childNodes.length);
+    return c;
   };
+  let puntero = null; // dónde se soltó el ratón, para poner la barra a mano
   const mostrarBarra = () => {
     const r = seleccionEnHoja();
     if (!r) { barra.hidden = true; return; }
     barra.hidden = false;
     if (tactil.matches) { barra.style.top = ''; barra.style.left = ''; return; }
     const rc = r.getBoundingClientRect();
-    const top = rc.top - barra.offsetHeight - 8 < 8 ? rc.bottom + 8 : rc.top - barra.offsetHeight - 8;
-    barra.style.top = `${top}px`;
-    barra.style.left = `${Math.max(8, Math.min(innerWidth - barra.offsetWidth - 8, rc.left + rc.width / 2 - barra.offsetWidth / 2))}px`;
+    const h = barra.offsetHeight;
+    const bw = barra.offsetWidth;
+    const maxTop = innerHeight - h - 8;
+    let top = rc.top - h - 8 < 8 ? rc.bottom + 8 : rc.top - h - 8;
+    let left = rc.left + rc.width / 2 - bw / 2;
+    // Selección más alta que la pantalla (varias páginas): la barra va junto al ratón, siempre a la vista
+    if ((top < 8 || top > maxTop) && puntero) {
+      top = puntero.y - h - 12 < 8 ? puntero.y + 16 : puntero.y - h - 12;
+      left = puntero.x - bw / 2;
+    }
+    barra.style.top = `${Math.max(8, Math.min(maxTop, top))}px`;
+    barra.style.left = `${Math.max(8, Math.min(innerWidth - bw - 8, left))}px`;
   };
-  const alSoltar = () => setTimeout(mostrarBarra, 10);
-  hoja.addEventListener('mouseup', alSoltar);
+  const alSoltar = (ev) => {
+    if (ev?.clientX != null) puntero = { x: ev.clientX, y: ev.clientY };
+    setTimeout(mostrarBarra, 10);
+  };
+  // En el documento entero: la selección puede terminar fuera de la hoja
+  let pulsadoEnHoja = false;
+  hoja.addEventListener('mousedown', () => { pulsadoEnHoja = true; });
+  const alSoltarFuera = (ev) => {
+    if (!pulsadoEnHoja) return;
+    pulsadoEnHoja = false;
+    if (!hoja.contains(ev.target)) alSoltar(ev);
+  };
+  document.addEventListener('mouseup', alSoltarFuera);
+  hoja.addEventListener('mouseup', (ev) => { pulsadoEnHoja = false; alSoltar(ev); });
   hoja.addEventListener('keyup', alSoltar);
   // En el móvil la selección se ajusta con los tiradores del sistema: la barra sigue a la selección
   let esperaSel = 0;
@@ -4613,6 +4659,7 @@ function editorSombreado(el, { info, cabecera, original }) {
   addEventListener('scroll', alDesplazar, { passive: true });
   addEventListener('hashchange', () => {
     document.removeEventListener('selectionchange', alMoverSeleccion);
+    document.removeEventListener('mouseup', alSoltarFuera);
     removeEventListener('scroll', alDesplazar);
   }, { once: true });
 
